@@ -71,7 +71,7 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 
 ### 方式一：下载发布版（推荐）
 
-1. 打开 [**Releases**](https://github.com/YukoZ1227/WinTrash/releases/latest) 页面
+1. 打开 [**Releases**](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 页面
 2. 在最新版本的 **Assets** 中下载 `WinTrash.ps1`（单个文件，约 280 KB）
 3. 放到任意目录（例如 `D:\Tools\WinTrash\`）
 
