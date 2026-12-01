@@ -3,9 +3,9 @@
 > **本项目 fork 自 [hasoftware/WinTrash](https://github.com/hasoftware/WinTrash)（MIT License），是在其基础上的二次创作，不是原创项目。**
 > 上游版权与许可完整保留于 [LICENSE](LICENSE)；衍生声明见 [NOTICE.md](NOTICE.md)；本 fork 变更记录见 [CHANGELOG-CN.md](CHANGELOG-CN.md)。
 
+> **⚠️ 安全软件误报提示：** 部分安全软件（目前已确认有火绒）可能将 `WinTrash.ps1` 在使用 `-ExecutionPolicy Bypass` 运行时启发式误报为 `TrojanDownloader/PS.NetLoader.hc`。这是由 PowerShell 绕过执行策略并执行脚本的行为特征触发的误报，不代表脚本包含病毒代码。请先阅读下方 [安全软件误报说明](#安全软件误报说明)。请仅从本仓库 Releases 下载脚本，不要从不可信第三方下载后直接加入信任区。
 
-
-Windows 残留清理、注册表清理、卸载残留、垃圾清理、国产软件卸载残留、浏览器扩展清理;
+Windows 残留清理、注册表清理、卸载残留、垃圾清理、国产软件卸载残留、浏览器扩展清理；  
 Windows 应用残留清理工具箱 —— 保持上游「**扫描只读 → 逐项勾选 → 确认 → 备份后清理**」的安全哲学，面向中国用户增强：内置 45 家国产软件残留规则，新增浏览器扩展残留扫描，界面与报告全中文。
 
 ![扫描界面](assets/scan.png)
@@ -14,6 +14,7 @@ Windows 应用残留清理工具箱 —— 保持上游「**扫描只读 → 逐
 
 - [这是什么](#这是什么)
 - [下载安装](#下载安装)
+- [安全软件误报说明](#安全软件误报说明)
 - [快速开始](#快速开始)
 - [交互操作](#交互操作)
 - [命令行参数](#命令行参数)
@@ -68,7 +69,41 @@ Unblock-File .\WinTrash.ps1
 Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 ```
 
-> 如果你的策略被组策略锁定无法修改，可临时用 `powershell -ExecutionPolicy Bypass -File .\WinTrash.ps1` 运行。
+> 如果你的策略被组策略锁定无法修改，可临时用 `powershell -ExecutionPolicy Bypass -File .\WinTrash.ps1` 运行。  
+> **注意：** `-ExecutionPolicy Bypass` 是部分安全软件启发式规则的重点关注行为，可能触发误报。优先推荐完成上面的 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` 后直接运行 `.\WinTrash.ps1`；若仍被拦截，请阅读 [安全软件误报说明](#安全软件误报说明)。
+
+## 安全软件误报说明
+
+### 已知误报：火绒报 `TrojanDownloader/PS.NetLoader.hc`
+
+有用户反馈，在运行本项目时火绒会报告：
+
+```text
+病毒名称：TrojanDownloader/PS.NetLoader.hc
+病毒路径：<脚本所在目录>\WinTrash.ps1
+操作类型：执行
+操作结果：已处理，删除文件
+操作进程：C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+操作进程命令行：powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...\WinTrash.ps1 -Language zh -Action scan
+```
+
+这属于**启发式误报**，触发点是「PowerShell 使用 `-ExecutionPolicy Bypass` 绕过执行策略并执行 `.ps1` 脚本」这一行为组合，与许多 PowerShell 下载器类恶意软件的典型行为相似。`WinTrash.ps1` 是纯文本 PowerShell 脚本，可自行打开审计；本项目不会自动上传数据，也不会在未确认的情况下删除项目。
+
+### 确认来源可信后再放行
+
+如果你确认 `WinTrash.ps1` 来自本仓库的 [Releases](https://github.com/YukoZ1227/WinTrash/releases/latest) 或你自行克隆并构建的仓库，可以按以下方式处理：
+
+1. **从隔离区恢复文件**：如果文件已被火绒删除，先在火绒隔离区恢复，或重新从本仓库 Releases 下载。
+2. **添加信任区（推荐）**：打开火绒主界面 → 右上角菜单 → **信任区** → **添加文件**，选择 `WinTrash.ps1`；也可以直接**添加文件夹**，将脚本所在目录或项目目录加入信任区。
+3. **不要关闭实时防护**：不建议为了运行本工具而全局关闭杀毒软件实时防护。优先使用信任区/白名单，范围更小、更安全。
+4. **反馈误报**：可将误报日志、脚本版本和火绒病毒库版本提交到火绒官方论坛的「病毒查杀问题反馈」版块，请求人工分析并加入白名单；也欢迎在本仓库 Issues 中反馈，便于汇总。
+5. **优先减少 `Bypass` 触发**：如果条件允许，使用 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` 后直接运行 `.\WinTrash.ps1`，而不是长期使用 `-ExecutionPolicy Bypass`。
+
+### 重要安全提醒
+
+- 请只从本仓库 Releases 或你信任的源码构建产物获取 `WinTrash.ps1`。
+- 如果你是从第三方下载站、网盘或陌生人处获得的脚本，**不要仅因本 README 的误报说明就直接加入信任区**；请重新从官方仓库下载并比对。
+- 任何安全软件误报处理都应建立在「确认文件来源与内容可信」的前提下。
 
 ## 快速开始
 
@@ -277,6 +312,10 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 先执行 `Unblock-File .\WinTrash.ps1`；若仍报「禁止运行脚本」，执行 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`，或临时用 `powershell -ExecutionPolicy Bypass -File .\WinTrash.ps1`。
 
+**Q：火绒报 `TrojanDownloader/PS.NetLoader.hc`，脚本被删除怎么办？**
+
+这是已知的启发式误报，通常由 `powershell -ExecutionPolicy Bypass -File .\WinTrash.ps1` 这种「绕过执行策略执行 PowerShell 脚本」的行为组合触发。请先确认脚本来自本仓库 Releases；确认可信后，在火绒隔离区恢复文件，并将 `WinTrash.ps1` 或脚本所在目录加入火绒信任区。不要为了运行脚本而关闭实时防护。详细说明见 [安全软件误报说明](#安全软件误报说明)。
+
 **Q：为什么有些项目删除失败？**
 
 服务、计划任务、HKLM 注册表、防火墙规则、Defender 排除项需要管理员权限。请以管理员身份运行，程序在检测到需要提权时会询问是否打开管理员窗口接续。
@@ -300,44 +339,6 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 当前版本（`BrowserExt`）覆盖 Chromium 系浏览器。Firefox 的 `.xpi` 扩展结构不同，在待办清单中。
 
-## 从源码构建
-
-源码按功能拆分为 `src/` 模块树，构建脚本合并成单文件：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\merge.ps1
-```
-
-产物为仓库根目录的 `WinTrash.ps1`。模块清单见 `build/manifest.json`，构建顺序即清单顺序。
-
-### 项目结构
-
-```text
-src/
-  00-header.ps1          # 参数、版本、全局设置
-  10-i18n/i18n.ps1       # 四语言文案（vi / en / zh / ru）
-  20-ui/console.ps1      # 控制台 UI、spinner、复选框选择器
-  30-core/               # 公共工具、发现项存储、忽略列表、扫描历史
-  40-scan/               # 20 个扫描模块（每个模块一个文件）+ _registry.ps1 注册表
-  45-dev/devscan.ps1     # 开发者工具链缓存扫描
-  50-remove/removal.ps1  # 删除引擎（备份 / 回收站 / 注册表导出）
-  60-flows/flows.ps1     # 流程编排、HTML 报告导出
-  70-extras/             # 内存清理、授权检查、自更新（fork 中已禁用）
-  80-main/main.ps1       # 入口、菜单、参数分发
-build/
-  manifest.json          # 合并顺序清单
-  merge.ps1              # 构建脚本
-  banner.txt             # 产物头部横幅
-tests/                   # Pester 5 测试
-docs/设计文档.md          # 设计文档（v1.0 正式版，含拓展规划）
-```
-
-### 测试
-
-```powershell
-Install-Module Pester -MinimumVersion 5.0 -Force -Scope CurrentUser
-Invoke-Pester -Path ./tests
-```
 
 ## 延伸阅读
 
