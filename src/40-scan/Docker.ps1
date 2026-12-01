@@ -8,8 +8,13 @@ function Invoke-ScanDocker {
     # (kể cả không có Desktop lẫn CLI trên PATH - ProgramData\Docker khi đó chứa image
     # đang dùng, tuyệt đối không được coi là tàn dư); binary mất thì module Services
     # đã bắt service, ở đây vẫn tính là "đã gỡ" để báo thư mục sót.
-    $desktopInstalled = (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe')) -or
-                        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Docker\Docker\Docker Desktop.exe')) -or
+    $programFiles = Get-SafeFolderPath -Name 'ProgramFiles'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    $programData = Get-SafeFolderPath -Name 'ProgramData'
+    $userProfile = Get-SafeFolderPath -Name 'UserProfile'
+    $desktopInstalled = (Test-Path -LiteralPath (Join-Path $programFiles 'Docker\Docker\Docker Desktop.exe')) -or
+                        (Test-Path -LiteralPath (Join-Path $localAppData 'Programs\Docker\Docker\Docker Desktop.exe')) -or
                         (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop') -or
                         (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop')
     $svcAlive = $false
@@ -33,13 +38,13 @@ function Invoke-ScanDocker {
         }
     }
     $dataDirs = @(
-        (Join-Path $env:APPDATA 'Docker'),
-        (Join-Path $env:APPDATA 'Docker Desktop'),
-        (Join-Path $env:LOCALAPPDATA 'Docker'),
-        (Join-Path $env:LOCALAPPDATA 'DockerDesktop'),
-        (Join-Path $env:ProgramData 'Docker'),
-        (Join-Path $env:ProgramData 'DockerDesktop'),
-        (Join-Path $env:USERPROFILE '.docker')
+        (Join-Path $appData 'Docker'),
+        (Join-Path $appData 'Docker Desktop'),
+        (Join-Path $localAppData 'Docker'),
+        (Join-Path $localAppData 'DockerDesktop'),
+        (Join-Path $programData 'Docker'),
+        (Join-Path $programData 'DockerDesktop'),
+        (Join-Path $userProfile '.docker')
     )
     if ($dockerInstalled) {
         # Một dạng Docker vẫn hiện diện: chỉ nhắc kho >= 1 GB để dọn bằng lệnh chính chủ
@@ -68,7 +73,7 @@ function Invoke-ScanDocker {
             -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dir }
     }
     # Thư mục cài đặt sót trong Program Files (exe chính đã mất nhưng folder còn)
-    $installDir = Join-Path $env:ProgramFiles 'Docker'
+    $installDir = Join-Path $programFiles 'Docker'
     if (Test-Path -LiteralPath $installDir) {
         Add-Finding -Category 'Docker' -Name 'Docker (Program Files)' -Target $installDir `
             -SizeMB (Get-DirSizeMB -Path $installDir) `

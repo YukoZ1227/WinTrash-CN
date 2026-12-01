@@ -2,6 +2,22 @@
 
 版本号方案：`<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.5.0+cn.8] - 2026-12-01
+
+### 修复
+- **环境变量缺失/异常时不再崩、也不再凭空造目录（路径健壮性）**：新增 `Expand-SafePath` 与 `Get-SafeFolderPath` 两个 helper。
+
+  `Expand-SafePath`：展开 `%VAR%` 后若仍残留未展开占位符（典型如 `%SystemDrive%` —— Windows 并不支持这个变量，`ExpandEnvironmentVariables` 会原样返回它）一律判为不可解析返回 `$null`，绝不把带占位符的字符串当相对路径交给 `Test-Path` / `Get-ChildItem`；占位符出现在路径中段（安装程序写坏的快捷方式，如 `C:\Users\x\Desktop\%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe`）同样判不可解析，避免把绝对根拼进路径中段产生更离谱的假路径。
+
+  `Get-SafeFolderPath`：不信任 `$env:`，按「环境变量 → 已知文件夹 API（`[Environment]::GetFolderPath`）→ 系统默认根」三级解析 `AppData` / `LocalAppData` / `ProgramData` / `ProgramFiles` / `ProgramFiles(x86)` / `UserProfile` / `SystemRoot`。
+
+  已接入 17 处扫描点：Path、EnvVars、AppPaths、Shortcuts、Firewall、Defender（排除路径 / 排除进程）、NativeMsg、Tasks、Folders、Docker、WSL、BrowserExt、devscan（15 条工具链缓存 + 提权判定）、CnVendor（在场判定 + 目录规则）、flows（临时目录 / Downloads）、license、`Resolve-CommandPath`。
+
+### 验证
+- 构造「`$env:APPDATA` / `$env:USERPROFILE` / `$env:ProgramFiles` / `$env:ProgramData` 全为空」的环境实测：修复前 Folders / Docker / WSL / BrowserExt 四个模块直接抛 `无法将参数绑定到参数“Path”，因为该参数是空值`；修复后 20 个扫描模块全部跑完，全量 914 条发现，无一报错。
+- `%SystemDrive%` 类路径一律判不可解析，工作目录不再产生 `%SystemDrive%\ProgramData\Microsoft\Windows\Caches\...` 假目录树（该现象已实证为 PowerShell 5.1 在 `ProfileList\ProgramData=%SystemDrive%\ProgramData` 的机器上的宿主行为，并非本工具写入 —— 裸跑 `powershell -Command "exit 0"` 同样复现，cmd.exe 不复现）。
+- 断言：A 档 19 项 + 路径健壮性 14 项，共 33 项全部通过；构建产物 283 KB，PowerShell Parser 0 错误。
+
 ## [1.5.0+cn.7] - 2026-12-01
 
 ### 新增
@@ -17,10 +33,13 @@
 - **忽略列表读取在 PowerShell 5.1 下返回嵌套数组（上游遗留缺陷）**：`Get-IgnoreList` 写成 `return @(Get-Content … | ConvertFrom-Json)`，在 PS 5.1 里会把数组整体包成一个 `System.Object[]` 元素，导致 `@(Get-IgnoreList)` 只有 1 项 —— 清理界面的忽略过滤与新的忽略列表管理器都会读到错的条目数。改为先把管道结果赋给变量再 `return @($变量)`，返回扁平数组。
 - **忽略列表写回不再产生重复项**：`Save-IgnoreList`（A4）写回时按顺序去重，避免同一 id 被写入多次。
 
+
 ### 验证
 - 本机（Windows 10 / PowerShell 5.1）实测：45 家规则全部通过 JSON 解析与授权校验；CnVendor 扫出 13 条残留，逐条比对卸载表与安装目录，**0 误报**；已安装的 微信 / QQ / WPS / 百度网盘 / 夸克 / 搜狗输入法 / 360 等均被正确抑制。
 - 构建产物 276 KB，PowerShell Parser 0 错误；CSV / JSON / HTML 三种输出均实测可解析。
 
+
+## [1.5.0+cn.6] - 2026-11-30
 
 ### 新增
 - **Logo 加 CN 品牌标识**：启动横幅渲染为 `HASOFTWARE CN`（新增 C / N 点阵字形）；窗口宽度不足时自动退回 `HASOFTWARE`，不影响窄终端。

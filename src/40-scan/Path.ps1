@@ -15,7 +15,8 @@ function Invoke-ScanPath {
                 Add-Finding -Category 'Path' -Name "$scope #$pos" -Target '<空>' -Detail '空条目（多余的 ;）' -RemoveKind 'PathEntry' -RemoveData $rd
                 continue
             }
-            $expanded = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
+            $expanded = Expand-SafePath -Path $entry.Trim().Trim('"')
+            if (-not $expanded) { continue }
             $norm = $expanded.TrimEnd('\', '/').ToLowerInvariant()
             if ($seen.ContainsKey($norm)) {
                 Add-Finding -Category 'Path' -Name "$scope #$pos" -Target $entry.Trim() -Detail "与条目 #$($seen[$norm])" -RemoveKind 'PathEntry' -RemoveData $rd

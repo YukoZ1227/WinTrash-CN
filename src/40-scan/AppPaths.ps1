@@ -11,7 +11,8 @@ function Invoke-ScanAppPaths {
         foreach ($sub in (Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
             $default = ($sub | Get-ItemProperty -ErrorAction SilentlyContinue).'(default)'
             if ([string]::IsNullOrWhiteSpace($default)) { continue }
-            $exe = [Environment]::ExpandEnvironmentVariables($default.Trim('"'))
+            $exe = Expand-SafePath -Path $default.Trim('"')
+            if (-not $exe) { continue }
             if ($exe -match '^[A-Za-z]:\\' -and (Test-ExeMissing -ExePath $exe)) {
                 $mergeKey = '{0}|{1}' -f $sub.PSChildName.ToLowerInvariant(), $exe.ToLowerInvariant()
                 if (-not $merged.Contains($mergeKey)) {

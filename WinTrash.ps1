@@ -1116,6 +1116,7 @@ function Resolve-CommandPath {
     param([string]$CommandLine)
     if ([string]::IsNullOrWhiteSpace($CommandLine)) { return $null }
     $cmd = [Environment]::ExpandEnvironmentVariables($CommandLine.Trim())
+    if ($cmd -match '%[^%]+%') { return $null }
     if ($cmd.StartsWith('"')) {
         $m = [regex]::Match($cmd, '^"([^"]+)"')
         if ($m.Success) { return $m.Groups[1].Value }
@@ -1145,6 +1146,108 @@ function Test-ExeMissing {
     $invalidChars = [System.IO.Path]::GetInvalidPathChars() + @([char]'"', [char]'<', [char]'>', [char]'|', [char]'*', [char]'?')
     if ($ExePath.IndexOfAny($invalidChars) -ge 0) { return $false }
     return -not ( (Test-Path -LiteralPath $ExePath -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath "$ExePath.exe" -ErrorAction SilentlyContinue) )
+}
+
+function Expand-SafePath {
+    # [WinTrash-CN] Expand an env-var path safely - never hand an unexpanded
+    # '%PLACEHOLDER%' to the filesystem.
+    # Two real-world traps this guards against:
+    #  1) Machines whose ProfileList\ProgramData = '%SystemDrive%\ProgramData'.
+    #     %SystemDrive% is NOT a defined environment variable, so ExpandEnvironmentVariables
+    #     leaves it literal; Test-Path / Get-ChildItem then resolve it as a RELATIVE path
+    #     against the CWD and create a bogus '%SystemDrive%' tree there.
+    #  2) Standard vars like %APPDATA% / %USERPROFILE% / %ProgramFiles% missing from the
+    #     environment block (broken user env) - GetFolderPath still knows the real path.
+    # Falls back to the Known Folder API for the common placeholders and returns $null
+    # if anything is still unexpanded, so callers skip the entry instead of probing a
+    # relative path.
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
+    $p = [Environment]::ExpandEnvironmentVariables($Path.Trim())
+    if ($p -notmatch '%[^%]+%') { return $p }
+    # A placeholder that is NOT the head of the path cannot be spliced with an
+    # absolute root (it would produce 'C:\Users\me\Desktop\C:\Program Files\...').
+    # Such a path is broken by definition - report it as unresolvable.
+    if ($p -notmatch '^%[^%]+%') { return $null }
+    # Known Folder API name per placeholder, plus a hard fallback for the
+    # system-wide ones that a broken ProfileList takes down with it.
+    $known = @{
+        'APPDATA'            = 'ApplicationData'
+        'LOCALAPPDATA'       = 'LocalApplicationData'
+        'PROGRAMDATA'        = 'CommonApplicationData'
+        'PROGRAMFILES'       = 'ProgramFiles'
+        'PROGRAMFILES(X86)'  = 'ProgramFilesX86'
+        'COMMONPROGRAMFILES' = 'CommonProgramFiles'
+        'USERPROFILE'        = 'UserProfile'
+    }
+    $fallback = @{
+        'PROGRAMDATA'      = 'C:\ProgramData'
+        'PROGRAMFILES'     = 'C:\Program Files'
+        'PROGRAMFILES(X86)' = 'C:\Program Files (x86)'
+        'COMMONPROGRAMFILES' = 'C:\Program Files\Common Files'
+    }
+    foreach ($name in @($known.Keys)) {
+        $token = '%' + $name + '%'
+        if ($p.IndexOf($token, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $resolved = ''
+        try { $resolved = [string][Environment]::GetFolderPath($known[$name]) } catch { $resolved = '' }
+        if ([string]::IsNullOrWhiteSpace($resolved) -or $resolved -match '%[^%]+%') {
+            $resolved = ''
+            try { $resolved = [string][Environment]::GetEnvironmentVariable($name) } catch { $resolved = '' }
+        }
+        if ([string]::IsNullOrWhiteSpace($resolved) -or $resolved -match '%[^%]+%') {
+            if ($fallback.ContainsKey($name)) { $resolved = $fallback[$name] }
+        }
+        if ([string]::IsNullOrWhiteSpace($resolved) -or $resolved -match '%[^%]+%') { continue }
+        $p = [regex]::Replace($p, [regex]::Escape($token), $resolved.TrimEnd('\'), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    }
+    if ($p -match '%[^%]+%') { return $null }
+    return $p
+}
+
+function Get-SafeFolderPath {
+    # [WinTrash-CN] Resolve a well-known Windows folder without trusting $env:.
+    # On machines with a broken user environment block (APPDATA / USERPROFILE /
+    # ProgramFiles missing) the raw env vars are empty and every Join-Path built on
+    # them fails with 'cannot bind argument to parameter Path because it is null'.
+    # The Known Folder API still knows the real locations, so fall back to it, then to
+    # a hardcoded root as the last resort.
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $envName = @{
+        'AppData'        = 'APPDATA'
+        'LocalAppData'   = 'LOCALAPPDATA'
+        'ProgramData'    = 'ProgramData'
+        'ProgramFiles'   = 'ProgramFiles'
+        'ProgramFilesX86' = 'ProgramFiles(x86)'
+        'UserProfile'    = 'USERPROFILE'
+        'SystemRoot'     = 'SystemRoot'
+    }
+    $knownName = @{
+        'AppData'        = 'ApplicationData'
+        'LocalAppData'   = 'LocalApplicationData'
+        'ProgramData'    = 'CommonApplicationData'
+        'ProgramFiles'   = 'ProgramFiles'
+        'ProgramFilesX86' = 'ProgramFilesX86'
+        'UserProfile'    = 'UserProfile'
+        'SystemRoot'     = 'Windows'
+    }
+    $hard = @{
+        'ProgramData'    = 'C:\ProgramData'
+        'ProgramFiles'   = 'C:\Program Files'
+        'ProgramFilesX86' = 'C:\Program Files (x86)'
+        'SystemRoot'     = 'C:\Windows'
+    }
+    $v = ''
+    try { $v = [string][Environment]::GetEnvironmentVariable($envName[$Name]) } catch { $v = '' }
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -match '%[^%]+%') {
+        $v = ''
+        try { $v = [string][Environment]::GetFolderPath($knownName[$Name]) } catch { $v = '' }
+    }
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -match '%[^%]+%') {
+        if ($hard.ContainsKey($Name)) { $v = $hard[$Name] }
+    }
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -match '%[^%]+%') { return '' }
+    return $v.TrimEnd('\')
 }
 
 function Test-PathSafe {
@@ -1428,7 +1531,8 @@ function Invoke-ScanPath {
                 Add-Finding -Category 'Path' -Name "$scope #$pos" -Target '<空>' -Detail '空条目（多余的 ;）' -RemoveKind 'PathEntry' -RemoveData $rd
                 continue
             }
-            $expanded = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
+            $expanded = Expand-SafePath -Path $entry.Trim().Trim('"')
+            if (-not $expanded) { continue }
             $norm = $expanded.TrimEnd('\', '/').ToLowerInvariant()
             if ($seen.ContainsKey($norm)) {
                 Add-Finding -Category 'Path' -Name "$scope #$pos" -Target $entry.Trim() -Detail "与条目 #$($seen[$norm])" -RemoveKind 'PathEntry' -RemoveData $rd
@@ -1455,7 +1559,8 @@ function Invoke-ScanEnvVars {
                 if ($name -in 'Path', 'PATHEXT', 'PSModulePath', 'OS', 'TEMP', 'TMP') { continue }
                 $value = [string]$key.GetValue($name)
                 if ($value -notmatch '^[A-Za-z]:\\' -or $value.Contains(';')) { continue }
-                $expanded = [Environment]::ExpandEnvironmentVariables($value)
+                $expanded = Expand-SafePath -Path $value
+                if (-not $expanded) { continue }
                 $chk = Test-PathSafe -Path $expanded
                 if (-not $chk.Exists -and -not $chk.Denied) {
                     Add-Finding -Category 'EnvVars' -Name "$($loc.Scope): $name" -Target $value -Detail '环境变量指向不存在的路径' `
@@ -1481,11 +1586,14 @@ function Invoke-ScanFolders {
     )
     $fp = Get-AppFingerprint
     $scanRoots = [System.Collections.Generic.List[object]]::new()
-    $scanRoots.Add(@{ Label = 'Roaming';       Path = $env:APPDATA })
-    $scanRoots.Add(@{ Label = 'Local';         Path = $env:LOCALAPPDATA })
-    $scanRoots.Add(@{ Label = 'LocalLow';      Path = (Join-Path (Split-Path $env:LOCALAPPDATA -Parent) 'LocalLow') })
-    $scanRoots.Add(@{ Label = 'LocalPrograms'; Path = (Join-Path $env:LOCALAPPDATA 'Programs') })
-    $scanRoots.Add(@{ Label = 'ProgramData';   Path = $env:ProgramData })
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $programData = Get-SafeFolderPath -Name 'ProgramData'
+    $scanRoots.Add(@{ Label = 'Roaming';       Path = $appData })
+    $scanRoots.Add(@{ Label = 'Local';         Path = $localAppData })
+    $scanRoots.Add(@{ Label = 'LocalLow';      Path = (Join-Path (Split-Path $localAppData -Parent) 'LocalLow') })
+    $scanRoots.Add(@{ Label = 'LocalPrograms'; Path = (Join-Path $localAppData 'Programs') })
+    $scanRoots.Add(@{ Label = 'ProgramData';   Path = $programData })
     # Multi-user (admin đã duyệt): quét thêm AppData của từng user khác
     foreach ($up in $script:otherUserProfiles) {
         $scanRoots.Add(@{ Label = "[$($up.Name)] Roaming";       Path = (Join-Path $up.Path 'AppData\Roaming') })
@@ -1631,7 +1739,8 @@ function Invoke-ScanTasks {
         foreach ($taskAction in $task.Actions) {
             if (-not ($taskAction.PSObject.Properties.Name -contains 'Execute')) { continue }
             if ([string]::IsNullOrWhiteSpace($taskAction.Execute)) { continue }
-            $exec = [Environment]::ExpandEnvironmentVariables($taskAction.Execute.Trim('"'))
+            $exec = Expand-SafePath -Path $taskAction.Execute.Trim('"')
+            if (-not $exec) { continue }
             if ($exec -notmatch '^[A-Za-z]:\\') { continue }
             if (Test-ExeMissing -ExePath $exec) {
                 Add-Finding -Category 'Tasks' -Name ($task.TaskPath + $task.TaskName) -Target $exec `
@@ -1674,7 +1783,8 @@ function Invoke-ScanAppPaths {
         foreach ($sub in (Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
             $default = ($sub | Get-ItemProperty -ErrorAction SilentlyContinue).'(default)'
             if ([string]::IsNullOrWhiteSpace($default)) { continue }
-            $exe = [Environment]::ExpandEnvironmentVariables($default.Trim('"'))
+            $exe = Expand-SafePath -Path $default.Trim('"')
+            if (-not $exe) { continue }
             if ($exe -match '^[A-Za-z]:\\' -and (Test-ExeMissing -ExePath $exe)) {
                 $mergeKey = '{0}|{1}' -f $sub.PSChildName.ToLowerInvariant(), $exe.ToLowerInvariant()
                 if (-not $merged.Contains($mergeKey)) {
@@ -1713,6 +1823,8 @@ function Invoke-ScanShortcuts {
             try {
                 $target = $shell.CreateShortcut($lnkFile.FullName).TargetPath
                 if ([string]::IsNullOrWhiteSpace($target)) { continue }
+                $expanded = Expand-SafePath -Path $target
+                if ($expanded) { $target = $expanded }
                 if ($target -notmatch '^[A-Za-z]:\\') { continue }
                 if ((Test-ExeMissing -ExePath $target) -and -not (Test-Path -LiteralPath $target -PathType Container)) {
                     Add-Finding -Category 'Shortcuts' -Name $lnkFile.Name -Target $target `
@@ -1730,7 +1842,8 @@ function Invoke-ScanFirewall {
             Where-Object { $_.Program -and $_.Program -ne 'Any' -and $_.Program -notmatch '^System$' }
         $checked = @{}
         foreach ($f in $filters) {
-            $exe = [Environment]::ExpandEnvironmentVariables($f.Program)
+            $exe = Expand-SafePath -Path $f.Program
+            if (-not $exe) { continue }
             if ($exe -notmatch '^[A-Za-z]:\\') { continue }
             $exeKey = $exe.ToLowerInvariant()
             if ($checked.ContainsKey($exeKey)) {
@@ -1754,7 +1867,8 @@ function Invoke-ScanDefender {
     try { $pref = Get-MpPreference -ErrorAction Stop } catch { return }
     foreach ($path in @($pref.ExclusionPath)) {
         if ([string]::IsNullOrWhiteSpace($path) -or $path -like 'N/A*') { continue }
-        $expanded = [Environment]::ExpandEnvironmentVariables($path)
+        $expanded = Expand-SafePath -Path $path
+        if (-not $expanded) { continue }
         $chk = Test-PathSafe -Path $expanded
         if (-not $chk.Exists -and -not $chk.Denied) {
             Add-Finding -Category 'Defender' -Name '失效的 ExclusionPath' -Target $path `
@@ -1764,7 +1878,8 @@ function Invoke-ScanDefender {
     }
     foreach ($proc in @($pref.ExclusionProcess)) {
         if ([string]::IsNullOrWhiteSpace($proc) -or $proc -like 'N/A*') { continue }
-        $expanded = [Environment]::ExpandEnvironmentVariables($proc)
+        $expanded = Expand-SafePath -Path $proc
+        if (-not $expanded) { continue }
         if ($expanded -match '^[A-Za-z]:\\' -and (Test-ExeMissing -ExePath $expanded)) {
             Add-Finding -Category 'Defender' -Name '失效的 ExclusionProcess' -Target $proc `
                 -Detail '进程排除项对应的 exe 已不存在' -Severity 'Medium' `
@@ -1844,7 +1959,8 @@ function Invoke-ScanNativeMsg {
         foreach ($sub in (Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
             $manifest = ($sub | Get-ItemProperty -ErrorAction SilentlyContinue).'(default)'
             if ([string]::IsNullOrWhiteSpace($manifest)) { continue }
-            $manifest = [Environment]::ExpandEnvironmentVariables($manifest.Trim('"'))
+            $manifest = Expand-SafePath -Path $manifest.Trim('"')
+            if (-not $manifest) { continue }
             $keyPath = Join-Path $base $sub.PSChildName
             if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
                 Add-Finding -Category 'NativeMsg' -Name $sub.PSChildName -Target $manifest `
@@ -1938,8 +2054,13 @@ function Invoke-ScanDocker {
     # (kể cả không có Desktop lẫn CLI trên PATH - ProgramData\Docker khi đó chứa image
     # đang dùng, tuyệt đối không được coi là tàn dư); binary mất thì module Services
     # đã bắt service, ở đây vẫn tính là "đã gỡ" để báo thư mục sót.
-    $desktopInstalled = (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe')) -or
-                        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Docker\Docker\Docker Desktop.exe')) -or
+    $programFiles = Get-SafeFolderPath -Name 'ProgramFiles'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    $programData = Get-SafeFolderPath -Name 'ProgramData'
+    $userProfile = Get-SafeFolderPath -Name 'UserProfile'
+    $desktopInstalled = (Test-Path -LiteralPath (Join-Path $programFiles 'Docker\Docker\Docker Desktop.exe')) -or
+                        (Test-Path -LiteralPath (Join-Path $localAppData 'Programs\Docker\Docker\Docker Desktop.exe')) -or
                         (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop') -or
                         (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop')
     $svcAlive = $false
@@ -1963,13 +2084,13 @@ function Invoke-ScanDocker {
         }
     }
     $dataDirs = @(
-        (Join-Path $env:APPDATA 'Docker'),
-        (Join-Path $env:APPDATA 'Docker Desktop'),
-        (Join-Path $env:LOCALAPPDATA 'Docker'),
-        (Join-Path $env:LOCALAPPDATA 'DockerDesktop'),
-        (Join-Path $env:ProgramData 'Docker'),
-        (Join-Path $env:ProgramData 'DockerDesktop'),
-        (Join-Path $env:USERPROFILE '.docker')
+        (Join-Path $appData 'Docker'),
+        (Join-Path $appData 'Docker Desktop'),
+        (Join-Path $localAppData 'Docker'),
+        (Join-Path $localAppData 'DockerDesktop'),
+        (Join-Path $programData 'Docker'),
+        (Join-Path $programData 'DockerDesktop'),
+        (Join-Path $userProfile '.docker')
     )
     if ($dockerInstalled) {
         # Một dạng Docker vẫn hiện diện: chỉ nhắc kho >= 1 GB để dọn bằng lệnh chính chủ
@@ -1998,7 +2119,7 @@ function Invoke-ScanDocker {
             -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dir }
     }
     # Thư mục cài đặt sót trong Program Files (exe chính đã mất nhưng folder còn)
-    $installDir = Join-Path $env:ProgramFiles 'Docker'
+    $installDir = Join-Path $programFiles 'Docker'
     if (Test-Path -LiteralPath $installDir) {
         Add-Finding -Category 'Docker' -Name 'Docker (Program Files)' -Target $installDir `
             -SizeMB (Get-DirSizeMB -Path $installDir) `
@@ -2054,7 +2175,8 @@ function Invoke-ScanWSL {
     }
     # Dữ liệu distro trên đĩa mà WSL không còn đăng ký (unregister/gỡ sót lại vhdx)
     $candidates = [System.Collections.Generic.List[object]]::new()
-    $wslRoot = Join-Path $env:LOCALAPPDATA 'wsl'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $wslRoot = Join-Path $localAppData 'wsl'
     if (Test-Path -LiteralPath $wslRoot) {
         foreach ($dir in (Get-ChildItem -LiteralPath $wslRoot -Directory -ErrorAction SilentlyContinue)) {
             if (-not (Test-Path -LiteralPath (Join-Path $dir.FullName 'ext4.vhdx'))) { continue }
@@ -2062,7 +2184,7 @@ function Invoke-ScanWSL {
             $candidates.Add(@{ Remove = $dir.FullName; Pkg = $null })
         }
     }
-    $pkgRoot = Join-Path $env:LOCALAPPDATA 'Packages'
+    $pkgRoot = Join-Path $localAppData 'Packages'
     if (Test-Path -LiteralPath $pkgRoot) {
         foreach ($pkg in (Get-ChildItem -LiteralPath $pkgRoot -Directory -ErrorAction SilentlyContinue)) {
             $state = Join-Path $pkg.FullName 'LocalState'
@@ -2100,7 +2222,7 @@ function Invoke-ScanWSL {
         }
     }
     # Thư mục WSL1 legacy (%LOCALAPPDATA%\lxss - kiến trúc cũ trước Windows 1709)
-    $legacy = Join-Path $env:LOCALAPPDATA 'lxss'
+    $legacy = Join-Path $localAppData 'lxss'
     if ((Test-Path -LiteralPath $legacy) -and ($registered -notcontains $legacy.TrimEnd('\').ToLowerInvariant())) {
         Add-Finding -Category 'WSL' -Name 'WSL1 旧版目录（lxss）' -Target $legacy -SizeMB (Get-DirSizeMB -Path $legacy) `
             -Detail '旧版 WSL1 架构（早于 Windows 1709）——现行 WSL 不再使用；删除前请仔细确认' `
@@ -2144,17 +2266,22 @@ function Get-BrowserExtOrphanData {
 }
 
 function Invoke-ScanBrowserExt {
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    $programFiles = Get-SafeFolderPath -Name 'ProgramFiles'
+    $programFilesX86 = Get-SafeFolderPath -Name 'ProgramFilesX86'
+    $systemRoot = Get-SafeFolderPath -Name 'SystemRoot'
     $browsers = @(
-        @{ Name = 'Chrome'; Proc = 'chrome'; UserData = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data');
-           Exe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") }
-        @{ Name = 'Edge'; Proc = 'msedge'; UserData = (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data');
-           Exe = @("$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", (Join-Path $env:SystemRoot 'System32\msedge.exe')) }
-        @{ Name = 'Brave'; Proc = 'brave'; UserData = (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data');
-           Exe = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe", (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\Application\brave.exe')) }
-        @{ Name = 'Vivaldi'; Proc = 'vivaldi'; UserData = (Join-Path $env:LOCALAPPDATA 'Vivaldi\User Data');
-           Exe = @("$env:ProgramFiles\Vivaldi\Application\vivaldi.exe", (Join-Path $env:LOCALAPPDATA 'Vivaldi\Application\vivaldi.exe')) }
-        @{ Name = 'Opera'; Proc = 'opera'; UserData = (Join-Path $env:APPDATA 'Opera Software\Opera Stable');
-           Exe = @("$env:ProgramFiles\Opera\opera.exe", (Join-Path $env:LOCALAPPDATA 'Programs\Opera\opera.exe')) }
+        @{ Name = 'Chrome'; Proc = 'chrome'; UserData = (Join-Path $localAppData 'Google\Chrome\User Data');
+           Exe = @((Join-Path $programFiles 'Google\Chrome\Application\chrome.exe'), (Join-Path $programFilesX86 'Google\Chrome\Application\chrome.exe')) }
+        @{ Name = 'Edge'; Proc = 'msedge'; UserData = (Join-Path $localAppData 'Microsoft\Edge\User Data');
+           Exe = @((Join-Path $programFiles 'Microsoft\Edge\Application\msedge.exe'), (Join-Path $programFilesX86 'Microsoft\Edge\Application\msedge.exe'), (Join-Path $systemRoot 'System32\msedge.exe')) }
+        @{ Name = 'Brave'; Proc = 'brave'; UserData = (Join-Path $localAppData 'BraveSoftware\Brave-Browser\User Data');
+           Exe = @((Join-Path $programFiles 'BraveSoftware\Brave-Browser\Application\brave.exe'), (Join-Path $programFilesX86 'BraveSoftware\Brave-Browser\Application\brave.exe'), (Join-Path $localAppData 'BraveSoftware\Brave-Browser\Application\brave.exe')) }
+        @{ Name = 'Vivaldi'; Proc = 'vivaldi'; UserData = (Join-Path $localAppData 'Vivaldi\User Data');
+           Exe = @((Join-Path $programFiles 'Vivaldi\Application\vivaldi.exe'), (Join-Path $localAppData 'Vivaldi\Application\vivaldi.exe')) }
+        @{ Name = 'Opera'; Proc = 'opera'; UserData = (Join-Path $appData 'Opera Software\Opera Stable');
+           Exe = @((Join-Path $programFiles 'Opera\opera.exe'), (Join-Path $localAppData 'Programs\Opera\opera.exe')) }
     )
     foreach ($b in $browsers) {
         $ud = $b.UserData
@@ -2288,7 +2415,8 @@ function Test-CnVendorPresent {
         foreach ($n in (Get-CnInstalledNames)) { if ($n -match $pat) { return $true } }
     }
     foreach ($f in @($Vendor.presence.folders)) {
-        if ($f -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables([string]$f)))) { return $true }
+        $expanded = if ($f) { Expand-SafePath -Path ([string]$f) } else { $null }
+        if ($expanded -and (Test-Path -LiteralPath $expanded)) { return $true }
     }
     return $false
 }
@@ -2342,7 +2470,8 @@ function Invoke-ScanCnVendor {
             $suffix = if ($note) { '——' + $note } else { '' }
             switch ($kind) {
                 'folder' {
-                    $path = [Environment]::ExpandEnvironmentVariables([string]$r.path)
+                    $path = Expand-SafePath -Path ([string]$r.path)
+                    if (-not $path) { continue }
                     if (-not (Test-Path -LiteralPath $path)) { continue }
                     if (Test-FindingPathCovered -Path $path) { continue }
                     Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path }
@@ -2377,22 +2506,26 @@ function Invoke-ScanCnVendor {
 
 function Invoke-ScanDevTrash {
     param([switch]$AsFindings)
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $userProfile = Get-SafeFolderPath -Name 'UserProfile'
+    $programData = Get-SafeFolderPath -Name 'ProgramData'
+    $tempRoot = [string][Environment]::GetEnvironmentVariable('TEMP')
     $toolchains = @(
-        @{ Name = 'Node.js / npm';  Command = 'npm';    Caches = @("$env:LOCALAPPDATA\npm-cache"); CleanCmd = 'npm cache clean --force' }
-        @{ Name = 'pnpm';           Command = 'pnpm';   Caches = @("$env:LOCALAPPDATA\pnpm-cache", "$env:LOCALAPPDATA\pnpm\store"); CleanCmd = 'pnpm store prune' }
-        @{ Name = 'Yarn';           Command = 'yarn';   Caches = @("$env:LOCALAPPDATA\Yarn\Cache"); CleanCmd = 'yarn cache clean' }
-        @{ Name = 'Bun';            Command = 'bun';    Caches = @("$env:USERPROFILE\.bun\install\cache"); CleanCmd = 'bun pm cache rm' }
-        @{ Name = 'Python / pip';   Command = 'pip';    Caches = @("$env:LOCALAPPDATA\pip\cache"); CleanCmd = 'pip cache purge' }
-        @{ Name = '.NET / NuGet';   Command = 'dotnet'; Caches = @("$env:USERPROFILE\.nuget\packages", "$env:LOCALAPPDATA\NuGet"); CleanCmd = 'dotnet nuget locals all --clear' }
-        @{ Name = 'Java / Gradle';  Command = 'gradle'; Caches = @("$env:USERPROFILE\.gradle\caches", "$env:USERPROFILE\.gradle\daemon"); CleanCmd = 'gradle --stop 然后删除 .gradle\caches' }
-        @{ Name = 'Java / Maven';   Command = 'mvn';    Caches = @("$env:USERPROFILE\.m2\repository"); CleanCmd = 'mvn dependency:purge-local-repository' }
-        @{ Name = 'Go';             Command = 'go';     Caches = @("$env:USERPROFILE\go\pkg\mod", "$env:LOCALAPPDATA\go-build"); CleanCmd = 'go clean -modcache; go clean -cache' }
-        @{ Name = 'Rust / Cargo';   Command = 'cargo';  Caches = @("$env:USERPROFILE\.cargo\registry", "$env:USERPROFILE\.cargo\git"); CleanCmd = 'cargo cache -a' }
-        @{ Name = 'Flutter / Dart'; Command = 'flutter';Caches = @("$env:LOCALAPPDATA\Pub\Cache"); CleanCmd = 'flutter pub cache clean' }
-        @{ Name = 'PHP / Composer'; Command = 'composer';Caches = @("$env:LOCALAPPDATA\Composer"); CleanCmd = 'composer clear-cache' }
-        @{ Name = 'Playwright';     Command = 'npx';    Caches = @("$env:LOCALAPPDATA\ms-playwright"); CleanCmd = 'npx playwright uninstall --all（小心）' }
-        @{ Name = 'Chocolatey';     Command = 'choco';  Caches = @("$env:TEMP\chocolatey", "$env:ProgramData\ChocolateyHttpCache"); CleanCmd = 'choco cache remove' }
-        @{ Name = 'Scoop';          Command = 'scoop';  Caches = @("$env:USERPROFILE\scoop\cache"); CleanCmd = 'scoop cache rm *' }
+        @{ Name = 'Node.js / npm';  Command = 'npm';    Caches = @((Join-Path $localAppData 'npm-cache')); CleanCmd = 'npm cache clean --force' }
+        @{ Name = 'pnpm';           Command = 'pnpm';   Caches = @((Join-Path $localAppData 'pnpm-cache'), (Join-Path $localAppData 'pnpm\store')); CleanCmd = 'pnpm store prune' }
+        @{ Name = 'Yarn';           Command = 'yarn';   Caches = @((Join-Path $localAppData 'Yarn\Cache')); CleanCmd = 'yarn cache clean' }
+        @{ Name = 'Bun';            Command = 'bun';    Caches = @((Join-Path $userProfile '.bun\install\cache')); CleanCmd = 'bun pm cache rm' }
+        @{ Name = 'Python / pip';   Command = 'pip';    Caches = @((Join-Path $localAppData 'pip\cache')); CleanCmd = 'pip cache purge' }
+        @{ Name = '.NET / NuGet';   Command = 'dotnet'; Caches = @((Join-Path $userProfile '.nuget\packages'), (Join-Path $localAppData 'NuGet')); CleanCmd = 'dotnet nuget locals all --clear' }
+        @{ Name = 'Java / Gradle';  Command = 'gradle'; Caches = @((Join-Path $userProfile '.gradle\caches'), (Join-Path $userProfile '.gradle\daemon')); CleanCmd = 'gradle --stop 然后删除 .gradle\caches' }
+        @{ Name = 'Java / Maven';   Command = 'mvn';    Caches = @((Join-Path $userProfile '.m2\repository')); CleanCmd = 'mvn dependency:purge-local-repository' }
+        @{ Name = 'Go';             Command = 'go';     Caches = @((Join-Path $userProfile 'go\pkg\mod'), (Join-Path $localAppData 'go-build')); CleanCmd = 'go clean -modcache; go clean -cache' }
+        @{ Name = 'Rust / Cargo';   Command = 'cargo';  Caches = @((Join-Path $userProfile '.cargo\registry'), (Join-Path $userProfile '.cargo\git')); CleanCmd = 'cargo cache -a' }
+        @{ Name = 'Flutter / Dart'; Command = 'flutter';Caches = @((Join-Path $localAppData 'Pub\Cache')); CleanCmd = 'flutter pub cache clean' }
+        @{ Name = 'PHP / Composer'; Command = 'composer';Caches = @((Join-Path $localAppData 'Composer')); CleanCmd = 'composer clear-cache' }
+        @{ Name = 'Playwright';     Command = 'npx';    Caches = @((Join-Path $localAppData 'ms-playwright')); CleanCmd = 'npx playwright uninstall --all（小心）' }
+        @{ Name = 'Chocolatey';     Command = 'choco';  Caches = @((Join-Path $tempRoot 'chocolatey'), (Join-Path $programData 'ChocolateyHttpCache')); CleanCmd = 'choco cache remove' }
+        @{ Name = 'Scoop';          Command = 'scoop';  Caches = @((Join-Path $userProfile 'scoop\cache')); CleanCmd = 'scoop cache rm *' }
     )
     $installed = [System.Collections.Generic.List[object]]::new()
     $ti = 0
@@ -2451,13 +2584,15 @@ function Test-FindingNeedsAdmin {
         'OfflineRegValue' { return $true }   # reg load/unload cần Administrator
         'RecycleDir'      {
             $p = [string]$Finding.RemoveData.Path
+            $ownProfile = Get-SafeFolderPath -Name 'UserProfile'
             return ($p -match '^[A-Za-z]:\\(ProgramData|Program Files)') -or
-                   ($p -match '^[A-Za-z]:\\Users\\' -and -not $p.StartsWith($env:USERPROFILE, [System.StringComparison]::OrdinalIgnoreCase))
+                   ($p -match '^[A-Za-z]:\\Users\\' -and $ownProfile -and -not $p.StartsWith($ownProfile, [System.StringComparison]::OrdinalIgnoreCase))
         }
         'RecycleFile'     {
             $p = [string]$Finding.RemoveData.Path
+            $ownProfile = Get-SafeFolderPath -Name 'UserProfile'
             return ($p -match '^[A-Za-z]:\\(ProgramData|Program Files)') -or
-                   ($p -match '^[A-Za-z]:\\Users\\' -and -not $p.StartsWith($env:USERPROFILE, [System.StringComparison]::OrdinalIgnoreCase))
+                   ($p -match '^[A-Za-z]:\\Users\\' -and $ownProfile -and -not $p.StartsWith($ownProfile, [System.StringComparison]::OrdinalIgnoreCase))
         }
         default           { return $false }
     }
@@ -3024,8 +3159,8 @@ function Invoke-FlowTemp {
     param([hashtable]$L)
     $targets = @(
         @{ Label = 'User Temp';    Path = $env:TEMP },
-        @{ Label = 'Windows Temp'; Path = (Join-Path $env:SystemRoot 'Temp') },
-        @{ Label = 'CrashDumps';   Path = (Join-Path $env:LOCALAPPDATA 'CrashDumps') }
+        @{ Label = 'Windows Temp'; Path = (Join-Path (Get-SafeFolderPath -Name 'SystemRoot') 'Temp') },
+        @{ Label = 'CrashDumps';   Path = (Join-Path (Get-SafeFolderPath -Name 'LocalAppData') 'CrashDumps') }
     )
     $cutoff = (Get-Date).AddHours(-24)
     Write-Host ''
@@ -3101,8 +3236,9 @@ function Invoke-FlowSchedule {
 function Invoke-FlowDownloads {
     param([hashtable]$L)
     $dl = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -ErrorAction SilentlyContinue).'{374DE290-123F-4565-9164-39C4925E467B}'
-    if (-not $dl) { $dl = Join-Path $env:USERPROFILE 'Downloads' }
-    $dl = [Environment]::ExpandEnvironmentVariables($dl)
+    if (-not $dl) { $dl = Join-Path (Get-SafeFolderPath -Name 'UserProfile') 'Downloads' }
+    $dl = Expand-SafePath -Path $dl
+    if (-not $dl) { $dl = Join-Path (Get-SafeFolderPath -Name 'UserProfile') 'Downloads' }
 
     $categories = [ordered]@{
         'Documents'  = @('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.md', '.csv', '.odt', '.ods', '.rtf', '.epub', '.mobi', '.xps', '.one')
@@ -3501,7 +3637,7 @@ function Test-LicMasHistory {
     $pattern = '(?i)massgrave|activated\.win|get\.activated|Microsoft-Activation-Scripts|MAS_AIO|TSforge|kms38|gatherosstate|hwidgen|[/\\-]HWID\b|slmgr(\.vbs)?\s+[-/]ipk|kmspico|kms[-_ ]?auto|kms_vl|vlmcsd|py-kms|SppExtComObjHook|\bohook\b'
     $relHist = 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
     $histFiles = [System.Collections.Generic.List[string]]::new()
-    $histFiles.Add((Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'))
+    $histFiles.Add((Join-Path (Get-SafeFolderPath -Name 'AppData') 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'))
     foreach ($up in (Get-OtherUserProfiles)) { $histFiles.Add((Join-Path $up.Path $relHist)) }
     $scanned = 0
     foreach ($hf in $histFiles) {
@@ -3599,7 +3735,7 @@ function Test-LicPirateFolders {
     # 5. Thư mục / tệp đặc trưng của tool kích hoạt lậu (KMSpico, KMSAuto, KMS Online...)
     $details = [System.Collections.Generic.List[string]]::new()
     $bad = $false
-    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData) | Where-Object { $_ }
+    $roots = @((Get-SafeFolderPath -Name 'ProgramFiles'), (Get-SafeFolderPath -Name 'ProgramFilesX86'), (Get-SafeFolderPath -Name 'ProgramData')) | Where-Object { $_ }
     $namePattern = '(?i)^(kms[-_ ]?(pico|auto|online|vl|tools?)?$|kmspico|kmsauto|autokms|kms_vl_all|micro(soft)?[ ]?toolkit|ratiborus|hwidgen|w10[ ]?digital[ ]?activation|py-kms|vlmcsd)'
     foreach ($root in $roots) {
         foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {

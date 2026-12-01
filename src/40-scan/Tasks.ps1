@@ -3,7 +3,8 @@ function Invoke-ScanTasks {
         foreach ($taskAction in $task.Actions) {
             if (-not ($taskAction.PSObject.Properties.Name -contains 'Execute')) { continue }
             if ([string]::IsNullOrWhiteSpace($taskAction.Execute)) { continue }
-            $exec = [Environment]::ExpandEnvironmentVariables($taskAction.Execute.Trim('"'))
+            $exec = Expand-SafePath -Path $taskAction.Execute.Trim('"')
+            if (-not $exec) { continue }
             if ($exec -notmatch '^[A-Za-z]:\\') { continue }
             if (Test-ExeMissing -ExePath $exec) {
                 Add-Finding -Category 'Tasks' -Name ($task.TaskPath + $task.TaskName) -Target $exec `

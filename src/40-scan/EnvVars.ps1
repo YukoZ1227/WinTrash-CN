@@ -10,7 +10,8 @@ function Invoke-ScanEnvVars {
                 if ($name -in 'Path', 'PATHEXT', 'PSModulePath', 'OS', 'TEMP', 'TMP') { continue }
                 $value = [string]$key.GetValue($name)
                 if ($value -notmatch '^[A-Za-z]:\\' -or $value.Contains(';')) { continue }
-                $expanded = [Environment]::ExpandEnvironmentVariables($value)
+                $expanded = Expand-SafePath -Path $value
+                if (-not $expanded) { continue }
                 $chk = Test-PathSafe -Path $expanded
                 if (-not $chk.Exists -and -not $chk.Denied) {
                     Add-Finding -Category 'EnvVars' -Name "$($loc.Scope): $name" -Target $value -Detail '环境变量指向不存在的路径' `

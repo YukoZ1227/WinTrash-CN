@@ -76,7 +76,8 @@ function Test-CnVendorPresent {
         foreach ($n in (Get-CnInstalledNames)) { if ($n -match $pat) { return $true } }
     }
     foreach ($f in @($Vendor.presence.folders)) {
-        if ($f -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables([string]$f)))) { return $true }
+        $expanded = if ($f) { Expand-SafePath -Path ([string]$f) } else { $null }
+        if ($expanded -and (Test-Path -LiteralPath $expanded)) { return $true }
     }
     return $false
 }
@@ -130,7 +131,8 @@ function Invoke-ScanCnVendor {
             $suffix = if ($note) { '——' + $note } else { '' }
             switch ($kind) {
                 'folder' {
-                    $path = [Environment]::ExpandEnvironmentVariables([string]$r.path)
+                    $path = Expand-SafePath -Path ([string]$r.path)
+                    if (-not $path) { continue }
                     if (-not (Test-Path -LiteralPath $path)) { continue }
                     if (Test-FindingPathCovered -Path $path) { continue }
                     Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path }

@@ -45,7 +45,8 @@ function Invoke-ScanWSL {
     }
     # Dữ liệu distro trên đĩa mà WSL không còn đăng ký (unregister/gỡ sót lại vhdx)
     $candidates = [System.Collections.Generic.List[object]]::new()
-    $wslRoot = Join-Path $env:LOCALAPPDATA 'wsl'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $wslRoot = Join-Path $localAppData 'wsl'
     if (Test-Path -LiteralPath $wslRoot) {
         foreach ($dir in (Get-ChildItem -LiteralPath $wslRoot -Directory -ErrorAction SilentlyContinue)) {
             if (-not (Test-Path -LiteralPath (Join-Path $dir.FullName 'ext4.vhdx'))) { continue }
@@ -53,7 +54,7 @@ function Invoke-ScanWSL {
             $candidates.Add(@{ Remove = $dir.FullName; Pkg = $null })
         }
     }
-    $pkgRoot = Join-Path $env:LOCALAPPDATA 'Packages'
+    $pkgRoot = Join-Path $localAppData 'Packages'
     if (Test-Path -LiteralPath $pkgRoot) {
         foreach ($pkg in (Get-ChildItem -LiteralPath $pkgRoot -Directory -ErrorAction SilentlyContinue)) {
             $state = Join-Path $pkg.FullName 'LocalState'
@@ -91,7 +92,7 @@ function Invoke-ScanWSL {
         }
     }
     # Thư mục WSL1 legacy (%LOCALAPPDATA%\lxss - kiến trúc cũ trước Windows 1709)
-    $legacy = Join-Path $env:LOCALAPPDATA 'lxss'
+    $legacy = Join-Path $localAppData 'lxss'
     if ((Test-Path -LiteralPath $legacy) -and ($registered -notcontains $legacy.TrimEnd('\').ToLowerInvariant())) {
         Add-Finding -Category 'WSL' -Name 'WSL1 旧版目录（lxss）' -Target $legacy -SizeMB (Get-DirSizeMB -Path $legacy) `
             -Detail '旧版 WSL1 架构（早于 Windows 1709）——现行 WSL 不再使用；删除前请仔细确认' `

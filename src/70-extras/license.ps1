@@ -68,7 +68,7 @@ function Test-LicMasHistory {
     $pattern = '(?i)massgrave|activated\.win|get\.activated|Microsoft-Activation-Scripts|MAS_AIO|TSforge|kms38|gatherosstate|hwidgen|[/\\-]HWID\b|slmgr(\.vbs)?\s+[-/]ipk|kmspico|kms[-_ ]?auto|kms_vl|vlmcsd|py-kms|SppExtComObjHook|\bohook\b'
     $relHist = 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
     $histFiles = [System.Collections.Generic.List[string]]::new()
-    $histFiles.Add((Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'))
+    $histFiles.Add((Join-Path (Get-SafeFolderPath -Name 'AppData') 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'))
     foreach ($up in (Get-OtherUserProfiles)) { $histFiles.Add((Join-Path $up.Path $relHist)) }
     $scanned = 0
     foreach ($hf in $histFiles) {
@@ -166,7 +166,7 @@ function Test-LicPirateFolders {
     # 5. Thư mục / tệp đặc trưng của tool kích hoạt lậu (KMSpico, KMSAuto, KMS Online...)
     $details = [System.Collections.Generic.List[string]]::new()
     $bad = $false
-    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData) | Where-Object { $_ }
+    $roots = @((Get-SafeFolderPath -Name 'ProgramFiles'), (Get-SafeFolderPath -Name 'ProgramFilesX86'), (Get-SafeFolderPath -Name 'ProgramData')) | Where-Object { $_ }
     $namePattern = '(?i)^(kms[-_ ]?(pico|auto|online|vl|tools?)?$|kmspico|kmsauto|autokms|kms_vl_all|micro(soft)?[ ]?toolkit|ratiborus|hwidgen|w10[ ]?digital[ ]?activation|py-kms|vlmcsd)'
     foreach ($root in $roots) {
         foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {

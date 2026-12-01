@@ -436,3 +436,36 @@ Describe 'A 档 (§6.2): export / ignore / bộ luật' {
         $bad -join "`n" | Should -Be ''
     }
 }
+Describe 'Path hardening: Expand-SafePath / Get-SafeFolderPath' {
+    It 'mở rộng %APPDATA% hợp lệ (biến môi trường có hoặc thiếu đều được)' {
+        $got = Expand-SafePath -Path '%APPDATA%\Tencent'
+        $got | Should -Not -BeNullOrEmpty
+        $got | Should -Match 'Tencent'
+        $got | Should -Not -Match '%'
+    }
+    It '%SystemDrive% không phải biến hợp lệ nên trả về $null (không tạo thư mục tương đối)' {
+        Expand-SafePath -Path '%SystemDrive%\ProgramData' | Should -BeNullOrEmpty
+    }
+    It 'placeholder nằm GIỮA đường dẫn (shortcut hỏng) trả về $null' {
+        Expand-SafePath -Path 'C:\Users\x\%ProgramFiles(x86)%\a\b.exe' | Should -BeNullOrEmpty
+    }
+    It 'đường dẫn tuyệt đối bình thường giữ nguyên' {
+        Expand-SafePath -Path 'C:\Windows\Temp' | Should -Be 'C:\Windows\Temp'
+    }
+    It '%ProgramFiles% / %ProgramFiles(x86)% mở rộng đúng gốc hệ thống' {
+        Expand-SafePath -Path '%ProgramFiles%\x' | Should -Be 'C:\Program Files\x'
+        Expand-SafePath -Path '%ProgramFiles(x86)%\x' | Should -Be 'C:\Program Files (x86)\x'
+    }
+    It 'chuỗi rỗng trả về $null' {
+        Expand-SafePath -Path '' | Should -BeNullOrEmpty
+    }
+    It 'Resolve-CommandPath từ chối lệnh còn placeholder' {
+        Resolve-CommandPath -CommandLine '%SystemDrive%\x\a.exe' | Should -BeNullOrEmpty
+    }
+    It 'Get-SafeFolderPath trả về thư mục có thật cho các tên chuẩn' {
+        Get-SafeFolderPath -Name 'LocalAppData' | Should -Not -BeNullOrEmpty
+        Get-SafeFolderPath -Name 'ProgramData'   | Should -Be 'C:\ProgramData'
+        Get-SafeFolderPath -Name 'ProgramFiles'  | Should -Be 'C:\Program Files'
+        Get-SafeFolderPath -Name 'SystemRoot'    | Should -Be 'C:\Windows'
+    }
+}

@@ -4,7 +4,8 @@ function Invoke-ScanFirewall {
             Where-Object { $_.Program -and $_.Program -ne 'Any' -and $_.Program -notmatch '^System$' }
         $checked = @{}
         foreach ($f in $filters) {
-            $exe = [Environment]::ExpandEnvironmentVariables($f.Program)
+            $exe = Expand-SafePath -Path $f.Program
+            if (-not $exe) { continue }
             if ($exe -notmatch '^[A-Za-z]:\\') { continue }
             $exeKey = $exe.ToLowerInvariant()
             if ($checked.ContainsKey($exeKey)) {

@@ -13,7 +13,8 @@ function Invoke-ScanNativeMsg {
         foreach ($sub in (Get-ChildItem -Path $base -ErrorAction SilentlyContinue)) {
             $manifest = ($sub | Get-ItemProperty -ErrorAction SilentlyContinue).'(default)'
             if ([string]::IsNullOrWhiteSpace($manifest)) { continue }
-            $manifest = [Environment]::ExpandEnvironmentVariables($manifest.Trim('"'))
+            $manifest = Expand-SafePath -Path $manifest.Trim('"')
+            if (-not $manifest) { continue }
             $keyPath = Join-Path $base $sub.PSChildName
             if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
                 Add-Finding -Category 'NativeMsg' -Name $sub.PSChildName -Target $manifest `

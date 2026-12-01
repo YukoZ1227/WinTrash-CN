@@ -16,6 +16,8 @@ function Invoke-ScanShortcuts {
             try {
                 $target = $shell.CreateShortcut($lnkFile.FullName).TargetPath
                 if ([string]::IsNullOrWhiteSpace($target)) { continue }
+                $expanded = Expand-SafePath -Path $target
+                if ($expanded) { $target = $expanded }
                 if ($target -notmatch '^[A-Za-z]:\\') { continue }
                 if ((Test-ExeMissing -ExePath $target) -and -not (Test-Path -LiteralPath $target -PathType Container)) {
                     Add-Finding -Category 'Shortcuts' -Name $lnkFile.Name -Target $target `

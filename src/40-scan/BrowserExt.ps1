@@ -34,17 +34,22 @@ function Get-BrowserExtOrphanData {
 }
 
 function Invoke-ScanBrowserExt {
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    $programFiles = Get-SafeFolderPath -Name 'ProgramFiles'
+    $programFilesX86 = Get-SafeFolderPath -Name 'ProgramFilesX86'
+    $systemRoot = Get-SafeFolderPath -Name 'SystemRoot'
     $browsers = @(
-        @{ Name = 'Chrome'; Proc = 'chrome'; UserData = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data');
-           Exe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") }
-        @{ Name = 'Edge'; Proc = 'msedge'; UserData = (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data');
-           Exe = @("$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", (Join-Path $env:SystemRoot 'System32\msedge.exe')) }
-        @{ Name = 'Brave'; Proc = 'brave'; UserData = (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data');
-           Exe = @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe", (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\Application\brave.exe')) }
-        @{ Name = 'Vivaldi'; Proc = 'vivaldi'; UserData = (Join-Path $env:LOCALAPPDATA 'Vivaldi\User Data');
-           Exe = @("$env:ProgramFiles\Vivaldi\Application\vivaldi.exe", (Join-Path $env:LOCALAPPDATA 'Vivaldi\Application\vivaldi.exe')) }
-        @{ Name = 'Opera'; Proc = 'opera'; UserData = (Join-Path $env:APPDATA 'Opera Software\Opera Stable');
-           Exe = @("$env:ProgramFiles\Opera\opera.exe", (Join-Path $env:LOCALAPPDATA 'Programs\Opera\opera.exe')) }
+        @{ Name = 'Chrome'; Proc = 'chrome'; UserData = (Join-Path $localAppData 'Google\Chrome\User Data');
+           Exe = @((Join-Path $programFiles 'Google\Chrome\Application\chrome.exe'), (Join-Path $programFilesX86 'Google\Chrome\Application\chrome.exe')) }
+        @{ Name = 'Edge'; Proc = 'msedge'; UserData = (Join-Path $localAppData 'Microsoft\Edge\User Data');
+           Exe = @((Join-Path $programFiles 'Microsoft\Edge\Application\msedge.exe'), (Join-Path $programFilesX86 'Microsoft\Edge\Application\msedge.exe'), (Join-Path $systemRoot 'System32\msedge.exe')) }
+        @{ Name = 'Brave'; Proc = 'brave'; UserData = (Join-Path $localAppData 'BraveSoftware\Brave-Browser\User Data');
+           Exe = @((Join-Path $programFiles 'BraveSoftware\Brave-Browser\Application\brave.exe'), (Join-Path $programFilesX86 'BraveSoftware\Brave-Browser\Application\brave.exe'), (Join-Path $localAppData 'BraveSoftware\Brave-Browser\Application\brave.exe')) }
+        @{ Name = 'Vivaldi'; Proc = 'vivaldi'; UserData = (Join-Path $localAppData 'Vivaldi\User Data');
+           Exe = @((Join-Path $programFiles 'Vivaldi\Application\vivaldi.exe'), (Join-Path $localAppData 'Vivaldi\Application\vivaldi.exe')) }
+        @{ Name = 'Opera'; Proc = 'opera'; UserData = (Join-Path $appData 'Opera Software\Opera Stable');
+           Exe = @((Join-Path $programFiles 'Opera\opera.exe'), (Join-Path $localAppData 'Programs\Opera\opera.exe')) }
     )
     foreach ($b in $browsers) {
         $ud = $b.UserData

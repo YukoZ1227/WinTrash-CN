@@ -13,11 +13,14 @@ function Invoke-ScanFolders {
     )
     $fp = Get-AppFingerprint
     $scanRoots = [System.Collections.Generic.List[object]]::new()
-    $scanRoots.Add(@{ Label = 'Roaming';       Path = $env:APPDATA })
-    $scanRoots.Add(@{ Label = 'Local';         Path = $env:LOCALAPPDATA })
-    $scanRoots.Add(@{ Label = 'LocalLow';      Path = (Join-Path (Split-Path $env:LOCALAPPDATA -Parent) 'LocalLow') })
-    $scanRoots.Add(@{ Label = 'LocalPrograms'; Path = (Join-Path $env:LOCALAPPDATA 'Programs') })
-    $scanRoots.Add(@{ Label = 'ProgramData';   Path = $env:ProgramData })
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $programData = Get-SafeFolderPath -Name 'ProgramData'
+    $scanRoots.Add(@{ Label = 'Roaming';       Path = $appData })
+    $scanRoots.Add(@{ Label = 'Local';         Path = $localAppData })
+    $scanRoots.Add(@{ Label = 'LocalLow';      Path = (Join-Path (Split-Path $localAppData -Parent) 'LocalLow') })
+    $scanRoots.Add(@{ Label = 'LocalPrograms'; Path = (Join-Path $localAppData 'Programs') })
+    $scanRoots.Add(@{ Label = 'ProgramData';   Path = $programData })
     # Multi-user (admin đã duyệt): quét thêm AppData của từng user khác
     foreach ($up in $script:otherUserProfiles) {
         $scanRoots.Add(@{ Label = "[$($up.Name)] Roaming";       Path = (Join-Path $up.Path 'AppData\Roaming') })

@@ -312,8 +312,8 @@ function Invoke-FlowTemp {
     param([hashtable]$L)
     $targets = @(
         @{ Label = 'User Temp';    Path = $env:TEMP },
-        @{ Label = 'Windows Temp'; Path = (Join-Path $env:SystemRoot 'Temp') },
-        @{ Label = 'CrashDumps';   Path = (Join-Path $env:LOCALAPPDATA 'CrashDumps') }
+        @{ Label = 'Windows Temp'; Path = (Join-Path (Get-SafeFolderPath -Name 'SystemRoot') 'Temp') },
+        @{ Label = 'CrashDumps';   Path = (Join-Path (Get-SafeFolderPath -Name 'LocalAppData') 'CrashDumps') }
     )
     $cutoff = (Get-Date).AddHours(-24)
     Write-Host ''
@@ -389,8 +389,9 @@ function Invoke-FlowSchedule {
 function Invoke-FlowDownloads {
     param([hashtable]$L)
     $dl = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -ErrorAction SilentlyContinue).'{374DE290-123F-4565-9164-39C4925E467B}'
-    if (-not $dl) { $dl = Join-Path $env:USERPROFILE 'Downloads' }
-    $dl = [Environment]::ExpandEnvironmentVariables($dl)
+    if (-not $dl) { $dl = Join-Path (Get-SafeFolderPath -Name 'UserProfile') 'Downloads' }
+    $dl = Expand-SafePath -Path $dl
+    if (-not $dl) { $dl = Join-Path (Get-SafeFolderPath -Name 'UserProfile') 'Downloads' }
 
     $categories = [ordered]@{
         'Documents'  = @('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.md', '.csv', '.odt', '.ods', '.rtf', '.epub', '.mobi', '.xps', '.one')

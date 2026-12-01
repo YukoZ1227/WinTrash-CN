@@ -2,22 +2,26 @@
 
 function Invoke-ScanDevTrash {
     param([switch]$AsFindings)
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $userProfile = Get-SafeFolderPath -Name 'UserProfile'
+    $programData = Get-SafeFolderPath -Name 'ProgramData'
+    $tempRoot = [string][Environment]::GetEnvironmentVariable('TEMP')
     $toolchains = @(
-        @{ Name = 'Node.js / npm';  Command = 'npm';    Caches = @("$env:LOCALAPPDATA\npm-cache"); CleanCmd = 'npm cache clean --force' }
-        @{ Name = 'pnpm';           Command = 'pnpm';   Caches = @("$env:LOCALAPPDATA\pnpm-cache", "$env:LOCALAPPDATA\pnpm\store"); CleanCmd = 'pnpm store prune' }
-        @{ Name = 'Yarn';           Command = 'yarn';   Caches = @("$env:LOCALAPPDATA\Yarn\Cache"); CleanCmd = 'yarn cache clean' }
-        @{ Name = 'Bun';            Command = 'bun';    Caches = @("$env:USERPROFILE\.bun\install\cache"); CleanCmd = 'bun pm cache rm' }
-        @{ Name = 'Python / pip';   Command = 'pip';    Caches = @("$env:LOCALAPPDATA\pip\cache"); CleanCmd = 'pip cache purge' }
-        @{ Name = '.NET / NuGet';   Command = 'dotnet'; Caches = @("$env:USERPROFILE\.nuget\packages", "$env:LOCALAPPDATA\NuGet"); CleanCmd = 'dotnet nuget locals all --clear' }
-        @{ Name = 'Java / Gradle';  Command = 'gradle'; Caches = @("$env:USERPROFILE\.gradle\caches", "$env:USERPROFILE\.gradle\daemon"); CleanCmd = 'gradle --stop 然后删除 .gradle\caches' }
-        @{ Name = 'Java / Maven';   Command = 'mvn';    Caches = @("$env:USERPROFILE\.m2\repository"); CleanCmd = 'mvn dependency:purge-local-repository' }
-        @{ Name = 'Go';             Command = 'go';     Caches = @("$env:USERPROFILE\go\pkg\mod", "$env:LOCALAPPDATA\go-build"); CleanCmd = 'go clean -modcache; go clean -cache' }
-        @{ Name = 'Rust / Cargo';   Command = 'cargo';  Caches = @("$env:USERPROFILE\.cargo\registry", "$env:USERPROFILE\.cargo\git"); CleanCmd = 'cargo cache -a' }
-        @{ Name = 'Flutter / Dart'; Command = 'flutter';Caches = @("$env:LOCALAPPDATA\Pub\Cache"); CleanCmd = 'flutter pub cache clean' }
-        @{ Name = 'PHP / Composer'; Command = 'composer';Caches = @("$env:LOCALAPPDATA\Composer"); CleanCmd = 'composer clear-cache' }
-        @{ Name = 'Playwright';     Command = 'npx';    Caches = @("$env:LOCALAPPDATA\ms-playwright"); CleanCmd = 'npx playwright uninstall --all（小心）' }
-        @{ Name = 'Chocolatey';     Command = 'choco';  Caches = @("$env:TEMP\chocolatey", "$env:ProgramData\ChocolateyHttpCache"); CleanCmd = 'choco cache remove' }
-        @{ Name = 'Scoop';          Command = 'scoop';  Caches = @("$env:USERPROFILE\scoop\cache"); CleanCmd = 'scoop cache rm *' }
+        @{ Name = 'Node.js / npm';  Command = 'npm';    Caches = @((Join-Path $localAppData 'npm-cache')); CleanCmd = 'npm cache clean --force' }
+        @{ Name = 'pnpm';           Command = 'pnpm';   Caches = @((Join-Path $localAppData 'pnpm-cache'), (Join-Path $localAppData 'pnpm\store')); CleanCmd = 'pnpm store prune' }
+        @{ Name = 'Yarn';           Command = 'yarn';   Caches = @((Join-Path $localAppData 'Yarn\Cache')); CleanCmd = 'yarn cache clean' }
+        @{ Name = 'Bun';            Command = 'bun';    Caches = @((Join-Path $userProfile '.bun\install\cache')); CleanCmd = 'bun pm cache rm' }
+        @{ Name = 'Python / pip';   Command = 'pip';    Caches = @((Join-Path $localAppData 'pip\cache')); CleanCmd = 'pip cache purge' }
+        @{ Name = '.NET / NuGet';   Command = 'dotnet'; Caches = @((Join-Path $userProfile '.nuget\packages'), (Join-Path $localAppData 'NuGet')); CleanCmd = 'dotnet nuget locals all --clear' }
+        @{ Name = 'Java / Gradle';  Command = 'gradle'; Caches = @((Join-Path $userProfile '.gradle\caches'), (Join-Path $userProfile '.gradle\daemon')); CleanCmd = 'gradle --stop 然后删除 .gradle\caches' }
+        @{ Name = 'Java / Maven';   Command = 'mvn';    Caches = @((Join-Path $userProfile '.m2\repository')); CleanCmd = 'mvn dependency:purge-local-repository' }
+        @{ Name = 'Go';             Command = 'go';     Caches = @((Join-Path $userProfile 'go\pkg\mod'), (Join-Path $localAppData 'go-build')); CleanCmd = 'go clean -modcache; go clean -cache' }
+        @{ Name = 'Rust / Cargo';   Command = 'cargo';  Caches = @((Join-Path $userProfile '.cargo\registry'), (Join-Path $userProfile '.cargo\git')); CleanCmd = 'cargo cache -a' }
+        @{ Name = 'Flutter / Dart'; Command = 'flutter';Caches = @((Join-Path $localAppData 'Pub\Cache')); CleanCmd = 'flutter pub cache clean' }
+        @{ Name = 'PHP / Composer'; Command = 'composer';Caches = @((Join-Path $localAppData 'Composer')); CleanCmd = 'composer clear-cache' }
+        @{ Name = 'Playwright';     Command = 'npx';    Caches = @((Join-Path $localAppData 'ms-playwright')); CleanCmd = 'npx playwright uninstall --all（小心）' }
+        @{ Name = 'Chocolatey';     Command = 'choco';  Caches = @((Join-Path $tempRoot 'chocolatey'), (Join-Path $programData 'ChocolateyHttpCache')); CleanCmd = 'choco cache remove' }
+        @{ Name = 'Scoop';          Command = 'scoop';  Caches = @((Join-Path $userProfile 'scoop\cache')); CleanCmd = 'scoop cache rm *' }
     )
     $installed = [System.Collections.Generic.List[object]]::new()
     $ti = 0
@@ -76,13 +80,15 @@ function Test-FindingNeedsAdmin {
         'OfflineRegValue' { return $true }   # reg load/unload cần Administrator
         'RecycleDir'      {
             $p = [string]$Finding.RemoveData.Path
+            $ownProfile = Get-SafeFolderPath -Name 'UserProfile'
             return ($p -match '^[A-Za-z]:\\(ProgramData|Program Files)') -or
-                   ($p -match '^[A-Za-z]:\\Users\\' -and -not $p.StartsWith($env:USERPROFILE, [System.StringComparison]::OrdinalIgnoreCase))
+                   ($p -match '^[A-Za-z]:\\Users\\' -and $ownProfile -and -not $p.StartsWith($ownProfile, [System.StringComparison]::OrdinalIgnoreCase))
         }
         'RecycleFile'     {
             $p = [string]$Finding.RemoveData.Path
+            $ownProfile = Get-SafeFolderPath -Name 'UserProfile'
             return ($p -match '^[A-Za-z]:\\(ProgramData|Program Files)') -or
-                   ($p -match '^[A-Za-z]:\\Users\\' -and -not $p.StartsWith($env:USERPROFILE, [System.StringComparison]::OrdinalIgnoreCase))
+                   ($p -match '^[A-Za-z]:\\Users\\' -and $ownProfile -and -not $p.StartsWith($ownProfile, [System.StringComparison]::OrdinalIgnoreCase))
         }
         default           { return $false }
     }

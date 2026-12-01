@@ -32,6 +32,7 @@ function Resolve-CommandPath {
     param([string]$CommandLine)
     if ([string]::IsNullOrWhiteSpace($CommandLine)) { return $null }
     $cmd = [Environment]::ExpandEnvironmentVariables($CommandLine.Trim())
+    if ($cmd -match '%[^%]+%') { return $null }
     if ($cmd.StartsWith('"')) {
         $m = [regex]::Match($cmd, '^"([^"]+)"')
         if ($m.Success) { return $m.Groups[1].Value }
@@ -61,6 +62,108 @@ function Test-ExeMissing {
     $invalidChars = [System.IO.Path]::GetInvalidPathChars() + @([char]'"', [char]'<', [char]'>', [char]'|', [char]'*', [char]'?')
     if ($ExePath.IndexOfAny($invalidChars) -ge 0) { return $false }
     return -not ( (Test-Path -LiteralPath $ExePath -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath "$ExePath.exe" -ErrorAction SilentlyContinue) )
+}
+
+function Expand-SafePath {
+    # [WinTrash-CN] Expand an env-var path safely - never hand an unexpanded
+    # '%PLACEHOLDER%' to the filesystem.
+    # Two real-world traps this guards against:
+    #  1) Machines whose ProfileList\ProgramData = '%SystemDrive%\ProgramData'.
+    #     %SystemDrive% is NOT a defined environment variable, so ExpandEnvironmentVariables
+    #     leaves it literal; Test-Path / Get-ChildItem then resolve it as a RELATIVE path
+    #     against the CWD and create a bogus '%SystemDrive%' tree there.
+    #  2) Standard vars like %APPDATA% / %USERPROFILE% / %ProgramFiles% missing from the
+    #     environment block (broken user env) - GetFolderPath still knows the real path.
+    # Falls back to the Known Folder API for the common placeholders and returns $null
+    # if anything is still unexpanded, so callers skip the entry instead of probing a
+    # relative path.
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
+    $p = [Environment]::ExpandEnvironmentVariables($Path.Trim())
+    if ($p -notmatch '%[^%]+%') { return $p }
+    # A placeholder that is NOT the head of the path cannot be spliced with an
+    # absolute root (it would produce 'C:\Users\me\Desktop\C:\Program Files\...').
+    # Such a path is broken by definition - report it as unresolvable.
+    if ($p -notmatch '^%[^%]+%') { return $null }
+    # Known Folder API name per placeholder, plus a hard fallback for the
+    # system-wide ones that a broken ProfileList takes down with it.
+    $known = @{
+        'APPDATA'            = 'ApplicationData'
+        'LOCALAPPDATA'       = 'LocalApplicationData'
+        'PROGRAMDATA'        = 'CommonApplicationData'
+        'PROGRAMFILES'       = 'ProgramFiles'
+        'PROGRAMFILES(X86)'  = 'ProgramFilesX86'
+        'COMMONPROGRAMFILES' = 'CommonProgramFiles'
+        'USERPROFILE'        = 'UserProfile'
+    }
+    $fallback = @{
+        'PROGRAMDATA'      = 'C:\ProgramData'
+        'PROGRAMFILES'     = 'C:\Program Files'
+        'PROGRAMFILES(X86)' = 'C:\Program Files (x86)'
+        'COMMONPROGRAMFILES' = 'C:\Program Files\Common Files'
+    }
+    foreach ($name in @($known.Keys)) {
+        $token = '%' + $name + '%'
+        if ($p.IndexOf($token, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $resolved = ''
+        try { $resolved = [string][Environment]::GetFolderPath($known[$name]) } catch { $resolved = '' }
+        if ([string]::IsNullOrWhiteSpace($resolved) -or $resolved -match '%[^%]+%') {
+            $resolved = ''
+            try { $resolved = [string][Environment]::GetEnvironmentVariable($name) } catch { $resolved = '' }
+        }
+        if ([string]::IsNullOrWhiteSpace($resolved) -or $resolved -match '%[^%]+%') {
+            if ($fallback.ContainsKey($name)) { $resolved = $fallback[$name] }
+        }
+        if ([string]::IsNullOrWhiteSpace($resolved) -or $resolved -match '%[^%]+%') { continue }
+        $p = [regex]::Replace($p, [regex]::Escape($token), $resolved.TrimEnd('\'), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    }
+    if ($p -match '%[^%]+%') { return $null }
+    return $p
+}
+
+function Get-SafeFolderPath {
+    # [WinTrash-CN] Resolve a well-known Windows folder without trusting $env:.
+    # On machines with a broken user environment block (APPDATA / USERPROFILE /
+    # ProgramFiles missing) the raw env vars are empty and every Join-Path built on
+    # them fails with 'cannot bind argument to parameter Path because it is null'.
+    # The Known Folder API still knows the real locations, so fall back to it, then to
+    # a hardcoded root as the last resort.
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $envName = @{
+        'AppData'        = 'APPDATA'
+        'LocalAppData'   = 'LOCALAPPDATA'
+        'ProgramData'    = 'ProgramData'
+        'ProgramFiles'   = 'ProgramFiles'
+        'ProgramFilesX86' = 'ProgramFiles(x86)'
+        'UserProfile'    = 'USERPROFILE'
+        'SystemRoot'     = 'SystemRoot'
+    }
+    $knownName = @{
+        'AppData'        = 'ApplicationData'
+        'LocalAppData'   = 'LocalApplicationData'
+        'ProgramData'    = 'CommonApplicationData'
+        'ProgramFiles'   = 'ProgramFiles'
+        'ProgramFilesX86' = 'ProgramFilesX86'
+        'UserProfile'    = 'UserProfile'
+        'SystemRoot'     = 'Windows'
+    }
+    $hard = @{
+        'ProgramData'    = 'C:\ProgramData'
+        'ProgramFiles'   = 'C:\Program Files'
+        'ProgramFilesX86' = 'C:\Program Files (x86)'
+        'SystemRoot'     = 'C:\Windows'
+    }
+    $v = ''
+    try { $v = [string][Environment]::GetEnvironmentVariable($envName[$Name]) } catch { $v = '' }
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -match '%[^%]+%') {
+        $v = ''
+        try { $v = [string][Environment]::GetFolderPath($knownName[$Name]) } catch { $v = '' }
+    }
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -match '%[^%]+%') {
+        if ($hard.ContainsKey($Name)) { $v = $hard[$Name] }
+    }
+    if ([string]::IsNullOrWhiteSpace($v) -or $v -match '%[^%]+%') { return '' }
+    return $v.TrimEnd('\')
 }
 
 function Test-PathSafe {
