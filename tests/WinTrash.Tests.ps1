@@ -443,11 +443,15 @@ Describe 'Path hardening: Expand-SafePath / Get-SafeFolderPath' {
         $got | Should -Match 'Tencent'
         $got | Should -Not -Match '%'
     }
-    It '%SystemDrive% không phải biến hợp lệ nên trả về $null (không tạo thư mục tương đối)' {
-        Expand-SafePath -Path '%SystemDrive%\ProgramData' | Should -BeNullOrEmpty
+    It 'biến KHÔNG tồn tại thì trả về $null (không tạo thư mục tương đối)' {
+        # Dùng tên chắc chắn không tồn tại: %SystemDrive% có thật trên runner CI nên không dùng được.
+        Expand-SafePath -Path '%WinTrashDefinitelyNotAVariable%\ProgramData' | Should -BeNullOrEmpty
     }
-    It 'placeholder nằm GIỮA đường dẫn (shortcut hỏng) trả về $null' {
+    It 'placeholder nằm GIỮA đường dẫn (shortcut hỏng) trả về $null — kể cả khi biến CÓ tồn tại' {
+        # Shortcut hỏng do installer tạo: nếu expand được %ProgramFiles(x86)% rồi ghép vào giữa
+        # 'C:\Users\x\...' sẽ ra đường dẫn rác. Phải chặn TRƯỚC khi expand.
         Expand-SafePath -Path 'C:\Users\x\%ProgramFiles(x86)%\a\b.exe' | Should -BeNullOrEmpty
+        Expand-SafePath -Path 'C:\Users\x\%APPDATA%\a.exe' | Should -BeNullOrEmpty
     }
     It 'đường dẫn tuyệt đối bình thường giữ nguyên' {
         Expand-SafePath -Path 'C:\Windows\Temp' | Should -Be 'C:\Windows\Temp'
@@ -459,8 +463,8 @@ Describe 'Path hardening: Expand-SafePath / Get-SafeFolderPath' {
     It 'chuỗi rỗng trả về $null' {
         Expand-SafePath -Path '' | Should -BeNullOrEmpty
     }
-    It 'Resolve-CommandPath từ chối lệnh còn placeholder' {
-        Resolve-CommandPath -CommandLine '%SystemDrive%\x\a.exe' | Should -BeNullOrEmpty
+    It 'Resolve-CommandPath từ chối lệnh còn placeholder không phân giải được' {
+        Resolve-CommandPath -CommandLine '%WinTrashDefinitelyNotAVariable%\x\a.exe' | Should -BeNullOrEmpty
     }
     It 'Get-SafeFolderPath trả về thư mục có thật cho các tên chuẩn' {
         Get-SafeFolderPath -Name 'LocalAppData' | Should -Not -BeNullOrEmpty

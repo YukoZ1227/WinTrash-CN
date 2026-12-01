@@ -58,7 +58,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.6.0'
+$script:WinTrashVersion = [version]'1.6.1'
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 
 # ════════════════════════════ I18N ════════════════════════════
@@ -1163,11 +1163,18 @@ function Expand-SafePath {
     # relative path.
     param([string]$Path)
     if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
-    $p = [Environment]::ExpandEnvironmentVariables($Path.Trim())
+    $trimmed = $Path.Trim()
+    # A placeholder that is NOT at the head of the path cannot be spliced with an
+    # absolute root: expanding it yields nonsense such as
+    #   'C:\Users\me\Desktop\C:\Program Files (x86)\a.exe'
+    # (installers do write such broken shortcuts). Reject it BEFORE expansion,
+    # because after expansion the '%' markers are gone and the garbage would pass
+    # every later check. Placeholders that do not expand locally are handled below.
+    if ($trimmed -match '%[^%]+%' -and $trimmed -notmatch '^%[^%]+%') { return $null }
+    $p = [Environment]::ExpandEnvironmentVariables($trimmed)
     if ($p -notmatch '%[^%]+%') { return $p }
-    # A placeholder that is NOT the head of the path cannot be spliced with an
-    # absolute root (it would produce 'C:\Users\me\Desktop\C:\Program Files\...').
-    # Such a path is broken by definition - report it as unresolvable.
+    # Still unexpanded (the variable does not exist on this machine): fall through to
+    # the Known Folder API. A head placeholder we cannot resolve means no safe path.
     if ($p -notmatch '^%[^%]+%') { return $null }
     # Known Folder API name per placeholder, plus a hard fallback for the
     # system-wide ones that a broken ProfileList takes down with it.

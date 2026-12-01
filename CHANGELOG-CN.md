@@ -2,6 +2,19 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.6.1] - 2026-12-01
+
+### 修复
+
+- **`Expand-SafePath` 在占位符可展开时仍会拼出垃圾路径**：原实现先 `ExpandEnvironmentVariables`、再检查是否残留 `%`。在 CI（`windows-latest`）这类 `%ProgramFiles(x86)%` 正常存在的机器上，`C:\Users\x\%ProgramFiles(x86)%\a.exe` 被展开成 `C:\Users\x\C:\Program Files (x86)\a.exe` —— 展开后已无 `%`，防护被绕过。现改为**展开前**先判定「占位符不在路径开头就直接判不可解析」，与变量是否存在无关。
+- **两条测试断言依赖本机环境**：`%SystemDrive%` 在 CI runner 上是有效变量，原断言「`%SystemDrive%` 必须展开失败」在 CI 必然失败。改用确实不存在的变量名 `%WinTrashDefinitelyNotAVariable%`，并补充「占位符在路径中段、且变量存在时仍必须返回 `$null`」的回归断言。
+
+### 验证
+
+- 在「所有标准环境变量都存在」的 CI 等价环境中：12 项路径断言全部通过。
+- 在本机原环境（`$env:APPDATA` 等为空）中：同一批断言全部通过，20 个扫描模块无回归（914 条发现）。
+- 构建产物 284342 字节，PowerShell 5.1 Parser 0 错误。
+
 ## [1.6.0] - 2026-12-01
 
 首个独立语义化版本。相比 v1.5.0-cn.6c，本版完成设计文档 §6.2 的 **A 档五项**，并做了一轮路径健壮性加固。
