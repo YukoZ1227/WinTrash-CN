@@ -10,35 +10,63 @@ Windows 应用残留清理工具箱 —— 保持上游「**扫描只读 → 逐
 
 ![扫描界面](assets/scan.png)
 
+本 README 按「**核心能力 → 安全设计 → 下载与上手 → 命令与扫描模块 → 专项能力 → 数据与自定义 → 误报排错 → FAQ → 许可**」组织，便于先判断工具是否适合，再按步骤使用和排错。
+
 ## 目录
 
-- [这是什么](#这是什么)
+- [核心功能与项目定位](#核心功能与项目定位)
+- [安全机制与设计原则](#安全机制与设计原则)
 - [下载安装](#下载安装)
-- [安全软件误报说明](#安全软件误报说明)
 - [快速开始](#快速开始)
 - [交互操作](#交互操作)
 - [命令行参数](#命令行参数)
 - [扫描能力（20 个模块）](#扫描能力20-个模块)
 - [中国软件适配](#中国软件适配)
 - [浏览器扩展残留](#浏览器扩展残留)
-- [安全机制](#安全机制)
 - [报告与数据文件](#报告与数据文件)
 - [自定义国产软件规则](#自定义国产软件规则)
+- [安全软件误报说明](#安全软件误报说明)
 - [常见问题](#常见问题)
-- [从源码构建](#从源码构建)
 - [许可与署名](#许可与署名)
 
-## 这是什么
+## 核心功能与项目定位
 
 Windows 上卸载软件常常不干净：注册表键、服务、计划任务、PATH 条目、AppData 目录、防火墙规则、浏览器扩展目录都可能留下来。WinTrash-CN 把这些残留扫出来列成清单，**由你逐项勾选**，确认后才删除，删除前一律先备份。
 
-它不做的事：
+### 核心能力
+
+- **20 类残留扫描**：覆盖启动项、注册表、环境变量、磁盘目录、快捷方式、安全项、网络、容器等常见残留位置。
+- **国产软件专项适配**：内置 **45 家国产软件**残留规则，覆盖腾讯系、办公文档、网盘下载、浏览器、输入法、远程控制、安全软件等。
+- **浏览器扩展残留专项**：扫描 Chrome / Edge / Brave / Vivaldi / Opera 等 Chromium 系浏览器的扩展残留、孤儿扩展目录与旧版本堆积。
+- **安全清理流程**：扫描阶段只读 → 逐项勾选 → 二次确认 → 删除前强制备份。
+- **可回滚**：注册表导出 `.reg`、计划任务导出 `.xml`、PATH 快照、服务/防火墙快照、文件和目录进回收站，并支持 `-Action restore` 从备份恢复。
+- **报告与导出**：生成 HTML 扫描报告，支持 CSV / JSON 导出，便于复核与留档。
+- **单文件、无安装、无依赖**：兼容 **Windows PowerShell 5.1** 与 **PowerShell 7+**，界面与报告支持中文。
+- **需要管理员权限的项目会主动提示**：服务、计划任务、HKLM 注册表、防火墙、Defender 排除项、多用户扫描等可提权接续。
+
+### 它不做的事
 
 - 不自动删除任何东西（必须你按 Enter 确认并输入 `y`）
 - 不改写浏览器配置文件、不碰正在运行的程序数据
 - 不上传任何数据、不联网（除你自己触发的检查，且自更新通道在 fork 中已禁用）
 
 单文件 PowerShell 脚本，无安装、无依赖，兼容 **Windows PowerShell 5.1** 与 **PowerShell 7+**。
+
+## 安全机制与设计原则
+
+建议先了解本项目的安全设计，再开始扫描或清理。
+
+1. **扫描阶段完全只读** —— 不会写入磁盘、不修改注册表
+2. **人工逐项确认** —— 不做「一键全清」，每一项都由你勾选
+3. **删除前强制备份**：每次清理生成 `WinTrashBackups\<时间戳>\`
+   - 注册表项 → `regkey_*.reg` / `regval_*.reg`（可用 `reg import` 恢复）
+   - 计划任务 → `task_*.xml` + `tasks_manifest.txt`
+   - PATH → `PATH_Machine.txt` / `PATH_User.txt`
+   - 服务 / 防火墙规则 → `.reg` 与文本快照
+   - 全过程日志 → `cleanup.log`
+4. **文件和目录进回收站**（`RecycleDir` / `RecycleFile`），可从回收站恢复
+5. **超大目录特殊处理** —— 超过 4 GB 的目录会被移入备份目录而非回收站（回收站有配额，超限会被静默永久删除）
+6. **失败可回滚** —— `-Action restore` 可从备份恢复
 
 ## 下载安装
 
@@ -71,39 +99,6 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 > 如果你的策略被组策略锁定无法修改，可临时用 `powershell -ExecutionPolicy Bypass -File .\WinTrash.ps1` 运行。  
 > **注意：** `-ExecutionPolicy Bypass` 是部分安全软件启发式规则的重点关注行为，可能触发误报。优先推荐完成上面的 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` 后直接运行 `.\WinTrash.ps1`；若仍被拦截，请阅读 [安全软件误报说明](#安全软件误报说明)。
-
-## 安全软件误报说明
-
-### 已知误报：火绒报 `TrojanDownloader/PS.NetLoader.hc`
-
-有用户反馈，在运行本项目时火绒会报告：
-
-```text
-病毒名称：TrojanDownloader/PS.NetLoader.hc
-病毒路径：<脚本所在目录>\WinTrash.ps1
-操作类型：执行
-操作结果：已处理，删除文件
-操作进程：C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
-操作进程命令行：powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...\WinTrash.ps1 -Language zh -Action scan
-```
-
-这属于**启发式误报**，触发点是「PowerShell 使用 `-ExecutionPolicy Bypass` 绕过执行策略并执行 `.ps1` 脚本」这一行为组合，与许多 PowerShell 下载器类恶意软件的典型行为相似。`WinTrash.ps1` 是纯文本 PowerShell 脚本，可自行打开审计；本项目不会自动上传数据，也不会在未确认的情况下删除项目。
-
-### 确认来源可信后再放行
-
-如果你确认 `WinTrash.ps1` 来自本仓库的 [Releases](https://github.com/YukoZ1227/WinTrash/releases/latest) 或你自行克隆并构建的仓库，可以按以下方式处理：
-
-1. **从隔离区恢复文件**：如果文件已被火绒删除，先在火绒隔离区恢复，或重新从本仓库 Releases 下载。
-2. **添加信任区（推荐）**：打开火绒主界面 → 右上角菜单 → **信任区** → **添加文件**，选择 `WinTrash.ps1`；也可以直接**添加文件夹**，将脚本所在目录或项目目录加入信任区。
-3. **不要关闭实时防护**：不建议为了运行本工具而全局关闭杀毒软件实时防护。优先使用信任区/白名单，范围更小、更安全。
-4. **反馈误报**：可将误报日志、脚本版本和火绒病毒库版本提交到火绒官方论坛的「病毒查杀问题反馈」版块，请求人工分析并加入白名单；也欢迎在本仓库 Issues 中反馈，便于汇总。
-5. **优先减少 `Bypass` 触发**：如果条件允许，使用 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` 后直接运行 `.\WinTrash.ps1`，而不是长期使用 `-ExecutionPolicy Bypass`。
-
-### 重要安全提醒
-
-- 请只从本仓库 Releases 或你信任的源码构建产物获取 `WinTrash.ps1`。
-- 如果你是从第三方下载站、网盘或陌生人处获得的脚本，**不要仅因本 README 的误报说明就直接加入信任区**；请重新从官方仓库下载并比对。
-- 任何安全软件误报处理都应建立在「确认文件来源与内容可信」的前提下。
 
 ## 快速开始
 
@@ -188,28 +183,52 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 ## 扫描能力（20 个模块）
 
+下表按「**本 fork 增强 → 高频残留 → 注册表与环境变量 → 安全/网络 → 容器**」排列，便于按使用频率阅读；不代表扫描执行顺序。
+
+### 本 fork 增强
+
 | 分类 | 模块 | 扫描内容 |
 |---|---|---|
-| 环境变量 | Path | PATH 中不存在的目录、空条目、重复项（区分系统 / 用户） |
-| 环境变量 | EnvVars | 指向已失效路径的环境变量（如残留的 `JAVA_HOME`） |
-| 磁盘 | Folders | 无法匹配任何已安装应用的 AppData / LocalLow / ProgramData 孤儿目录 |
-| 启动项 | Services | 可执行文件已丢失的 Windows 服务 |
+| **国产软件** | **CnVendor** | 国产软件卸载后的目录 / 注册表 / 服务 / 协议残留（本 fork 新增） |
+| **浏览器** | **BrowserExt** | 浏览器扩展残留（本 fork 新增） |
+
+### 启动项、卸载与常见残留
+
+| 分类 | 模块 | 扫描内容 |
+|---|---|---|
 | 启动项 | Startup | Run / RunOnce 注册表项、启动文件夹快捷方式指向已丢失的程序（支持扫描其他用户） |
+| 启动项 | Services | 可执行文件已丢失的 Windows 服务 |
 | 启动项 | Tasks | 计划任务指向已丢失的可执行文件 |
 | 注册表 | Uninstall | 「添加/删除程序」里卸载程序已失效的幽灵条目 |
+| 界面 | Shortcuts | 开始菜单 / 桌面里失效的快捷方式 |
+| 磁盘 | Folders | 无法匹配任何已安装应用的 AppData / LocalLow / ProgramData 孤儿目录 |
+
+### 注册表与环境变量
+
+| 分类 | 模块 | 扫描内容 |
+|---|---|---|
 | 注册表 | AppPaths | 失效的 App Paths 注册（自动合并 WOW64 视图） |
 | 注册表 | VendorReg | 不匹配任何在装软件的厂商注册表键 |
 | 注册表 | Protocols | 指向已丢失程序的 URL 协议处理器 |
-| 界面 | Shortcuts | 开始菜单 / 桌面里失效的快捷方式 |
+| 环境变量 | Path | PATH 中不存在的目录、空条目、重复项（区分系统 / 用户） |
+| 环境变量 | EnvVars | 指向已失效路径的环境变量（如残留的 `JAVA_HOME`） |
+
+### 安全与网络
+
+| 分类 | 模块 | 扫描内容 |
+|---|---|---|
 | 安全 | Defender | 失效的 Defender 排除路径与排除进程（杀毒盲区） |
 | 安全 | Certs | 抓包工具（Burp / Fiddler / mitmproxy…）遗留的根证书 |
 | 安全 | IFEO | 指向已丢失程序的调试器劫持项 |
 | 安全 | NativeMsg | Manifest 或宿主程序已丢失的浏览器原生消息主机注册 |
 | 网络 | Firewall | 为已丢失程序创建的防火墙规则 |
+
+### 容器
+
+| 分类 | 模块 | 扫描内容 |
+|---|---|---|
 | 容器 | Docker | 已卸载 Docker Desktop 残留的数据目录与 WSL 发行版注册 |
 | 容器 | WSL | 数据目录丢失的发行版注册、未注册的 `ext4.vhdx`、WSL1 旧目录 |
-| **浏览器** | **BrowserExt** | 浏览器扩展残留（本 fork 新增） |
-| **国产软件** | **CnVendor** | 国产软件卸载后的目录 / 注册表 / 服务 / 协议残留（本 fork 新增） |
 
 ## 中国软件适配
 
@@ -245,20 +264,6 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 | 旧版本堆积 | 同一扩展存在多个版本目录，旧版本可清理 | 提示 |
 
 安全约束：**永不改写浏览器的 `Preferences` 文件**（该文件有 HMAC 校验，误写会导致浏览器重置配置）；正在运行中的浏览器 Profile 自动跳过，避免读到中间状态。
-
-## 安全机制
-
-1. **扫描阶段完全只读** —— 不会写入磁盘、不修改注册表
-2. **人工逐项确认** —— 不做「一键全清」，每一项都由你勾选
-3. **删除前强制备份**：每次清理生成 `WinTrashBackups\<时间戳>\`
-   - 注册表项 → `regkey_*.reg` / `regval_*.reg`（可用 `reg import` 恢复）
-   - 计划任务 → `task_*.xml` + `tasks_manifest.txt`
-   - PATH → `PATH_Machine.txt` / `PATH_User.txt`
-   - 服务 / 防火墙规则 → `.reg` 与文本快照
-   - 全过程日志 → `cleanup.log`
-4. **文件和目录进回收站**（`RecycleDir` / `RecycleFile`），可从回收站恢复
-5. **超大目录特殊处理** —— 超过 4 GB 的目录会被移入备份目录而非回收站（回收站有配额，超限会被静默永久删除）
-6. **失败可回滚** —— `-Action restore` 可从备份恢复
 
 ## 报告与数据文件
 
@@ -306,6 +311,39 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 - `rules[].severity`：`High` / `Medium` / `Info`
 - `rules[].note`：可选，附加到界面说明里的备注
 
+## 安全软件误报说明
+
+### 已知误报：火绒报 `TrojanDownloader/PS.NetLoader.hc`
+
+有用户反馈，在运行本项目时火绒会报告：
+
+```text
+病毒名称：TrojanDownloader/PS.NetLoader.hc
+病毒路径：<脚本所在目录>\WinTrash.ps1
+操作类型：执行
+操作结果：已处理，删除文件
+操作进程：C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+操作进程命令行：powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...\WinTrash.ps1 -Language zh -Action scan
+```
+
+这属于**启发式误报**，触发点是「PowerShell 使用 `-ExecutionPolicy Bypass` 绕过执行策略并执行 `.ps1` 脚本」这一行为组合，与许多 PowerShell 下载器类恶意软件的典型行为相似。`WinTrash.ps1` 是纯文本 PowerShell 脚本，可自行打开审计；本项目不会自动上传数据，也不会在未确认的情况下删除项目。
+
+### 确认来源可信后再放行
+
+如果你确认 `WinTrash.ps1` 来自本仓库的 [Releases](https://github.com/YukoZ1227/WinTrash/releases/latest) 或你自行克隆并构建的仓库，可以按以下方式处理：
+
+1. **从隔离区恢复文件**：如果文件已被火绒删除，先在火绒隔离区恢复，或重新从本仓库 Releases 下载。
+2. **添加信任区（推荐）**：打开火绒主界面 → 右上角菜单 → **信任区** → **添加文件**，选择 `WinTrash.ps1`；也可以直接**添加文件夹**，将脚本所在目录或项目目录加入信任区。
+3. **不要关闭实时防护**：不建议为了运行本工具而全局关闭杀毒软件实时防护。优先使用信任区/白名单，范围更小、更安全。
+4. **反馈误报**：可将误报日志、脚本版本和火绒病毒库版本提交到火绒官方论坛的「病毒查杀问题反馈」版块，请求人工分析并加入白名单；也欢迎在本仓库 Issues 中反馈，便于汇总。
+5. **优先减少 `Bypass` 触发**：如果条件允许，使用 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` 后直接运行 `.\WinTrash.ps1`，而不是长期使用 `-ExecutionPolicy Bypass`。
+
+### 重要安全提醒
+
+- 请只从本仓库 Releases 或你信任的源码构建产物获取 `WinTrash.ps1`。
+- 如果你是从第三方下载站、网盘或陌生人处获得的脚本，**不要仅因本 README 的误报说明就直接加入信任区**；请重新从官方仓库下载并比对。
+- 任何安全软件误报处理都应建立在「确认文件来源与内容可信」的前提下。
+
 ## 常见问题
 
 **Q：提示「无法加载文件，未对文件进行数字签名」？**
@@ -338,14 +376,6 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 **Q：支持 Firefox 扩展残留吗？**
 
 当前版本（`BrowserExt`）覆盖 Chromium 系浏览器。Firefox 的 `.xpi` 扩展结构不同，在待办清单中。
-
-
-## 延伸阅读
-
-- [设计文档（v1.0 正式版）](docs/设计文档.md) —— 架构设计、合规声明、实施状态、**后续拓展规划（A/B/C/D 四档 20 项，含成本与风险评估）**
-- [CHANGELOG-CN.md](CHANGELOG-CN.md) —— 本 fork 的完整变更记录
-- [NOTICE.md](NOTICE.md) —— 衍生声明与修改范围
-- [上游 README](https://github.com/hasoftware/WinTrash) —— 原始项目说明
 
 ## 许可与署名
 
