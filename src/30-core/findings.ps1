@@ -97,8 +97,16 @@ function Get-FindingId {
 
 $script:ignoreFile = Join-Path $PSScriptRoot 'wintrash.ignore.json'
 function Get-IgnoreList {
+    # [FIX] Không dùng `return @(...pipeline...)`: PowerShell 5.1 trả về mảng lồng nhau
+    # (1 phần tử kiểu System.Object[]) khiến @(Get-IgnoreList) chỉ có 1 phần tử.
+    # Gán kết quả vào biến trước, rồi return @($biến) để giữ đúng mảng phẳng.
     if (-not (Test-Path -LiteralPath $script:ignoreFile)) { return @() }
-    try { return @(Get-Content -LiteralPath $script:ignoreFile -Raw | ConvertFrom-Json) } catch { return @() }
+    try {
+        $raw = Get-Content -LiteralPath $script:ignoreFile -Raw | ConvertFrom-Json
+        return @($raw)
+    } catch {
+        return @()
+    }
 }
 function Add-ToIgnoreList {
     param([string[]]$Ids)

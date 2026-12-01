@@ -356,3 +356,83 @@ Describe 'Regression issue #1: cấm GetNewClosure' {
         $calls | Should -HaveCount 0
     }
 }
+Describe 'A 档 (§6.2): export / ignore / bộ luật' {
+    It 'Export-FindingsCsv ghi đủ 8 cột, escape dấu phẩy và nháy kép' {
+        $p = Join-Path $env:TEMP ('wt-csv-' + [guid]::NewGuid().ToString('N') + '.csv')
+        $fake = @([PSCustomObject]@{
+            Category = 'Test'; Severity = 'High'; Name = 'n'; Target = 'C:\a'
+            Detail = 'a,b "c"'; SizeMB = 1.2345; RemoveKind = 'PathEntry'
+        })
+        $n = Export-FindingsCsv -Path $p -Findings $fake
+        try {
+            $n | Should -Be 1
+            $lines = @(Get-Content -LiteralPath $p -Encoding UTF8)
+            $lines.Count | Should -Be 2
+            ($lines[0] -split ',').Count | Should -Be 8
+            $lines[1] | Should -Match '"a,b ""c"""'
+        } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Export-FindingsJson tạo JSON hợp lệ có tool / total / categories / findings' {
+        $p = Join-Path $env:TEMP ('wt-json-' + [guid]::NewGuid().ToString('N') + '.json')
+        $fake = @(
+            [PSCustomObject]@{ Category = 'Test'; Severity = 'High';   Name = 'a'; Target = 'C:\a'; Detail = ''; SizeMB = 2; RemoveKind = 'PathEntry' },
+            [PSCustomObject]@{ Category = 'Test'; Severity = 'Medium'; Name = 'b'; Target = 'C:\b'; Detail = ''; SizeMB = 3; RemoveKind = 'PathEntry' }
+        )
+        $n = Export-FindingsJson -Path $p -Findings $fake
+        try {
+            $n | Should -Be 2
+            $doc = Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json
+            $doc.tool | Should -Be 'WinTrash-CN'
+            $doc.total | Should -Be 2
+            $doc.categories.Count | Should -Be 1
+            $doc.categories[0].high | Should -Be 1
+            $doc.categories[0].sizeMB | Should -Be 5
+            $doc.findings[0].id | Should -Not -BeNullOrEmpty
+        } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Save-IgnoreList -> Get-IgnoreList round-trip, bỏ id rỗng và trùng lặp' {
+        $old = $script:ignoreFile
+        $script:ignoreFile = Join-Path $env:TEMP ('wt-ign-' + [guid]::NewGuid().ToString('N') + '.json')
+        try {
+            Save-IgnoreList -Ids @('A|n|t', 'A|n|t', 'B|m|u')
+            $got = @(Get-IgnoreList)
+            $got.Count | Should -Be 2
+            $got | Should -Contain 'A|n|t'
+            $got[0] | Should -BeOfType [string]
+            Save-IgnoreList -Ids @('')
+            @(Get-IgnoreList).Count | Should -Be 0
+        } finally {
+            Remove-Item -LiteralPath $script:ignoreFile -Force -ErrorAction SilentlyContinue
+            $script:ignoreFile = $old
+        }
+    }
+    It 'Bộ luật CnVendor có >= 45 hãng và vendor không trùng' {
+        $cfg = $script:CnVendorRulesJson | ConvertFrom-Json
+        @($cfg.vendors).Count | Should -BeGreaterOrEqual 45
+        $names = @($cfg.vendors | ForEach-Object { $_.vendor })
+        @($names | Select-Object -Unique).Count | Should -Be $names.Count
+        foreach ($v in $cfg.vendors) {
+            @($v.presence.namePatterns).Count | Should -BeGreaterThan 0
+            @($v.rules).Count | Should -BeGreaterThan 0
+        }
+    }
+    It 'Không hãng nào có thư mục presence trùng hoặc bao trùm mục tiêu luật (nếu không luật vĩnh viễn không bắn)' {
+        $cfg = $script:CnVendorRulesJson | ConvertFrom-Json
+        $bad = @()
+        foreach ($v in $cfg.vendors) {
+            $targets = @(foreach ($r in $v.rules) { if ($r.path) { $r.path } elseif ($r.name) { $r.name } })
+            foreach ($pf in @($v.presence.folders)) {
+                if (-not $pf) { continue }
+                foreach ($t in $targets) {
+                    if (-not $t) { continue }
+                    $a = ([string]$pf).ToLowerInvariant().TrimEnd('\')
+                    $b = ([string]$t).ToLowerInvariant().TrimEnd('\')
+                    if ($a -eq $b -or $b.StartsWith($a + '\') -or $a.StartsWith($b + '\')) {
+                        $bad += ('{0}: presence {1} vs target {2}' -f $v.vendor, $pf, $t)
+                    }
+                }
+            }
+        }
+        $bad -join "`n" | Should -Be ''
+    }
+}

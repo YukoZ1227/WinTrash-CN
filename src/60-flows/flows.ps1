@@ -54,27 +54,75 @@ function Export-HtmlReport {
     param([string]$Path)
     $enc = { param($s) [System.Net.WebUtility]::HtmlEncode([string]$s) }
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.AppendLine('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>WinTrash 报告 Report</title><style>')
-    [void]$sb.AppendLine('body{font-family:Segoe UI,Arial,sans-serif;margin:24px;background:#f6f8fa;color:#1f2328}h1{font-size:22px}.sub{color:#57606a;margin-bottom:16px}')
-    [void]$sb.AppendLine('table{border-collapse:collapse;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:24px}')
+    [void]$sb.AppendLine('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>WinTrash 报告 Report</title><style>')
+    [void]$sb.AppendLine('body{font-family:Segoe UI,Arial,sans-serif;margin:24px;background:#f6f8fa;color:#1f2328}h1{font-size:22px}h2{font-size:17px;margin-top:26px}.sub{color:#57606a;margin-bottom:16px}')
+    [void]$sb.AppendLine('table{border-collapse:collapse;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:14px}')
     [void]$sb.AppendLine('th,td{border:1px solid #d0d7de;padding:6px 10px;text-align:left;font-size:13px;vertical-align:top}th{background:#eaeef2}td.mono{font-family:Consolas,monospace;word-break:break-all}')
     [void]$sb.AppendLine('.sev-High{background:#ffebe9}.sev-Medium{background:#fff8c5}.sev-Info{background:#f6f8fa}')
     [void]$sb.AppendLine('.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}.b-High{background:#cf222e;color:#fff}.b-Medium{background:#bf8700;color:#fff}.b-Info{background:#6e7781;color:#fff}')
+    [void]$sb.AppendLine('.chart{display:flex;gap:28px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:16px;margin-bottom:16px}')
+    [void]$sb.AppendLine('.pie{width:180px;height:180px;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.12);flex:none}')
+    [void]$sb.AppendLine('.legend{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.9;flex:1;min-width:240px}')
+    [void]$sb.AppendLine('.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px}')
+    [void]$sb.AppendLine('.meta{color:#57606a;font-size:12px}')
+    [void]$sb.AppendLine('details{border:1px solid #d0d7de;border-radius:8px;margin-bottom:14px;background:#fff;padding:6px 14px}')
+    [void]$sb.AppendLine('summary{cursor:pointer;font-weight:600;padding:6px 0;font-size:14px}details table{margin-top:10px}')
+    [void]$sb.AppendLine('@media (prefers-color-scheme: dark){body{background:#0d1117;color:#e6edf3}.sub,.meta{color:#8b949e}')
+    [void]$sb.AppendLine('table,details,.chart{background:#161b22}th{background:#21262d}th,td,details,.chart{border-color:#30363d}')
+    [void]$sb.AppendLine('.sev-High{background:#3d1518}.sev-Medium{background:#3a2d00}.sev-Info{background:#161b22}}')
     [void]$sb.AppendLine('</style></head><body><h1>🧹 WinTrash 扫描报告 Scan Report</h1>')
-    [void]$sb.AppendLine(('<div class="sub">主机 Host {0} | 时间 Time {1} | 发现 Findings: {2}</div>' -f (& $enc $env:COMPUTERNAME), (Get-Date -Format 'yyyy-MM-dd HH:mm'), $script:findings.Count))
+    $mode = if (Test-IsAdmin) { '管理员 Admin' } else { '普通用户 User' }
+    [void]$sb.AppendLine(('<div class="sub">主机 Host {0} | 时间 Time {1} | 发现 Findings: {2} | 权限 {3}</div>' -f (& $enc $env:COMPUTERNAME), (Get-Date -Format 'yyyy-MM-dd HH:mm'), $script:findings.Count, $mode))
+    # ---- 分类统计与配色 ----
+    $groups = @($script:findings | Group-Object Category | Sort-Object Count -Descending)
+    $total = $script:findings.Count
+    $sevOrder = @{ High = 0; Medium = 1; Info = 2 }
+    $palette = @('#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf', '#aec7e8', '#ffbb78')
+    # ---- 分类占比饼图（纯 CSS conic-gradient，离线可用，无外部资源）----
+    $acc = 0.0
+    $stops = @()
+    for ($ci = 0; $ci -lt $groups.Count; $ci++) {
+        $pct = if ($total -gt 0) { ($groups[$ci].Count / $total) * 100 } else { 0 }
+        $stops += ('{0} {1:N2}% {2:N2}%' -f $palette[$ci % $palette.Count], $acc, ($acc + $pct))
+        $acc += $pct
+    }
+    $grad = if ($stops.Count -gt 0) { 'conic-gradient(' + ($stops -join ', ') + ')' } else { '#d0d7de' }
+    [void]$sb.AppendLine('<div class="chart"><div class="pie" style="background:' + $grad + '"></div><ul class="legend">')
+    for ($ci = 0; $ci -lt $groups.Count; $ci++) {
+        $pct = if ($total -gt 0) { [math]::Round(($groups[$ci].Count / $total) * 100, 1) } else { 0 }
+        $sizeMB = (($groups[$ci].Group | Measure-Object SizeMB -Sum).Sum)
+        [void]$sb.AppendLine(('<li><span class="dot" style="background:{0}"></span>{1} — {2} 项 ({3}%) | {4:N0} MB</li>' -f $palette[$ci % $palette.Count], (& $enc $groups[$ci].Name), $groups[$ci].Count, $pct, $sizeMB))
+    }
+    if ($groups.Count -eq 0) { [void]$sb.AppendLine('<li>没有发现任何残留 / no findings</li>') }
+    [void]$sb.AppendLine('</ul><div class="meta">按类别统计 / by category</div></div>')
+    # ---- 汇总表 ----
     [void]$sb.AppendLine('<table><tr><th>类别 Category</th><th>数量 Count</th><th>高危 High</th><th>中危 Medium</th><th>提示 Info</th><th>MB</th></tr>')
-    foreach ($g in ($script:findings | Group-Object Category | Sort-Object Count -Descending)) {
+    foreach ($g in $groups) {
         [void]$sb.AppendLine(('<tr><td>{0}</td><td>{1}</td><td>{2}</td><td>{3}</td><td>{4}</td><td>{5:N0}</td></tr>' -f (& $enc $g.Name), $g.Count,
             @($g.Group | Where-Object Severity -eq 'High').Count, @($g.Group | Where-Object Severity -eq 'Medium').Count,
             @($g.Group | Where-Object Severity -eq 'Info').Count, (($g.Group | Measure-Object SizeMB -Sum).Sum)))
     }
-    [void]$sb.AppendLine('</table><table><tr><th>级别 Sev</th><th>类别 Category</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th></tr>')
-    $sevOrder = @{ High = 0; Medium = 1; Info = 2 }
-    foreach ($f in ($script:findings | Sort-Object @{E={$sevOrder[$_.Severity]}}, Category, Name)) {
-        [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td>{3}</td><td class="mono">{4}</td><td>{5}</td></tr>' -f `
-            $f.Severity, @{ High = '高危 High'; Medium = '中危 Medium'; Info = '提示 Info' }[$f.Severity], (& $enc $f.Category), (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail)))
+    [void]$sb.AppendLine('</table>')
+    # ---- 明细：按类别折叠，首个分类默认展开 ----
+    [void]$sb.AppendLine('<h2>分类明细 Details</h2>')
+    $firstGroup = $true
+    foreach ($g in $groups) {
+        $openAttr = if ($firstGroup) { ' open' } else { '' }
+        $firstGroup = $false
+        $hi = @($g.Group | Where-Object Severity -eq 'High').Count
+        $me = @($g.Group | Where-Object Severity -eq 'Medium').Count
+        $inf = @($g.Group | Where-Object Severity -eq 'Info').Count
+        $mb = (($g.Group | Measure-Object SizeMB -Sum).Sum)
+        [void]$sb.AppendLine(('<details{0}><summary>{1} — {2} 项 (High {3} / Medium {4} / Info {5}) | {6:N0} MB</summary>' -f $openAttr, (& $enc $g.Name), $g.Count, $hi, $me, $inf, $mb))
+        [void]$sb.AppendLine('<table><tr><th>级别 Sev</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th></tr>')
+        foreach ($f in ($g.Group | Sort-Object @{E={$sevOrder[$_.Severity]}}, Name)) {
+            $sev = $f.Severity
+            $sevLabel = @{ High = '高危 High'; Medium = '中危 Medium'; Info = '提示 Info' }[$sev]
+            [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td class="mono">{3}</td><td>{4}</td></tr>' -f $sev, $sevLabel, (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail)))
+        }
+        [void]$sb.AppendLine('</table></details>')
     }
-    [void]$sb.AppendLine('</table><div class="sub">WinTrash Toolkit - MIT License</div></body></html>')
+    [void]$sb.AppendLine('<div class="sub">WinTrash Toolkit - MIT License | WinTrash-CN</div></body></html>')
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), [System.Text.UTF8Encoding]::new($true))
 }
 

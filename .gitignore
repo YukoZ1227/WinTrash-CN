@@ -6,6 +6,8 @@ reference/
 ScanHistory/
 WinTrashBackups/
 wintrash-report_*.html
+wintrash-findings_*.csv
+wintrash-findings_*.json
 wintrash.ignore.json
 wintrash.resume.json
 

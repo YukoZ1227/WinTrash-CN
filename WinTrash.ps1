@@ -48,7 +48,7 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'clean-resume', 'ram', 'license')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage')]
     [string]$Action
 )
 
@@ -149,6 +149,17 @@ $i18n = @{
         RamPurged   = 'Đã xả standby cache + trang modified của hệ thống (quyền admin).'
         RamDone     = 'RAM trống: {0:N0} MB -> {1:N0} MB (chênh lệch {2:+#,0;-#,0;0} MB).'
         MenuLicense = 'Kiểm tra bản quyền Windows (phát hiện KMS lậu / MAS / HWID)'
+        AdminYes   = 'Đang chạy với quyền Administrator: mọi vị trí quét đều dùng được.'
+        AdminNo    = 'Đang chạy KHÔNG có quyền Administrator: dịch vụ, tác vụ, registry toàn máy, firewall, Defender, hồ sơ user khác sẽ bị bỏ qua.'
+        AdminTip   = 'Muốn kết quả đầy đủ, hãy chuột phải > Run as administrator (hoặc Win+X > Terminal (Admin)) rồi chạy script.'
+        MenuExport = 'Xuất kết quả quét (CSV + JSON, quét chỉ đọc)'
+        MenuIgnore = 'Quản lý danh sách bỏ qua (xem / bỏ mục đã ẩn vĩnh viễn)'
+        ExportDone = 'Đã xuất {0} mục (CSV / JSON / HTML).'
+        IgnoreTitle= 'Danh sách bỏ qua: {0} mục - nhập số (cách nhau dấu phẩy) để bỏ, C xóa hết, 0/Enter quay lại'
+        IgnoreEmpty= 'Danh sách bỏ qua trống (chưa có wintrash.ignore.json).'
+        IgnoreHelp = 'Nhập số (có thể nhiều, vd 1,3,5) để bỏ; C xóa tất cả; 0 hoặc Enter quay lại.'
+        IgnoreCleared= 'Đã xóa toàn bộ danh sách bỏ qua.'
+        IgnoreRemoved= 'Đã bỏ {0} mục khỏi danh sách.'
         LicTitle    = 'KIỂM TRA BẢN QUYỀN WINDOWS - chỉ đọc, không thay đổi gì'
         LicRunning  = 'Đang kiểm tra bản quyền Windows'
         LicDetected    = 'PHÁT HIỆN'
@@ -283,6 +294,17 @@ $i18n = @{
         RamPurged   = 'Purged system standby cache + modified pages (admin).'
         RamDone     = 'Free RAM: {0:N0} MB -> {1:N0} MB (delta {2:+#,0;-#,0;0} MB).'
         MenuLicense = 'Windows license audit (detect pirated KMS / MAS / HWID traces)'
+        AdminYes   = 'Running as Administrator: every scan location is available.'
+        AdminNo    = 'Running WITHOUT Administrator: services, scheduled tasks, machine-wide registry, firewall, Defender exclusions and other user profiles will be skipped.'
+        AdminTip   = 'For complete results, right-click > Run as administrator (or Win+X > Terminal (Admin)) and start this script from there.'
+        MenuExport = 'Export scan results (CSV + JSON, read-only scan)'
+        MenuIgnore = 'Manage ignore list (view / remove permanently ignored items)'
+        ExportDone = 'Exported {0} findings (CSV / JSON / HTML written)'
+        IgnoreTitle= 'Permanent ignore list: {0} item(s) - enter numbers (comma separated) to remove, C clears all, 0/Enter back'
+        IgnoreEmpty= 'Ignore list is empty (wintrash.ignore.json missing or has no entries).'
+        IgnoreHelp = 'Enter numbers (multiple allowed, e.g. 1,3,5) to remove; C clears all; 0 or Enter goes back.'
+        IgnoreCleared= 'Ignore list cleared.'
+        IgnoreRemoved= 'Removed {0} ignored item(s).'
         LicTitle    = 'WINDOWS LICENSE AUDIT - read-only, changes nothing'
         LicRunning  = 'Auditing Windows activation'
         LicDetected    = 'DETECTED'
@@ -417,6 +439,17 @@ $i18n = @{
         RamPurged   = '已清空系统待机缓存和已修改页面（管理员）。'
         RamDone     = '可用内存：{0:N0} MB -> {1:N0} MB（变化 {2:+#,0;-#,0;0} MB）。'
         MenuLicense = 'Windows 授权检查（检测盗版 KMS / MAS / HWID 痕迹）'
+        AdminYes   = '当前以管理员身份运行：全部扫描位置可用。'
+        AdminNo    = '当前非管理员运行：服务 / 计划任务 / 全机注册表 / 防火墙 / Defender 排除项 / 其他用户配置会被跳过。'
+        AdminTip   = '需要完整结果：右键「以管理员身份运行」，或用 Win+X →「终端(管理员)」打开后运行本脚本。'
+        MenuExport = '导出扫描结果（CSV + JSON，只读扫描）'
+        MenuIgnore = '忽略列表管理（查看 / 移除永久忽略项）'
+        ExportDone = '已导出 {0} 条发现（CSV / JSON / HTML 均已生成）'
+        IgnoreTitle= '永久忽略列表：{0} 项（输入编号可移除，多个用逗号分隔；C 清空；0/Enter 返回）'
+        IgnoreEmpty= '忽略列表为空（wintrash.ignore.json 不存在或没有条目）。'
+        IgnoreHelp = '输入编号（如 1,3,5）移除对应条目；C 清空全部；0 或 Enter 返回。'
+        IgnoreCleared= '已清空忽略列表。'
+        IgnoreRemoved= '已移除 {0} 项忽略记录。'
         LicTitle    = 'WINDOWS 授权检查 - 只读，不做任何更改'
         LicRunning  = '正在检查 Windows 激活状态'
         LicDetected    = '检测到'
@@ -551,6 +584,17 @@ $i18n = @{
         RamPurged   = 'Сброшены системный standby-кэш и изменённые страницы (admin).'
         RamDone     = 'Свободно ОЗУ: {0:N0} МБ -> {1:N0} МБ (изменение {2:+#,0;-#,0;0} МБ).'
         MenuLicense = 'Проверка лицензии Windows (следы пиратского KMS / MAS / HWID)'
+        AdminYes   = 'Запуск с правами администратора: доступны все области сканирования.'
+        AdminNo    = 'Запуск БЕЗ прав администратора: службы, задания, общий реестр, брандмауэр, Defender и другие профили будут пропущены.'
+        AdminTip   = 'Для полного результата: правый клик > Запуск от имени администратора (или Win+X > Терминал (администратор)).'
+        MenuExport = 'Экспорт результатов (CSV + JSON, только чтение)'
+        MenuIgnore = 'Управление списком игнорирования (просмотр / удаление)'
+        ExportDone = 'Экспортировано {0} находок (CSV / JSON / HTML).'
+        IgnoreTitle= 'Список игнорирования: {0} — номера через запятую для удаления, C — очистить, 0/Enter — назад'
+        IgnoreEmpty= 'Список игнорирования пуст (wintrash.ignore.json отсутствует).'
+        IgnoreHelp = 'Введите номера (например 1,3,5) для удаления; C — очистить всё; 0 или Enter — назад.'
+        IgnoreCleared= 'Список игнорирования очищен.'
+        IgnoreRemoved= 'Удалено записей: {0}.'
         LicTitle    = 'ПРОВЕРКА ЛИЦЕНЗИИ WINDOWS - только чтение, ничего не меняет'
         LicRunning  = 'Проверка активации Windows'
         LicDetected    = 'ОБНАРУЖЕНО'
@@ -1297,8 +1341,16 @@ function Get-FindingId {
 
 $script:ignoreFile = Join-Path $PSScriptRoot 'wintrash.ignore.json'
 function Get-IgnoreList {
+    # [FIX] Không dùng `return @(...pipeline...)`: PowerShell 5.1 trả về mảng lồng nhau
+    # (1 phần tử kiểu System.Object[]) khiến @(Get-IgnoreList) chỉ có 1 phần tử.
+    # Gán kết quả vào biến trước, rồi return @($biến) để giữ đúng mảng phẳng.
     if (-not (Test-Path -LiteralPath $script:ignoreFile)) { return @() }
-    try { return @(Get-Content -LiteralPath $script:ignoreFile -Raw | ConvertFrom-Json) } catch { return @() }
+    try {
+        $raw = Get-Content -LiteralPath $script:ignoreFile -Raw | ConvertFrom-Json
+        return @($raw)
+    } catch {
+        return @()
+    }
 }
 function Add-ToIgnoreList {
     param([string[]]$Ids)
@@ -2167,65 +2219,51 @@ $script:CnVendorRulesJson = @'
 {
   "schema": 1,
   "vendors": [
-    {"vendor":"WeChat","display":"微信","presence":{"namePatterns":["微信","WeChat","Weixin"],"folders":["%ProgramFiles%\\Tencent\\WeChat","%ProgramFiles(x86)%\\Tencent\\WeChat"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\Tencent\\WeChat","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\WeChat","severity":"High"},
-      {"type":"folder","path":"%APPDATA%\\Tencent\\WeChatAppEx","severity":"High"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WeChat","severity":"High"}]},
-    {"vendor":"QQ","display":"QQ / TIM","presence":{"namePatterns":["QQ(?!浏览器)","TIM","QQNT"],"folders":["%ProgramFiles%\\Tencent\\QQNT","%ProgramFiles(x86)%\\Tencent\\QQNT"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\Tencent\\QQ","severity":"High"},
-      {"type":"folder","path":"%APPDATA%\\Tencent\\QQNT","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\QQ","severity":"High"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQ","severity":"High"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQNT","severity":"High"}]},
-    {"vendor":"DingTalk","display":"钉钉","presence":{"namePatterns":["钉钉","DingTalk"],"folders":["%LOCALAPPDATA%\\DingTalk"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\DingTalk","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\DingTalk","severity":"High"}]},
-    {"vendor":"Feishu","display":"飞书","presence":{"namePatterns":["飞书","Feishu","Lark"],"folders":["%LOCALAPPDATA%\\Feishu","%LOCALAPPDATA%\\Lark"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\Feishu","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\Feishu","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\Lark","severity":"High"}]},
-    {"vendor":"WPS","display":"WPS / 金山","presence":{"namePatterns":["WPS","Kingsoft","金山"],"folders":["%ProgramFiles%\\Kingsoft","%ProgramFiles(x86)%\\Kingsoft","%LOCALAPPDATA%\\Kingsoft"]},"rules":[
-      {"type":"folder","path":"%LOCALAPPDATA%\\Kingsoft","severity":"High","note":"含 WPS 配置与云文档缓存"},
-      {"type":"folder","path":"%APPDATA%\\Kingsoft","severity":"High"},
-      {"type":"folder","path":"%ProgramData%\\Kingsoft","severity":"Medium"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Kingsoft","severity":"High"},
-      {"type":"registryKey","hive":"HKLM","path":"Software\\Kingsoft","severity":"Medium"}]},
-    {"vendor":"Thunder","display":"迅雷","presence":{"namePatterns":["迅雷","Thunder","XLDownload"],"folders":["%ProgramFiles%\\Thunder Network","%ProgramFiles(x86)%\\Thunder Network"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\Thunder Network","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\Thunder Network","severity":"High"},
-      {"type":"folder","path":"%ProgramData%\\Thunder Network","severity":"Medium"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Thunder Network","severity":"High"}]},
-    {"vendor":"BaiduNetdisk","display":"百度网盘","presence":{"namePatterns":["百度网盘","BaiduNetdisk"],"folders":["%ProgramFiles%\\Baidu\\BaiduNetdisk","%ProgramFiles(x86)%\\Baidu\\BaiduNetdisk"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\baidu\\BaiduNetdisk","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\baidu\\BaiduNetdisk","severity":"High"}]},
-    {"vendor":"AliyunDrive","display":"阿里云盘","presence":{"namePatterns":["阿里云盘","aDrive"],"folders":["%LOCALAPPDATA%\\aDrive"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\aDrive","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\aDrive","severity":"High"}]},
-    {"vendor":"123pan","display":"123 云盘","presence":{"namePatterns":["123云盘","123pan"],"folders":["%LOCALAPPDATA%\\123pan"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\123pan","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\123pan","severity":"High"}]},
-    {"vendor":"ToDesk","display":"ToDesk","presence":{"namePatterns":["ToDesk"],"folders":["%ProgramFiles%\\ToDesk","%ProgramFiles(x86)%\\ToDesk"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\ToDesk","severity":"High"},
-      {"type":"service","name":"ToDesk_Service","severity":"High"}]},
-    {"vendor":"Sunlogin","display":"向日葵","presence":{"namePatterns":["向日葵","Sunlogin","Oray"],"folders":["%ProgramFiles%\\Oray\\SunLogin","%ProgramFiles(x86)%\\Oray\\SunLogin"]},"rules":[
-      {"type":"folder","path":"%ProgramData%\\Oray","severity":"Medium"},
-      {"type":"service","name":"SunloginService","severity":"High"}]},
-    {"vendor":"Doubao","display":"豆包","presence":{"namePatterns":["豆包","Doubao"],"folders":["%LOCALAPPDATA%\\Doubao"]},"rules":[
-      {"type":"folder","path":"%APPDATA%\\Doubao","severity":"High"},
-      {"type":"folder","path":"%LOCALAPPDATA%\\Doubao","severity":"High"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Doubao","severity":"Medium"},
-      {"type":"protocol","name":"doubao","severity":"Medium"}]},
-    {"vendor":"LDPlayer","display":"雷电模拟器","presence":{"namePatterns":["雷电","LDPlayer","leidian"],"folders":["%ProgramFiles%\\LDPlayer","%ProgramFiles(x86)%\\LDPlayer"]},"rules":[
-      {"type":"folder","path":"%LOCALAPPDATA%\\leidian","severity":"High"},
-      {"type":"folder","path":"%APPDATA%\\leidian","severity":"High"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\leidian","severity":"High"}]},
-    {"vendor":"MuMu","display":"MuMu 模拟器","presence":{"namePatterns":["MuMu","Nemu"],"folders":["%ProgramFiles%\\Netease\\MuMuPlayer-12.0"]},"rules":[
-      {"type":"registryKey","hive":"HKCU","path":"Software\\Nemu","severity":"High"}]},
-    {"vendor":"360","display":"360 全家桶","presence":{"namePatterns":["360安全","360杀毒","360压缩","360浏览器","360软件管家","360驱动"],"folders":["%ProgramFiles%\\360","%ProgramFiles(x86)%\\360"]},"rules":[
-      {"type":"registryKey","hive":"HKCU","path":"Software\\360Safe","severity":"Medium"},
-      {"type":"registryKey","hive":"HKCU","path":"Software\\360zip","severity":"Medium"},
-      {"type":"folder","path":"%APPDATA%\\360safe","severity":"Medium"}]}
+    {"vendor":"WeChat","display":"微信","presence":{"namePatterns":["微信","WeChat","Weixin"],"folders":["%ProgramFiles%\\Tencent\\WeChat","%ProgramFiles(x86)%\\Tencent\\WeChat"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WeChat","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\WeChat","severity":"High"},{"type":"folder","path":"%APPDATA%\\Tencent\\WeChatAppEx","severity":"High"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WeChat","severity":"High"}]},
+    {"vendor":"QQ","display":"QQ / TIM","presence":{"namePatterns":["QQ(?!浏览器)","TIM","QQNT"],"folders":["%ProgramFiles%\\Tencent\\QQNT","%ProgramFiles(x86)%\\Tencent\\QQNT"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQ","severity":"High"},{"type":"folder","path":"%APPDATA%\\Tencent\\QQNT","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\QQ","severity":"High"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQ","severity":"High"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQNT","severity":"High"}]},
+    {"vendor":"WeCom","display":"企业微信","presence":{"namePatterns":["企业微信","WXWork","WeCom"],"folders":["%ProgramFiles%\\WXWork","%ProgramFiles(x86)%\\WXWork"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WXWork","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\WXWork","severity":"High"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WXWork","severity":"High"}]},
+    {"vendor":"TencentMeeting","display":"腾讯会议","presence":{"namePatterns":["腾讯会议","Tencent Meeting","wemeet","WeMeet"],"folders":["%ProgramFiles%\\Tencent\\WeMeet","%ProgramFiles(x86)%\\Tencent\\WeMeet"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WeMeet","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\WeMeet","severity":"High"}]},
+    {"vendor":"QQMusic","display":"QQ 音乐","presence":{"namePatterns":["QQ音乐","QQMusic"],"folders":["%ProgramFiles%\\Tencent\\QQMusic","%ProgramFiles(x86)%\\Tencent\\QQMusic"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQMusic","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\QQMusic","severity":"High"}]},
+    {"vendor":"QQBrowser","display":"QQ 浏览器","presence":{"namePatterns":["QQ浏览器","QQBrowser"],"folders":["%ProgramFiles%\\Tencent\\QQBrowser","%ProgramFiles(x86)%\\Tencent\\QQBrowser"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQBrowser","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\QQBrowser","severity":"High"}]},
+    {"vendor":"TencentVideo","display":"腾讯视频","presence":{"namePatterns":["腾讯视频","QQLive"],"folders":["%ProgramFiles%\\Tencent\\QQLive","%ProgramFiles(x86)%\\Tencent\\QQLive"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQLive","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\QQLive","severity":"High"}]},
+    {"vendor":"QQInput","display":"QQ 拼音输入法","presence":{"namePatterns":["QQ拼音","QQPinyin"],"folders":["%ProgramFiles%\\Tencent\\QQPinyin","%ProgramFiles(x86)%\\Tencent\\QQPinyin"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQPinyin","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\QQPinyin","severity":"Medium"}]},
+    {"vendor":"QQPCMgr","display":"腾讯电脑管家","presence":{"namePatterns":["电脑管家","QQPCMgr"],"folders":["%ProgramFiles%\\Tencent\\QQPCMgr","%ProgramFiles(x86)%\\Tencent\\QQPCMgr"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQPCMgr","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Tencent\\QQPCMgr","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQPCMgr","severity":"Medium"}]},
+    {"vendor":"DingTalk","display":"钉钉","presence":{"namePatterns":["钉钉","DingTalk"],"folders":["%ProgramFiles%\\DingDing","%ProgramFiles(x86)%\\DingDing"]},"rules":[{"type":"folder","path":"%APPDATA%\\DingTalk","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\DingTalk","severity":"High"},{"type":"folder","path":"%ProgramData%\\DingTalk","severity":"Medium"}]},
+    {"vendor":"Feishu","display":"飞书 / Lark","presence":{"namePatterns":["飞书","Feishu","Lark"],"folders":["%ProgramFiles%\\Lark","%ProgramFiles(x86)%\\Lark"]},"rules":[{"type":"folder","path":"%APPDATA%\\Feishu","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Feishu","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Lark","severity":"High"}]},
+    {"vendor":"WPS","display":"WPS / 金山","presence":{"namePatterns":["WPS","Kingsoft","金山"],"folders":["%ProgramFiles%\\Kingsoft","%ProgramFiles(x86)%\\Kingsoft"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Kingsoft","severity":"High","note":"含 WPS 配置与云文档缓存"},{"type":"folder","path":"%APPDATA%\\Kingsoft","severity":"High"},{"type":"folder","path":"%ProgramData%\\Kingsoft","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Kingsoft","severity":"High"},{"type":"registryKey","hive":"HKLM","path":"Software\\Kingsoft","severity":"Medium"}]},
+    {"vendor":"Thunder","display":"迅雷","presence":{"namePatterns":["迅雷","Thunder","XLDownload"],"folders":["%ProgramFiles%\\Thunder Network","%ProgramFiles(x86)%\\Thunder Network"]},"rules":[{"type":"folder","path":"%APPDATA%\\Thunder Network","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Thunder Network","severity":"High"},{"type":"folder","path":"%ProgramData%\\Thunder Network","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Thunder Network","severity":"High"}]},
+    {"vendor":"BaiduNetdisk","display":"百度网盘","presence":{"namePatterns":["百度网盘","BaiduNetdisk"],"folders":["%ProgramFiles%\\Baidu\\BaiduNetdisk","%ProgramFiles(x86)%\\Baidu\\BaiduNetdisk"]},"rules":[{"type":"folder","path":"%APPDATA%\\baidu\\BaiduNetdisk","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\baidu\\BaiduNetdisk","severity":"High"}]},
+    {"vendor":"AliyunDrive","display":"阿里云盘","presence":{"namePatterns":["阿里云盘","aDrive"],"folders":["%ProgramFiles%\\aDrive","%ProgramFiles(x86)%\\aDrive"]},"rules":[{"type":"folder","path":"%APPDATA%\\aDrive","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\aDrive","severity":"High"}]},
+    {"vendor":"123pan","display":"123 云盘","presence":{"namePatterns":["123云盘","123pan"],"folders":["%ProgramFiles%\\123pan","%ProgramFiles(x86)%\\123pan"]},"rules":[{"type":"folder","path":"%APPDATA%\\123pan","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\123pan","severity":"High"}]},
+    {"vendor":"Weiyun","display":"腾讯微云","presence":{"namePatterns":["微云","Weiyun"],"folders":["%ProgramFiles%\\Tencent\\Weiyun","%ProgramFiles(x86)%\\Tencent\\Weiyun"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\Weiyun","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\Weiyun","severity":"Medium"}]},
+    {"vendor":"Nutstore","display":"坚果云","presence":{"namePatterns":["坚果云","Nutstore"],"folders":["%ProgramFiles%\\Nutstore","%ProgramFiles(x86)%\\Nutstore"]},"rules":[{"type":"folder","path":"%APPDATA%\\Nutstore","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Nutstore","severity":"High"}]},
+    {"vendor":"ToDesk","display":"ToDesk","presence":{"namePatterns":["ToDesk"],"folders":["%ProgramFiles%\\ToDesk","%ProgramFiles(x86)%\\ToDesk"]},"rules":[{"type":"folder","path":"%APPDATA%\\ToDesk","severity":"High"},{"type":"service","name":"ToDesk_Service","severity":"High"}]},
+    {"vendor":"Sunlogin","display":"向日葵","presence":{"namePatterns":["向日葵","Sunlogin","Oray"],"folders":["%ProgramFiles%\\Oray\\SunLogin","%ProgramFiles(x86)%\\Oray\\SunLogin"]},"rules":[{"type":"folder","path":"%ProgramData%\\Oray","severity":"Medium"},{"type":"service","name":"SunloginService","severity":"High"}]},
+    {"vendor":"Doubao","display":"豆包","presence":{"namePatterns":["豆包","Doubao"],"folders":["%ProgramFiles%\\Doubao","%ProgramFiles(x86)%\\Doubao"]},"rules":[{"type":"folder","path":"%APPDATA%\\Doubao","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\Doubao","severity":"High"},{"type":"registryKey","hive":"HKCU","path":"Software\\Doubao","severity":"Medium"},{"type":"protocol","name":"doubao","severity":"Medium"}]},
+    {"vendor":"LDPlayer","display":"雷电模拟器","presence":{"namePatterns":["雷电","LDPlayer","leidian"],"folders":["%ProgramFiles%\\LDPlayer","%ProgramFiles(x86)%\\LDPlayer"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\leidian","severity":"High"},{"type":"folder","path":"%APPDATA%\\leidian","severity":"High"},{"type":"registryKey","hive":"HKCU","path":"Software\\leidian","severity":"High"}]},
+    {"vendor":"MuMu","display":"MuMu 模拟器","presence":{"namePatterns":["MuMu","Nemu"],"folders":["%ProgramFiles%\\Netease\\MuMuPlayer-12.0","%ProgramFiles%\\Netease\\MuMuPlayer"]},"rules":[{"type":"registryKey","hive":"HKCU","path":"Software\\Nemu","severity":"High"},{"type":"folder","path":"%ProgramData%\\Netease\\MuMuPlayer-12.0","severity":"Medium"}]},
+    {"vendor":"Microvirt","display":"逍遥模拟器","presence":{"namePatterns":["逍遥","Microvirt","MEmu"],"folders":["%ProgramFiles%\\Microvirt","%ProgramFiles(x86)%\\Microvirt"]},"rules":[{"type":"folder","path":"%ProgramData%\\Microvirt","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Microvirt","severity":"Medium"}]},
+    {"vendor":"Nox","display":"夜神模拟器","presence":{"namePatterns":["夜神","Nox"],"folders":["%ProgramFiles%\\Nox","%ProgramFiles(x86)%\\Nox"]},"rules":[{"type":"folder","path":"%ProgramData%\\Nox","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Nox","severity":"Medium"}]},
+    {"vendor":"360","display":"360 全家桶","presence":{"namePatterns":["360安全","360杀毒","360压缩","360浏览器","360软件管家","360驱动"],"folders":["%ProgramFiles%\\360","%ProgramFiles(x86)%\\360"]},"rules":[{"type":"registryKey","hive":"HKCU","path":"Software\\360Safe","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\360zip","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\360safe","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\360safe","severity":"Medium"}]},
+    {"vendor":"Huorong","display":"火绒安全","presence":{"namePatterns":["火绒","Huorong"],"folders":["%ProgramFiles%\\Huorong","%ProgramFiles(x86)%\\Huorong"]},"rules":[{"type":"folder","path":"%ProgramData%\\Huorong","severity":"Medium"},{"type":"registryKey","hive":"HKLM","path":"Software\\Huorong","severity":"Medium"}]},
+    {"vendor":"KingsoftAntivirus","display":"金山毒霸","presence":{"namePatterns":["金山毒霸","duba","Kingsoft Antivirus"],"folders":["%ProgramFiles%\\Kingsoft\\Antivirus","%ProgramFiles(x86)%\\Kingsoft\\Antivirus"]},"rules":[{"type":"folder","path":"%ProgramData%\\Kingsoft\\antivirus","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\kingsoft\\antivirus","severity":"Medium"}]},
+    {"vendor":"SogouInput","display":"搜狗输入法","presence":{"namePatterns":["搜狗输入法","Sogou"],"folders":["%ProgramFiles%\\SogouInput","%ProgramFiles(x86)%\\SogouInput"]},"rules":[{"type":"folder","path":"%APPDATA%\\SogouInput","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\SogouInput","severity":"High"},{"type":"folder","path":"%ProgramData%\\SogouInput","severity":"Medium"}]},
+    {"vendor":"SogouExplorer","display":"搜狗浏览器","presence":{"namePatterns":["搜狗浏览器","SogouExplorer"],"folders":["%ProgramFiles%\\SogouExplorer","%ProgramFiles(x86)%\\SogouExplorer"]},"rules":[{"type":"folder","path":"%APPDATA%\\SogouExplorer","severity":"High"},{"type":"folder","path":"%LOCALAPPDATA%\\SogouExplorer","severity":"High"}]},
+    {"vendor":"BaiduIME","display":"百度输入法","presence":{"namePatterns":["百度输入法","BaiduInput"],"folders":["%ProgramFiles%\\Baidu\\BaiduInput","%ProgramFiles(x86)%\\Baidu\\BaiduInput"]},"rules":[{"type":"folder","path":"%APPDATA%\\Baidu\\BaiduInput","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Baidu\\BaiduInput","severity":"Medium"}]},
+    {"vendor":"YoudaoDict","display":"有道词典","presence":{"namePatterns":["有道词典","Youdao"],"folders":["%ProgramFiles%\\Youdao\\Dict","%ProgramFiles(x86)%\\Youdao\\Dict"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Youdao\\Dict","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\Youdao","severity":"Medium"}]},
+    {"vendor":"YoudaoNote","display":"有道云笔记","presence":{"namePatterns":["有道云笔记","YNote"],"folders":["%ProgramFiles%\\Youdao\\YNote","%ProgramFiles(x86)%\\Youdao\\YNote"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\YNote","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\YNote","severity":"Medium"}]},
+    {"vendor":"EvernoteCN","display":"印象笔记","presence":{"namePatterns":["印象笔记","Evernote","Yinxiang"],"folders":["%ProgramFiles%\\Evernote","%ProgramFiles(x86)%\\Evernote"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Yinxiang","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\Evernote","severity":"Medium"}]},
+    {"vendor":"Yuque","display":"语雀","presence":{"namePatterns":["语雀","Yuque"],"folders":["%ProgramFiles%\\Yuque","%ProgramFiles(x86)%\\Yuque"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Yuque","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\Yuque","severity":"Medium"}]},
+    {"vendor":"2345","display":"2345 全家桶","presence":{"namePatterns":["2345"],"folders":["%ProgramFiles%\\2345Soft","%ProgramFiles(x86)%\\2345Soft"]},"rules":[{"type":"folder","path":"%APPDATA%\\2345Explorer","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\2345Explorer","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\2345Soft","severity":"Medium"}]},
+    {"vendor":"DriverGenius","display":"驱动精灵","presence":{"namePatterns":["驱动精灵","DriverGenius"],"folders":["%ProgramFiles%\\DriverGenius","%ProgramFiles(x86)%\\DriverGenius"]},"rules":[{"type":"folder","path":"%APPDATA%\\DriverGenius","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\DriverGenius","severity":"Medium"}]},
+    {"vendor":"Maxthon","display":"傲游浏览器","presence":{"namePatterns":["傲游","Maxthon"],"folders":["%ProgramFiles%\\Maxthon","%ProgramFiles(x86)%\\Maxthon"]},"rules":[{"type":"folder","path":"%APPDATA%\\Maxthon3","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Maxthon3","severity":"Medium"}]},
+    {"vendor":"Quark","display":"夸克","presence":{"namePatterns":["夸克","Quark"],"folders":["%ProgramFiles%\\Quark","%ProgramFiles(x86)%\\Quark"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Quark","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\Quark","severity":"Medium"}]},
+    {"vendor":"UCBrowser","display":"UC 浏览器","presence":{"namePatterns":["UC浏览器","UCBrowser"],"folders":["%ProgramFiles%\\UCBrowser","%ProgramFiles(x86)%\\UCBrowser"]},"rules":[{"type":"folder","path":"%APPDATA%\\UCBrowser","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\UCBrowser","severity":"Medium"}]},
+    {"vendor":"Bilibili","display":"哔哩哔哩","presence":{"namePatterns":["哔哩哔哩","bilibili"],"folders":["%ProgramFiles%\\bilibili","%ProgramFiles(x86)%\\bilibili"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\bilibili","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\bilibili","severity":"Medium"}]},
+    {"vendor":"JianyingPro","display":"剪映","presence":{"namePatterns":["剪映","Jianying"],"folders":["%ProgramFiles%\\JianyingPro","%ProgramFiles(x86)%\\JianyingPro"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\JianyingPro","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\JianyingPro","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\JianyingPro\\User Data","severity":"High","note":"含草稿工程"}]},
+    {"vendor":"NetEaseCloudMusic","display":"网易云音乐","presence":{"namePatterns":["网易云音乐","CloudMusic"],"folders":["%ProgramFiles%\\Netease\\CloudMusic","%ProgramFiles(x86)%\\Netease\\CloudMusic"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Netease\\CloudMusic","severity":"High"},{"type":"folder","path":"%APPDATA%\\Netease\\CloudMusic","severity":"High"},{"type":"folder","path":"%ProgramData%\\Netease\\CloudMusic","severity":"Medium"}]},
+    {"vendor":"Douyu","display":"斗鱼","presence":{"namePatterns":["斗鱼","Douyu"],"folders":["%ProgramFiles%\\Douyu","%ProgramFiles(x86)%\\Douyu"]},"rules":[{"type":"folder","path":"%APPDATA%\\douyu","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\douyu","severity":"Medium"}]},
+    {"vendor":"AliWangwang","display":"阿里旺旺","presence":{"namePatterns":["阿里旺旺","AliWangWang","千牛"],"folders":["%ProgramFiles%\\AliWangWang","%ProgramFiles(x86)%\\AliWangWang"]},"rules":[{"type":"folder","path":"%APPDATA%\\AliWangWang","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\AliWangWang","severity":"Medium"}]}
   ]
 }
 '@
@@ -2728,27 +2766,75 @@ function Export-HtmlReport {
     param([string]$Path)
     $enc = { param($s) [System.Net.WebUtility]::HtmlEncode([string]$s) }
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.AppendLine('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>WinTrash 报告 Report</title><style>')
-    [void]$sb.AppendLine('body{font-family:Segoe UI,Arial,sans-serif;margin:24px;background:#f6f8fa;color:#1f2328}h1{font-size:22px}.sub{color:#57606a;margin-bottom:16px}')
-    [void]$sb.AppendLine('table{border-collapse:collapse;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:24px}')
+    [void]$sb.AppendLine('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>WinTrash 报告 Report</title><style>')
+    [void]$sb.AppendLine('body{font-family:Segoe UI,Arial,sans-serif;margin:24px;background:#f6f8fa;color:#1f2328}h1{font-size:22px}h2{font-size:17px;margin-top:26px}.sub{color:#57606a;margin-bottom:16px}')
+    [void]$sb.AppendLine('table{border-collapse:collapse;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:14px}')
     [void]$sb.AppendLine('th,td{border:1px solid #d0d7de;padding:6px 10px;text-align:left;font-size:13px;vertical-align:top}th{background:#eaeef2}td.mono{font-family:Consolas,monospace;word-break:break-all}')
     [void]$sb.AppendLine('.sev-High{background:#ffebe9}.sev-Medium{background:#fff8c5}.sev-Info{background:#f6f8fa}')
     [void]$sb.AppendLine('.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}.b-High{background:#cf222e;color:#fff}.b-Medium{background:#bf8700;color:#fff}.b-Info{background:#6e7781;color:#fff}')
+    [void]$sb.AppendLine('.chart{display:flex;gap:28px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:16px;margin-bottom:16px}')
+    [void]$sb.AppendLine('.pie{width:180px;height:180px;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.12);flex:none}')
+    [void]$sb.AppendLine('.legend{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.9;flex:1;min-width:240px}')
+    [void]$sb.AppendLine('.dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px}')
+    [void]$sb.AppendLine('.meta{color:#57606a;font-size:12px}')
+    [void]$sb.AppendLine('details{border:1px solid #d0d7de;border-radius:8px;margin-bottom:14px;background:#fff;padding:6px 14px}')
+    [void]$sb.AppendLine('summary{cursor:pointer;font-weight:600;padding:6px 0;font-size:14px}details table{margin-top:10px}')
+    [void]$sb.AppendLine('@media (prefers-color-scheme: dark){body{background:#0d1117;color:#e6edf3}.sub,.meta{color:#8b949e}')
+    [void]$sb.AppendLine('table,details,.chart{background:#161b22}th{background:#21262d}th,td,details,.chart{border-color:#30363d}')
+    [void]$sb.AppendLine('.sev-High{background:#3d1518}.sev-Medium{background:#3a2d00}.sev-Info{background:#161b22}}')
     [void]$sb.AppendLine('</style></head><body><h1>🧹 WinTrash 扫描报告 Scan Report</h1>')
-    [void]$sb.AppendLine(('<div class="sub">主机 Host {0} | 时间 Time {1} | 发现 Findings: {2}</div>' -f (& $enc $env:COMPUTERNAME), (Get-Date -Format 'yyyy-MM-dd HH:mm'), $script:findings.Count))
+    $mode = if (Test-IsAdmin) { '管理员 Admin' } else { '普通用户 User' }
+    [void]$sb.AppendLine(('<div class="sub">主机 Host {0} | 时间 Time {1} | 发现 Findings: {2} | 权限 {3}</div>' -f (& $enc $env:COMPUTERNAME), (Get-Date -Format 'yyyy-MM-dd HH:mm'), $script:findings.Count, $mode))
+    # ---- 分类统计与配色 ----
+    $groups = @($script:findings | Group-Object Category | Sort-Object Count -Descending)
+    $total = $script:findings.Count
+    $sevOrder = @{ High = 0; Medium = 1; Info = 2 }
+    $palette = @('#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf', '#aec7e8', '#ffbb78')
+    # ---- 分类占比饼图（纯 CSS conic-gradient，离线可用，无外部资源）----
+    $acc = 0.0
+    $stops = @()
+    for ($ci = 0; $ci -lt $groups.Count; $ci++) {
+        $pct = if ($total -gt 0) { ($groups[$ci].Count / $total) * 100 } else { 0 }
+        $stops += ('{0} {1:N2}% {2:N2}%' -f $palette[$ci % $palette.Count], $acc, ($acc + $pct))
+        $acc += $pct
+    }
+    $grad = if ($stops.Count -gt 0) { 'conic-gradient(' + ($stops -join ', ') + ')' } else { '#d0d7de' }
+    [void]$sb.AppendLine('<div class="chart"><div class="pie" style="background:' + $grad + '"></div><ul class="legend">')
+    for ($ci = 0; $ci -lt $groups.Count; $ci++) {
+        $pct = if ($total -gt 0) { [math]::Round(($groups[$ci].Count / $total) * 100, 1) } else { 0 }
+        $sizeMB = (($groups[$ci].Group | Measure-Object SizeMB -Sum).Sum)
+        [void]$sb.AppendLine(('<li><span class="dot" style="background:{0}"></span>{1} — {2} 项 ({3}%) | {4:N0} MB</li>' -f $palette[$ci % $palette.Count], (& $enc $groups[$ci].Name), $groups[$ci].Count, $pct, $sizeMB))
+    }
+    if ($groups.Count -eq 0) { [void]$sb.AppendLine('<li>没有发现任何残留 / no findings</li>') }
+    [void]$sb.AppendLine('</ul><div class="meta">按类别统计 / by category</div></div>')
+    # ---- 汇总表 ----
     [void]$sb.AppendLine('<table><tr><th>类别 Category</th><th>数量 Count</th><th>高危 High</th><th>中危 Medium</th><th>提示 Info</th><th>MB</th></tr>')
-    foreach ($g in ($script:findings | Group-Object Category | Sort-Object Count -Descending)) {
+    foreach ($g in $groups) {
         [void]$sb.AppendLine(('<tr><td>{0}</td><td>{1}</td><td>{2}</td><td>{3}</td><td>{4}</td><td>{5:N0}</td></tr>' -f (& $enc $g.Name), $g.Count,
             @($g.Group | Where-Object Severity -eq 'High').Count, @($g.Group | Where-Object Severity -eq 'Medium').Count,
             @($g.Group | Where-Object Severity -eq 'Info').Count, (($g.Group | Measure-Object SizeMB -Sum).Sum)))
     }
-    [void]$sb.AppendLine('</table><table><tr><th>级别 Sev</th><th>类别 Category</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th></tr>')
-    $sevOrder = @{ High = 0; Medium = 1; Info = 2 }
-    foreach ($f in ($script:findings | Sort-Object @{E={$sevOrder[$_.Severity]}}, Category, Name)) {
-        [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td>{3}</td><td class="mono">{4}</td><td>{5}</td></tr>' -f `
-            $f.Severity, @{ High = '高危 High'; Medium = '中危 Medium'; Info = '提示 Info' }[$f.Severity], (& $enc $f.Category), (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail)))
+    [void]$sb.AppendLine('</table>')
+    # ---- 明细：按类别折叠，首个分类默认展开 ----
+    [void]$sb.AppendLine('<h2>分类明细 Details</h2>')
+    $firstGroup = $true
+    foreach ($g in $groups) {
+        $openAttr = if ($firstGroup) { ' open' } else { '' }
+        $firstGroup = $false
+        $hi = @($g.Group | Where-Object Severity -eq 'High').Count
+        $me = @($g.Group | Where-Object Severity -eq 'Medium').Count
+        $inf = @($g.Group | Where-Object Severity -eq 'Info').Count
+        $mb = (($g.Group | Measure-Object SizeMB -Sum).Sum)
+        [void]$sb.AppendLine(('<details{0}><summary>{1} — {2} 项 (High {3} / Medium {4} / Info {5}) | {6:N0} MB</summary>' -f $openAttr, (& $enc $g.Name), $g.Count, $hi, $me, $inf, $mb))
+        [void]$sb.AppendLine('<table><tr><th>级别 Sev</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th></tr>')
+        foreach ($f in ($g.Group | Sort-Object @{E={$sevOrder[$_.Severity]}}, Name)) {
+            $sev = $f.Severity
+            $sevLabel = @{ High = '高危 High'; Medium = '中危 Medium'; Info = '提示 Info' }[$sev]
+            [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td class="mono">{3}</td><td>{4}</td></tr>' -f $sev, $sevLabel, (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail)))
+        }
+        [void]$sb.AppendLine('</table></details>')
     }
-    [void]$sb.AppendLine('</table><div class="sub">WinTrash Toolkit - MIT License</div></body></html>')
+    [void]$sb.AppendLine('<div class="sub">WinTrash Toolkit - MIT License | WinTrash-CN</div></body></html>')
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), [System.Text.UTF8Encoding]::new($true))
 }
 
@@ -3904,6 +3990,176 @@ function Test-UpdatePrompt {
     return $true
 }
 
+# ════════════════════════ A 档增强：导出 / 忽略列表管理 / 管理员自检 ════════════════════════
+# 对应设计文档 §6.2 A2 / A3 / A4：全部为只读或本地文件操作，不触碰删除引擎。
+
+function Show-AdminStatusHint {
+    # [A3] 启动时明确告知当前权限级别与提权方式，避免用户以为"扫不到就是没残留"
+    param([hashtable]$L)
+    if ($null -eq $L) { return }
+    if (Test-IsAdmin) {
+        Write-C ("  " + $L.AdminYes) -Color Green
+    } else {
+        Write-C ("  " + $L.AdminNo) -Color Yellow
+        if ($L.AdminTip) { Write-Host ("      " + $L.AdminTip) -ForegroundColor DarkGray }
+    }
+}
+
+function Export-FindingsCsv {
+    # [A2] 导出当前发现为 CSV（UTF-8 BOM，Excel 直接打开不乱码）
+    param([string]$Path, $Findings = $null)
+    if ($null -eq $Findings) { $Findings = $script:findings }
+    $list = @($Findings)
+    if ($list.Count -eq 0) {
+        $rows = @([PSCustomObject]@{
+            "类别 Category" = ""; "级别 Severity" = ""; "名称 Name" = ""; "目标 Target" = ""
+            "详情 Detail" = ""; "大小MB" = 0; "删除方式 RemoveKind" = ""; "ID" = ""
+        })
+        $rows | Select-Object -First 0 | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
+        return 0
+    }
+    $rows = foreach ($f in $list) {
+        [PSCustomObject]@{
+            "类别 Category"      = [string]$f.Category
+            "级别 Severity"      = [string]$f.Severity
+            "名称 Name"          = [string]$f.Name
+            "目标 Target"        = [string]$f.Target
+            "详情 Detail"        = [string]$f.Detail
+            "大小MB"             = [math]::Round([double]$f.SizeMB, 2)
+            "删除方式 RemoveKind" = [string]$f.RemoveKind
+            "ID"                 = (Get-FindingId $f)
+        }
+    }
+    $rows | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
+    return $list.Count
+}
+
+function Export-FindingsJson {
+    # [A2] 导出为结构化 JSON（供脚本消费：CI / 自建看板 / 二次统计）
+    param([string]$Path, $Findings = $null)
+    if ($null -eq $Findings) { $Findings = $script:findings }
+    $list = @($Findings)
+    $items = @(foreach ($f in $list) {
+        [ordered]@{
+            id         = (Get-FindingId $f)
+            category   = [string]$f.Category
+            severity   = [string]$f.Severity
+            name       = [string]$f.Name
+            target     = [string]$f.Target
+            detail     = [string]$f.Detail
+            sizeMB     = [math]::Round([double]$f.SizeMB, 2)
+            removeKind = [string]$f.RemoveKind
+        }
+    })
+    $cats = @(foreach ($g in ($list | Group-Object Category | Sort-Object Count -Descending)) {
+        [ordered]@{
+            name   = [string]$g.Name
+            count  = $g.Count
+            high   = @($g.Group | Where-Object Severity -eq "High").Count
+            medium = @($g.Group | Where-Object Severity -eq "Medium").Count
+            info   = @($g.Group | Where-Object Severity -eq "Info").Count
+            sizeMB = [math]::Round((($g.Group | Measure-Object SizeMB -Sum).Sum), 2)
+        }
+    })
+    $doc = [ordered]@{
+        tool        = "WinTrash-CN"
+        version     = [string]$script:WinTrashVersion
+        generatedAt = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+        host        = $env:COMPUTERNAME
+        isAdmin     = (Test-IsAdmin)
+        total       = $items.Count
+        categories  = $cats
+        findings    = $items
+    }
+    [System.IO.File]::WriteAllText($Path, ($doc | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($true)))
+    return $items.Count
+}
+
+function Invoke-FlowExport {
+    # [A2] -Action export：只读扫描后同时导出 CSV + JSON（并保留 HTML 报告）
+    param([hashtable]$L)
+    if (-not (Test-IsAdmin) -and $L.ScanNonAdminHint) {
+        Write-Host ""
+        Write-C ("  " + $L.ScanNonAdminHint) -Color Yellow
+    }
+    Request-MultiUserScan -L $L
+    Invoke-AllScans -L $L
+    Show-ScanSummary -L $L
+    $stamp = Get-Date -Format "yyyyMMdd_HHmm"
+    $csv = Join-Path $PSScriptRoot ("wintrash-findings_{0}.csv" -f $stamp)
+    $json = Join-Path $PSScriptRoot ("wintrash-findings_{0}.json" -f $stamp)
+    $html = Join-Path $PSScriptRoot ("wintrash-report_{0}.html" -f $stamp)
+    [void](Export-FindingsCsv -Path $csv)
+    [void](Export-FindingsJson -Path $json)
+    Export-HtmlReport -Path $html
+    Write-Host ""
+    Write-Host ($L.ExportDone -f $script:findings.Count) -ForegroundColor Green
+    Write-Host ("  CSV : " + $csv) -ForegroundColor Gray
+    Write-Host ("  JSON: " + $json) -ForegroundColor Gray
+    Write-Host ("  HTML: " + $html) -ForegroundColor Gray
+}
+
+function Save-IgnoreList {
+    # [A4] 整体写回忽略列表（空数组 = 清空）
+    param([string[]]$Ids)
+    $clean = @()
+    foreach ($id in @($Ids)) {
+        if (-not $id) { continue }
+        $sid = [string]$id
+        if ($clean -notcontains $sid) { $clean += $sid }
+    }
+    if ($clean.Count -eq 0) {
+        ConvertTo-Json -InputObject @() | Set-Content -LiteralPath $script:ignoreFile -Encoding UTF8
+    } else {
+        ConvertTo-Json -InputObject @($clean) | Set-Content -LiteralPath $script:ignoreFile -Encoding UTF8
+    }
+}
+
+function Invoke-FlowIgnoreManage {
+    # [A4] -Action ignore-manage：查看 / 按编号移除 / C 清空（原本只能手改 JSON）
+    param([hashtable]$L)
+    while ($true) {
+        $ids = @(Get-IgnoreList)
+        Write-Host ""
+        Write-Host ("=" * 60) -ForegroundColor Cyan
+        Write-Host ("  " + ($L.IgnoreTitle -f $ids.Count)) -ForegroundColor Cyan
+        Write-Host ("=" * 60) -ForegroundColor Cyan
+        if ($ids.Count -eq 0) {
+            Write-Host ("  " + $L.IgnoreEmpty) -ForegroundColor DarkGray
+            Write-Host ""
+            return
+        }
+        for ($i = 0; $i -lt $ids.Count; $i++) {
+            $parts = @([string]$ids[$i] -split "|")
+            $cat = if ($parts.Count -ge 1) { $parts[0] } else { "?" }
+            $nm = if ($parts.Count -ge 2) { $parts[1] } else { "" }
+            $tgt = if ($parts.Count -ge 3) { ($parts[2..($parts.Count - 1)] -join "|") } else { "" }
+            Write-Host ("  {0,3}. [{1}] {2}" -f ($i + 1), $cat, $nm)
+            Write-Host ("       " + $tgt) -ForegroundColor DarkGray
+        }
+        if (-not (Test-Interactive)) { Write-Host $L.NoInteract -ForegroundColor Yellow; return }
+        Write-Host ""
+        Write-Host ("  " + $L.IgnoreHelp) -ForegroundColor DarkGray
+        $ans = Read-Host $L.Prompt
+        if (-not $ans) { return }
+        if ($ans -eq "0") { return }
+        if ($ans -match "^[cC]$") {
+            Save-IgnoreList -Ids @()
+            Write-Host ("  " + $L.IgnoreCleared) -ForegroundColor Green
+            continue
+        }
+        $del = @()
+        foreach ($tok in @($ans -split "[,s]+")) {
+            $n = 0
+            if ([int]::TryParse($tok, [ref]$n) -and $n -ge 1 -and $n -le $ids.Count) { $del += ($n - 1) }
+        }
+        if ($del.Count -eq 0) { Write-Host $L.Invalid -ForegroundColor Red; continue }
+        $remain = @()
+        for ($i = 0; $i -lt $ids.Count; $i++) { if ($del -notcontains $i) { $remain += [string]$ids[$i] } }
+        Save-IgnoreList -Ids $remain
+        Write-Host ("  " + ($L.IgnoreRemoved -f $del.Count)) -ForegroundColor Green
+    }
+}
 # ════════════════════════ MAIN ════════════════════════
 
 # Chế độ test (Pester): dot-source script để lấy các hàm, không chạy main
@@ -3926,6 +4182,8 @@ function Invoke-OneAction {
         'install-devradar' { Invoke-FlowInstall -L $L -Package 'devradar' }
         'install-claudefy' { Invoke-FlowInstall -L $L -Package 'claudefy' }
         'clean-resume'     { Invoke-FlowCleanResume -L $L }
+        'export'           { Invoke-FlowExport -L $L }
+        'ignore-manage'    { Invoke-FlowIgnoreManage -L $L }
     }
 }
 
@@ -3937,6 +4195,7 @@ if ($Action) {
     $L = $i18n[$Language]
     Show-Banner -Tagline $tagline
     Show-Spinner -Label $L.Init
+    Show-AdminStatusHint -L $L
     Invoke-OneAction -L $L -Key $Action
     # Cửa sổ admin mở riêng cho clean-resume: giữ lại để người dùng đọc kết quả
     if ($Action -eq 'clean-resume' -and (Test-Interactive)) { Read-Host $L.PressEnter | Out-Null }
@@ -4013,6 +4272,8 @@ while ($true) {
     $menuItems.Add(@{ Key = 'schedule';  Label = $L.MenuSched })
     $menuItems.Add(@{ Key = 'ram';       Label = $L.MenuRam })
     $menuItems.Add(@{ Key = 'license';   Label = $L.MenuLicense })
+    $menuItems.Add(@{ Key = 'export';    Label = $L.MenuExport })
+    $menuItems.Add(@{ Key = 'ignore-manage'; Label = $L.MenuIgnore })
     if ($Role -eq 'Developer') {
         $menuItems.Add(@{ Key = 'devscan';          Label = $L.MenuDevScan })
         $menuItems.Add(@{ Key = 'install-devradar'; Label = $L.MenuRadar })
@@ -4022,6 +4283,7 @@ while ($true) {
     $backToSetup = $false
     while ($true) {
         Show-WizardScreen
+        Show-AdminStatusHint -L $L
         Write-Host ('═' * 60) -ForegroundColor Cyan
         Write-Host ("  {0}   [{1} | {2}]" -f $L.MenuTitle, $script:Language.ToUpper(), $Role) -ForegroundColor Cyan
         Write-Host ('═' * 60) -ForegroundColor Cyan

@@ -20,6 +20,8 @@ function Invoke-OneAction {
         'install-devradar' { Invoke-FlowInstall -L $L -Package 'devradar' }
         'install-claudefy' { Invoke-FlowInstall -L $L -Package 'claudefy' }
         'clean-resume'     { Invoke-FlowCleanResume -L $L }
+        'export'           { Invoke-FlowExport -L $L }
+        'ignore-manage'    { Invoke-FlowIgnoreManage -L $L }
     }
 }
 
@@ -31,6 +33,7 @@ if ($Action) {
     $L = $i18n[$Language]
     Show-Banner -Tagline $tagline
     Show-Spinner -Label $L.Init
+    Show-AdminStatusHint -L $L
     Invoke-OneAction -L $L -Key $Action
     # Cửa sổ admin mở riêng cho clean-resume: giữ lại để người dùng đọc kết quả
     if ($Action -eq 'clean-resume' -and (Test-Interactive)) { Read-Host $L.PressEnter | Out-Null }
@@ -107,6 +110,8 @@ while ($true) {
     $menuItems.Add(@{ Key = 'schedule';  Label = $L.MenuSched })
     $menuItems.Add(@{ Key = 'ram';       Label = $L.MenuRam })
     $menuItems.Add(@{ Key = 'license';   Label = $L.MenuLicense })
+    $menuItems.Add(@{ Key = 'export';    Label = $L.MenuExport })
+    $menuItems.Add(@{ Key = 'ignore-manage'; Label = $L.MenuIgnore })
     if ($Role -eq 'Developer') {
         $menuItems.Add(@{ Key = 'devscan';          Label = $L.MenuDevScan })
         $menuItems.Add(@{ Key = 'install-devradar'; Label = $L.MenuRadar })
@@ -116,6 +121,7 @@ while ($true) {
     $backToSetup = $false
     while ($true) {
         Show-WizardScreen
+        Show-AdminStatusHint -L $L
         Write-Host ('═' * 60) -ForegroundColor Cyan
         Write-Host ("  {0}   [{1} | {2}]" -f $L.MenuTitle, $script:Language.ToUpper(), $Role) -ForegroundColor Cyan
         Write-Host ('═' * 60) -ForegroundColor Cyan
