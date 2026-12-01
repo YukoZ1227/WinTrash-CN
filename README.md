@@ -3,9 +3,9 @@
 > **本项目 fork 自 [hasoftware/WinTrash](https://github.com/hasoftware/WinTrash)（MIT License），是在其基础上的二次创作，不是原创项目。**
 > 上游版权与许可完整保留于 [LICENSE](LICENSE)；衍生声明见 [NOTICE.md](NOTICE.md)；本 fork 变更记录见 [CHANGELOG-CN.md](CHANGELOG-CN.md)。
 
-<<<<<<< HEAD
+
 Windows 残留清理、注册表清理、卸载残留、垃圾清理、国产软件卸载残留、浏览器扩展清理；
-=======
+
 Windows 残留清理、注册表清理、卸载残留、垃圾清理、国产软件卸载残留、浏览器扩展清理;
 Windows 应用残留清理工具箱 —— 保持上游「**扫描只读 → 逐项勾选 → 确认 → 备份后清理**」的安全哲学，面向中国用户增强：内置 45 家国产软件残留规则，新增浏览器扩展残留扫描，界面与报告全中文。
 
@@ -45,7 +45,7 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 ### 方式一：下载发布版（推荐）
 
 1. 打开 [**Releases**](https://github.com/YukoZ1227/WinTrash/releases/latest) 页面
-2. 在最新版本的 **Assets** 中下载 `WinTrash.ps1`（单个文件，约 240 KB）
+2. 在最新版本的 **Assets** 中下载 `WinTrash.ps1`（单个文件，约 280 KB）
 3. 放到任意目录（例如 `D:\Tools\WinTrash\`）
 
 ### 方式二：克隆仓库
