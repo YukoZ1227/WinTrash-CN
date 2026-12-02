@@ -36,10 +36,10 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 
 - **20 类残留扫描**：覆盖启动项、注册表、环境变量、磁盘目录、快捷方式、安全项、网络、容器等常见残留位置。
 - **国产软件专项适配**：内置 **45 家国产软件**残留规则，覆盖腾讯系、办公文档、网盘下载、浏览器、输入法、远程控制、安全软件等。
-- **浏览器扩展残留专项**：扫描 Chrome / Edge / Brave / Vivaldi / Opera 等 Chromium 系浏览器的扩展残留、孤儿扩展目录与旧版本堆积。
-- **安全清理流程**：扫描阶段只读 → 逐项勾选 → 二次确认 → 删除前强制备份。
+- **浏览器扩展残留专项**：扫描 Chrome / Edge / Brave / Vivaldi / Opera 等 Chromium 系浏览器与 Firefox 的扩展残留、孤儿扩展目录与旧版本堆积。
+- **安全清理流程**：扫描阶段只读 → 逐项勾选 → 影响面预览 → 二次确认 → 删除前强制备份。
 - **可回滚**：注册表导出 `.reg`、计划任务导出 `.xml`、PATH 快照、服务/防火墙快照、文件和目录进回收站，并支持 `-Action restore` 从备份恢复。
-- **报告与导出**：生成 HTML 扫描报告，支持 CSV / JSON 导出，便于复核与留档。
+- **报告与导出**：生成 HTML 扫描报告（逐条附溯源依据），支持 CSV / JSON 导出，便于复核与留档。
 - **单文件、无安装、无依赖**：兼容 **Windows PowerShell 5.1** 与 **PowerShell 7+**，界面与报告支持中文。
 - **需要管理员权限的项目会主动提示**：服务、计划任务、HKLM 注册表、防火墙、Defender 排除项、多用户扫描等可提权接续。
 
@@ -72,7 +72,7 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 ### 方式一：下载发布版（推荐）
 
 1. 打开 [**Releases**](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 页面
-2. 在最新版本的 **Assets** 中下载 `WinTrash.ps1`（单个文件，约 280 KB）
+2. 在最新版本的 **Assets** 中下载 `WinTrash.ps1`（单个文件，约 300 KB）
 3. 放到任意目录（例如 `D:\Tools\WinTrash\`）
 
 ### 方式二：克隆仓库
@@ -252,7 +252,7 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 ## 浏览器扩展残留
 
-`BrowserExt` 模块扫描 **Chrome / Edge / Brave / Vivaldi / Opera**（Chromium 系）的扩展残留：
+`BrowserExt` 模块扫描 **Chrome / Edge / Brave / Vivaldi / Opera**（Chromium 系）与 **Firefox** 的扩展残留：
 
 | 发现类型 | 判定依据 | 级别 |
 |---|---|---|
@@ -262,13 +262,25 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 | 幽灵登记 | 配置文件有登记，但扩展目录已消失（**只报告，不改配置**） | 中危 |
 | 旧版本堆积 | 同一扩展存在多个版本目录，旧版本可清理 | 提示 |
 
+**Firefox**（v1.7.0 起，按 Profile 逐个判定）：
+
+| 发现类型 | 判定依据 | 级别 |
+|---|---|---|
+| 本体已卸载、数据目录残留 | Firefox 主程序不存在但 `%APPDATA%\Mozilla\Firefox` 整目录仍在 | 高危 |
+| 孤儿 `.xpi` / 扩展目录 | `extensions\` 下有文件/目录，但 `extensions.json` 无登记 | 中危 |
+| 幽灵登记 | `extensions.json` 登记为 `app-profile`，对应文件缺失（**只报告，不改配置**） | 中危 |
+| 安装中断残留 | `extensions\tmp` 非空 | 中危 |
+| 孤儿扩展存储 | `storage\` 下 `moz-extension+++<uuid>` 目录无对应登记/UUID | 中危 |
+
+正在运行的 Firefox（`parent.lock` 存在且进程存活）自动跳过该 Profile。
+
 安全约束：**永不改写浏览器的 `Preferences` 文件**（该文件有 HMAC 校验，误写会导致浏览器重置配置）；正在运行中的浏览器 Profile 自动跳过，避免读到中间状态。
 
 ## 报告与数据文件
 
 | 文件 / 目录 | 说明 |
 |---|---|
-| `wintrash-report_<时间>.html` | 扫描报告（分类统计 + 逐条详情，中英双语表头） |
+| `wintrash-report_<时间>.html` | 扫描报告（分类统计 + 逐条详情与溯源依据，中英双语表头） |
 | `WinTrashBackups\<时间戳>\` | 每次清理的备份与日志 |
 | `ScanHistory\scan_<时间>.json` | 扫描快照，用于与上次对比（新增 / 消失的项目） |
 | `wintrash.ignore.json` | 你按 `I` 永久忽略的项目列表 |
@@ -374,7 +386,7 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 **Q：支持 Firefox 扩展残留吗？**
 
-当前版本（`BrowserExt`）覆盖 Chromium 系浏览器。Firefox 的 `.xpi` 扩展结构不同，在待办清单中。
+支持（v1.7.0 起）。`BrowserExt` 按 Profile 检查 Firefox 的孤儿扩展、幽灵登记与安装中断残留，判定方式与 Chromium 系不同（`.xpi` + `extensions.json` 对照）；正在运行的 Firefox 会跳过该 Profile。
 
 ## 许可与署名
 

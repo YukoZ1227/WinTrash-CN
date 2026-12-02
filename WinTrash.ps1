@@ -58,7 +58,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.6.1'
+$script:WinTrashVersion = [version]'1.7.0'
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 
 # ════════════════════════════ I18N ════════════════════════════
@@ -116,6 +116,16 @@ $i18n = @{
         NothingFound= 'Không phát hiện mục nào có thể dọn. Máy sạch!'
         NothingSel  = 'Không chọn mục nào - không làm gì cả.'
         ConfirmDel  = 'Xóa {0} mục đã chọn? Mọi mục đều được backup trước. [y/N]'
+        ImpactTitle     = 'TỔNG QUAN TÁC ĐỘNG TRƯỚC KHI DỌN [B4]'
+        ImpactSummary   = 'Sẽ dọn {0} mục | khoảng {1:N0} MB'
+        ImpactCats      = 'Nhóm: {0}'
+        ImpactKinds     = 'Cách xóa: {0}'
+        ImpactAdminWarn = '⚠ Có {0} mục cần quyền Administrator (sẽ hỏi nâng quyền sau khi xác nhận)'
+        ImpactBigWarn   = '⚠ Mục lớn (>1 GB, dọn lâu): {0}'
+        ImpactTrace     = 'Căn cứ xác định (giúp bạn quyết định có xóa hay không):'
+        ImpactTraceMore = '  … còn {0} mục nữa, xem báo cáo HTML / CSV / JSON'
+        ImpactBackup    = 'Mọi thứ được backup trước khi xóa: registry xuất .reg, thư mục/file vào Recycle Bin hoặc thư mục backup, scheduled task xuất XML.'
+        RemoveKinds     = @{ RecycleDir='Thư mục → Recycle Bin'; RecycleFile='Tệp → Recycle Bin'; RegKey='Khóa registry'; RegValue='Giá trị registry'; RegKeyMulti='Khóa registry (nhiều view)'; OfflineRegValue='Giá trị registry (hive offline)'; ProtocolKey='Giao thức URL'; Service='Dịch vụ hệ thống'; Task='Scheduled task'; Firewall='Quy tắc firewall'; DefenderPath='Loại trừ Defender (path)'; DefenderProcess='Loại trừ Defender (process)'; PathEntry='Mục PATH'; None='Chỉ báo cáo' }
         Cleaning    = 'Đang dọn dẹp'
         CleanDone   = 'Hoàn tất: {0} OK, {1} lỗi. Backup tại: {2}'
         NeedAdmin   = '(một số mục cần Administrator - mục lỗi hãy chạy lại bằng quyền admin)'
@@ -261,6 +271,16 @@ $i18n = @{
         NothingFound= 'Nothing cleanable found. Your machine is clean!'
         NothingSel  = 'Nothing selected - no action taken.'
         ConfirmDel  = 'Delete {0} selected items? Everything is backed up first. [y/N]'
+        ImpactTitle     = 'IMPACT PREVIEW BEFORE CLEANING [B4]'
+        ImpactSummary   = 'Will clean {0} items | about {1:N0} MB'
+        ImpactCats      = 'Categories: {0}'
+        ImpactKinds     = 'Removal kinds: {0}'
+        ImpactAdminWarn = '⚠ {0} item(s) need Administrator (elevation will be offered after confirmation)'
+        ImpactBigWarn   = '⚠ Large items (>1 GB, slow to clean): {0}'
+        ImpactTrace     = 'Evidence used to decide (helps you judge what to keep):'
+        ImpactTraceMore = '  … {0} more, see the HTML / CSV / JSON report'
+        ImpactBackup    = 'Everything is backed up before deletion: registry exported to .reg, folders/files to Recycle Bin or backup dir, scheduled tasks to XML.'
+        RemoveKinds     = @{ RecycleDir='Directory → Recycle Bin'; RecycleFile='File → Recycle Bin'; RegKey='Registry key'; RegValue='Registry value'; RegKeyMulti='Registry key (multi-view)'; OfflineRegValue='Registry value (offline hive)'; ProtocolKey='URL protocol'; Service='System service'; Task='Scheduled task'; Firewall='Firewall rule'; DefenderPath='Defender exclusion (path)'; DefenderProcess='Defender exclusion (process)'; PathEntry='PATH entry'; None='Report only' }
         Cleaning    = 'Cleaning'
         CleanDone   = 'Done: {0} OK, {1} failed. Backup at: {2}'
         NeedAdmin   = '(some items need Administrator - re-run elevated for failed ones)'
@@ -406,6 +426,16 @@ $i18n = @{
         NothingFound= '未发现可清理的项目。您的电脑很干净！'
         NothingSel  = '未选择任何项目 - 不执行任何操作。'
         ConfirmDel  = '删除选中的 {0} 项？所有内容都会先备份。[y/N]'
+        ImpactTitle     = '清理前影响面预览 [B4]'
+        ImpactSummary   = '将清理 {0} 项 | 约 {1:N0} MB'
+        ImpactCats      = '类别: {0}'
+        ImpactKinds     = '删除方式: {0}'
+        ImpactAdminWarn = '⚠ 有 {0} 项需要管理员权限（确认后将询问是否提权）'
+        ImpactBigWarn   = '⚠ 大项（>1 GB，清理耗时较长）: {0}'
+        ImpactTrace     = '溯源依据（帮助判断该不该删）:'
+        ImpactTraceMore = '  … 其余 {0} 项溯源见 HTML / CSV / JSON 报告'
+        ImpactBackup    = '删除前全部先备份：注册表导出 .reg，目录/文件进回收站或备份目录，计划任务导出 XML。'
+        RemoveKinds     = @{ RecycleDir='目录 → 回收站'; RecycleFile='文件 → 回收站'; RegKey='注册表键'; RegValue='注册表值'; RegKeyMulti='注册表键(多视图)'; OfflineRegValue='注册表值(离线 hive)'; ProtocolKey='URL 协议'; Service='系统服务'; Task='计划任务'; Firewall='防火墙规则'; DefenderPath='Defender 排除(路径)'; DefenderProcess='Defender 排除(进程)'; PathEntry='PATH 条目'; None='仅报告' }
         Cleaning    = '正在清理'
         CleanDone   = '完成：{0} 成功，{1} 失败。备份位置：{2}'
         NeedAdmin   = '（部分项目需要管理员权限 - 失败的项目请以管理员身份重新运行）'
@@ -551,6 +581,16 @@ $i18n = @{
         NothingFound= 'Ничего для очистки не найдено. Ваш компьютер чист!'
         NothingSel  = 'Ничего не выбрано - действий не выполнено.'
         ConfirmDel  = 'Удалить выбранные пункты ({0})? Всё сначала резервируется. [y/N]'
+        ImpactTitle     = 'ПРЕДПРОСМОТР ВОЗДЕЙСТВИЯ ПЕРЕД ОЧИСТКОЙ [B4]'
+        ImpactSummary   = 'Будет очищено {0} пунктов | около {1:N0} MB'
+        ImpactCats      = 'Категории: {0}'
+        ImpactKinds     = 'Способы удаления: {0}'
+        ImpactAdminWarn = '⚠ {0} пунктов требуют прав администратора (после подтверждения будет предложено повышение)'
+        ImpactBigWarn   = '⚠ Крупные пункты (>1 ГБ, очистка долгая): {0}'
+        ImpactTrace     = 'Основание для вывода (помогает решить, удалять ли):'
+        ImpactTraceMore = '  … ещё {0}, смотрите отчёт HTML / CSV / JSON'
+        ImpactBackup    = 'Всё резервируется перед удалением: реестр экспортируется в .reg, папки/файлы — в корзину или каталог бэкапа, задачи — в XML.'
+        RemoveKinds     = @{ RecycleDir='Папка → корзина'; RecycleFile='Файл → корзина'; RegKey='Ключ реестра'; RegValue='Значение реестра'; RegKeyMulti='Ключ реестра (неск. view)'; OfflineRegValue='Значение реестра (offline hive)'; ProtocolKey='URL-протокол'; Service='Служба'; Task='Планировщик задач'; Firewall='Правило брандмауэра'; DefenderPath='Исключение Defender (путь)'; DefenderProcess='Исключение Defender (процесс)'; PathEntry='Запись PATH'; None='Только отчёт' }
         Cleaning    = 'Очистка'
         CleanDone   = 'Готово: {0} OK, {1} ошибок. Бэкап: {2}'
         NeedAdmin   = '(некоторым пунктам нужны права администратора)'
@@ -1512,12 +1552,13 @@ function Add-Finding {
     param(
         [string]$Category, [string]$Name, [string]$Target, [string]$Detail,
         [string]$Severity = 'High', [double]$SizeMB = 0,
-        [string]$RemoveKind = 'None', [hashtable]$RemoveData = $null
+        [string]$RemoveKind = 'None', [hashtable]$RemoveData = $null,
+        [string]$Source = ''
     )
     $script:findings.Add([PSCustomObject]@{
         Category = $Category; Severity = $Severity; Name = $Name
         Target = $Target; Detail = $Detail; SizeMB = $SizeMB
-        RemoveKind = $RemoveKind; RemoveData = $RemoveData
+        RemoveKind = $RemoveKind; RemoveData = $RemoveData; Source = $Source
     })
 }
 
@@ -1632,7 +1673,7 @@ function Invoke-ScanFolders {
 
             $files = @(Get-ChildItem -LiteralPath $folder.FullName -Recurse -File -Force -ErrorAction SilentlyContinue)
             if ($files.Count -eq 0) {
-                Add-Finding -Category 'Folders' -Name $folder.Name -Target $folder.FullName -Detail '完全空目录' -Severity 'Info' `
+                Add-Finding -Category 'Folders' -Name $folder.Name -Target $folder.FullName -Detail '完全空目录' -Severity 'Info' -Source ('空目录判定: 0 个文件；目录时间戳 ' + $folder.LastWriteTime.ToString('yyyy-MM-dd')) `
                     -RemoveKind 'RecycleDir' -RemoveData @{ Path = $folder.FullName }
                 continue
             }
@@ -1645,7 +1686,7 @@ function Invoke-ScanFolders {
             }
             if ($lastUsed -lt $staleCutoff) {
                 Add-Finding -Category 'Folders' -Name $folder.Name -Target $folder.FullName `
-                    -Detail ("不匹配任何已安装应用；自 {0} 起未使用" -f $lastUsed.ToString('yyyy-MM-dd')) -Severity 'Medium' -SizeMB $sizeMB `
+                    -Detail ("不匹配任何已安装应用；自 {0} 起未使用" -f $lastUsed.ToString('yyyy-MM-dd')) -Severity 'Medium' -SizeMB $sizeMB -Source ('目录最后使用时间戳: ' + $lastUsed.ToString('yyyy-MM-dd')) `
                     -RemoveKind 'RecycleDir' -RemoveData @{ Path = $folder.FullName }
             }
         }
@@ -1659,7 +1700,7 @@ function Invoke-ScanServices {
         if ($exe -and (Test-ExeMissing -ExePath $exe)) {
             Add-Finding -Category 'Services' -Name $svc.Name -Target $exe `
                 -Detail ("服务文件已丢失（{0} / {1}）" -f $svc.StartMode, $svc.State) `
-                -RemoveKind 'Service' -RemoveData @{ Name = $svc.Name }
+                -RemoveKind 'Service' -RemoveData @{ Name = $svc.Name } -Source ('服务键: HKLM\SYSTEM\CurrentControlSet\Services\' + $svc.Name)
         }
     }
 }
@@ -1681,7 +1722,7 @@ function Invoke-ScanStartup {
             $exe = Resolve-CommandPath -CommandLine ([string]$prop.Value)
             if ($exe -and (Test-ExeMissing -ExePath $exe)) {
                 Add-Finding -Category 'Startup' -Name $prop.Name -Target $exe -Detail "Run 项位于 $key" `
-                    -RemoveKind 'RegValue' -RemoveData @{ PSPath = $key; Value = $prop.Name }
+                    -RemoveKind 'RegValue' -RemoveData @{ PSPath = $key; Value = $prop.Name } -Source ('Run/RunOnce 启动项键: ' + $key)
             }
         }
     }
@@ -1699,7 +1740,7 @@ function Invoke-ScanStartup {
                     if ($exe -and (Test-ExeMissing -ExePath $exe)) {
                         Add-Finding -Category 'Startup' -Name ("[{0}] {1}" -f $up.Name, $prop.Name) -Target $exe `
                             -Detail "用户 $($up.Name) 的 Run 项" `
-                            -RemoveKind 'RegValue' -RemoveData @{ PSPath = $hkuKey; Value = $prop.Name }
+                            -RemoveKind 'RegValue' -RemoveData @{ PSPath = $hkuKey; Value = $prop.Name } -Source ('HKU Run 键: ' + $hkuKey)
                     }
                 }
             }
@@ -1713,7 +1754,7 @@ function Invoke-ScanStartup {
                     Add-Finding -Category 'Startup' -Name ("[{0}] {1}" -f $up.Name, $entry.Value) -Target $exe `
                         -Detail ("用户 {0} 的 Run 项（离线 hive）" -f $up.Name) `
                         -RemoveKind 'OfflineRegValue' `
-                        -RemoveData @{ Hive = (Join-Path $up.Path 'NTUSER.DAT'); SubKey = $entry.SubKey; Value = $entry.Value }
+                        -RemoveData @{ Hive = (Join-Path $up.Path 'NTUSER.DAT'); SubKey = $entry.SubKey; Value = $entry.Value } -Source ('离线 hive: ' + (Join-Path $up.Path 'NTUSER.DAT') + ' → ' + $entry.SubKey)
                 }
             }
         }
@@ -1734,7 +1775,7 @@ function Invoke-ScanStartup {
                 $target = $shell.CreateShortcut($item.FullName).TargetPath
                 if ($target -and (Test-ExeMissing -ExePath $target)) {
                     Add-Finding -Category 'Startup' -Name $item.Name -Target $target -Detail "启动文件夹快捷方式，位于 $dir" `
-                        -RemoveKind 'RecycleFile' -RemoveData @{ Path = $item.FullName }
+                        -RemoveKind 'RecycleFile' -RemoveData @{ Path = $item.FullName } -Source ('启动文件夹快捷方式: ' + $dir)
                 }
             } catch {}
         }
@@ -1772,7 +1813,7 @@ function Invoke-ScanUninstall {
             $psPath = $app.PSPath -replace '^Microsoft\.PowerShell\.Core\\', ''
             Add-Finding -Category 'Uninstall' -Name $app.DisplayName -Target $exe `
                 -Detail '卸载程序已丢失——“添加/删除程序”中的幽灵条目' `
-                -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath }
+                -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath } -Source ('卸载表键: ' + $psPath)
         }
     }
 }
@@ -1808,7 +1849,7 @@ function Invoke-ScanAppPaths {
     foreach ($m in $merged.Values) {
         Add-Finding -Category 'AppPaths' -Name $m.Name -Target $m.Target `
             -Detail ("失效的 App Path（{0} 个注册表视图）" -f $m.Paths.Count) `
-            -RemoveKind 'RegKeyMulti' -RemoveData @{ Paths = $m.Paths.ToArray() }
+            -RemoveKind 'RegKeyMulti' -RemoveData @{ Paths = $m.Paths.ToArray() } -Source ('App Paths 键: ' + ($m.Paths -join '；'))
     }
 }
 
@@ -2237,10 +2278,11 @@ function Invoke-ScanWSL {
     }
 }
 
-# ════════════════════════ BROWSER EXT（Chromium 扩展残留） ════════════════════════
+# ════════════════════════ BROWSER EXT（浏览器扩展残留：Chromium + Firefox） ════════════════════════
 # 扫描 Chromium 系浏览器扩展残留：孤儿扩展目录（磁盘有、Preferences 无登记）、
 # 幽灵登记（Preferences 有目录缺失）、旧版本堆积、扩展关联数据（IndexedDB / Local Extension Settings）。
 # v1 只读 Preferences，永不改写（有 HMAC 校验，误写会重置浏览器设置）；删除一律走 RecycleDir。
+# Firefox 段 [B1]：对照 extensions.json / prefs.js uuids 判孤儿与幽灵登记，同样只读。
 
 function Get-BrowserExtRegisteredIds {
     param([string]$ProfileDir)
@@ -2272,6 +2314,130 @@ function Get-BrowserExtOrphanData {
     return $paths.ToArray()
 }
 
+# ─────────────────────── B1: Firefox 扩展残留 ───────────────────────
+# Firefox 与 Chromium 结构不同：登记库是 Profiles\<p>\extensions.json（addons 数组，
+# location 字段如 'app-profile'）；扩展存储按 prefs.js 的 extensions.webextensions.uuids
+# 映射到 storage\default\moz-extension+++<uuid>。同样只读，永不改写 prefs.js / extensions.json。
+
+function ConvertFrom-FirefoxExtensionsJson {
+    # 解析 extensions.json 文本 → @{ <addonId> = <location> }（解析失败返回空表）
+    param([string]$JsonText)
+    $map = @{}
+    if ([string]::IsNullOrWhiteSpace($JsonText)) { return $map }
+    try {
+        $json = $JsonText | ConvertFrom-Json
+        if ($null -ne $json.addons) {
+            foreach ($a in @($json.addons)) {
+                if ($null -eq $a -or -not $a.id) { continue }
+                $map[[string]$a.id] = [string]$a.location
+            }
+        }
+    } catch {}
+    return $map
+}
+
+function Get-FirefoxWebExtUuidsFromPrefs {
+    # 解析 prefs.js 文本 → @{ <addonId> = <uuid（小写、去花括号）> }（解析失败返回空表）
+    param([string]$PrefsText)
+    $map = @{}
+    if ([string]::IsNullOrWhiteSpace($PrefsText)) { return $map }
+    $m = [regex]::Match($PrefsText, 'user_pref\("extensions\.webextensions\.uuids",\s*"(.*?)"\);')
+    if (-not $m.Success) { return $map }
+    try {
+        $obj = [regex]::Unescape($m.Groups[1].Value) | ConvertFrom-Json
+        foreach ($p in $obj.PSObject.Properties) {
+            $uuid = ([string]$p.Value).Trim('{', '}').ToLowerInvariant()
+            if ($uuid) { $map[[string]$p.Name] = $uuid }
+        }
+    } catch {}
+    return $map
+}
+
+function Invoke-ScanFirefoxExt {
+    $appData = Get-SafeFolderPath -Name 'AppData'
+    if (-not $appData) { return }
+    $firefoxRoot = Join-Path $appData 'Mozilla\Firefox'
+    if (-not (Test-Path -LiteralPath $firefoxRoot)) { return }
+    $programFiles = Get-SafeFolderPath -Name 'ProgramFiles'
+    $programFilesX86 = Get-SafeFolderPath -Name 'ProgramFilesX86'
+    $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
+    $exeCandidates = @(
+        (Join-Path $programFiles 'Mozilla Firefox\firefox.exe'),
+        (Join-Path $programFilesX86 'Mozilla Firefox\firefox.exe'),
+        (Join-Path $localAppData 'Mozilla Firefox\firefox.exe'))
+    $exeAlive = $false
+    foreach ($exePath in $exeCandidates) { if ($exePath -and (Test-Path -LiteralPath $exePath)) { $exeAlive = $true; break } }
+    $running = @(Get-Process -Name 'firefox' -ErrorAction SilentlyContinue).Count -gt 0
+    if (-not $exeAlive) {
+        $dup = @($script:findings | Where-Object { $_.Target -eq $firefoxRoot }).Count -gt 0
+        if (-not $dup) {
+            Add-Finding -Category 'BrowserExt' -Name 'Firefox（浏览器已卸载）' -Target $firefoxRoot -Detail 'Firefox 本体已卸载但 %APPDATA%\Mozilla\Firefox 整个数据目录仍残留——含全部 Profile 与扩展数据，可整体删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $firefoxRoot) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $firefoxRoot } -Source ('Firefox 主程序 exe 未找到: ' + (($exeCandidates | Where-Object { $_ }) -join ', '))
+        }
+        return
+    }
+    $profilesRoot = Join-Path $firefoxRoot 'Profiles'
+    if (-not (Test-Path -LiteralPath $profilesRoot)) { return }
+    foreach ($profile in (Get-ChildItem -LiteralPath $profilesRoot -Directory -ErrorAction SilentlyContinue)) {
+        $extDir = Join-Path $profile.FullName 'extensions'
+        $extJson = Join-Path $profile.FullName 'extensions.json'
+        $prefsJs = Join-Path $profile.FullName 'prefs.js'
+        $hasProfileData = (Test-Path -LiteralPath $extJson) -or (Test-Path -LiteralPath $prefsJs) -or (Test-Path -LiteralPath $extDir)
+        if (-not $hasProfileData) { continue }
+        $lock = Join-Path $profile.FullName 'parent.lock'
+        if ((Test-Path -LiteralPath $lock) -and $running) {
+            Add-Finding -Category 'BrowserExt' -Name ("Firefox {0}" -f $profile.Name) -Target $profile.FullName -Detail 'Profile 正在使用中（Firefox 进程存活）——本次跳过扩展检查，关闭 Firefox 后重新扫描' -Severity 'Info' -Source 'parent.lock 存在且 Firefox 进程存活'
+            continue
+        }
+        $registered = @{}
+        if (Test-Path -LiteralPath $extJson) {
+            try { $registered = ConvertFrom-FirefoxExtensionsJson -JsonText (Get-Content -LiteralPath $extJson -Raw -Encoding UTF8) } catch { $registered = @{} }
+        }
+        # A) 孤儿 .xpi / 解包扩展目录：磁盘有、extensions.json 无登记
+        if (Test-Path -LiteralPath $extDir) {
+            $knownNames = @{}
+            foreach ($id in $registered.Keys) { $knownNames[$id] = $true }
+            foreach ($loc in $registered.Values) { $knownNames[[System.IO.Path]::GetFileName([string]$loc)] = $true }
+            $entries = @(Get-ChildItem -LiteralPath $extDir -ErrorAction SilentlyContinue | Where-Object { ($_.PSIsContainer -and $_.Name -ne 'tmp') -or $_.Extension -eq '.xpi' })
+            foreach ($entry in $entries) {
+                if ($knownNames.ContainsKey($entry.Name)) { continue }
+                Add-Finding -Category 'BrowserExt' -Name ("Firefox {0}: {1}" -f $profile.Name, $entry.Name) -Target $entry.FullName -Detail '扩展文件存在但 Firefox extensions.json 无登记（卸载残留 / 未知来源）——可在 about:addons 核实后删除' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $entry.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $entry.FullName } -Source ('extensions.json 无此登记: ' + $entry.Name)
+            }
+            $tmpDir = Join-Path $extDir 'tmp'
+            if (Test-Path -LiteralPath $tmpDir) {
+                $tmpItems = @(Get-ChildItem -LiteralPath $tmpDir -Force -ErrorAction SilentlyContinue)
+                if ($tmpItems.Count -gt 0) {
+                    Add-Finding -Category 'BrowserExt' -Name ("Firefox {0}: extensions\tmp 残留" -f $profile.Name) -Target $tmpDir -Detail '扩展安装中断留下的临时文件——Firefox 会重建该目录，可删除' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $tmpDir) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $tmpDir } -Source 'Firefox 扩展安装临时目录（extensions\tmp）非空'
+                }
+            }
+        }
+        # B) 幽灵登记：extensions.json 有 app-profile 登记、对应文件缺失（只报告，不改写）
+        foreach ($id in $registered.Keys) {
+            if ([string]$registered[$id] -ne 'app-profile') { continue }
+            if (-not (Test-Path -LiteralPath (Join-Path $extDir ($id + '.xpi'))) -and -not (Test-Path -LiteralPath (Join-Path $extDir $id))) {
+                Add-Finding -Category 'BrowserExt' -Name ("Firefox {0}: {1}" -f $profile.Name, $id) -Target ("{0}\extensions.json (addons)" -f $profile.FullName) -Detail 'extensions.json 有扩展登记但对应文件缺失（幽灵登记）——本工具只报告不改写 extensions.json' -Severity 'Medium' -Source ('extensions.json 有登记（app-profile）但文件缺失: ' + $id)
+            }
+        }
+        # C) 孤儿扩展存储：storage 下 moz-extension+++<uuid>，uuids 映射无此 UUID
+        $uuids = @{}
+        if (Test-Path -LiteralPath $prefsJs) {
+            try { $uuids = Get-FirefoxWebExtUuidsFromPrefs -PrefsText (Get-Content -LiteralPath $prefsJs -Raw -Encoding UTF8) } catch { $uuids = @{} }
+        }
+        if ($uuids.Count -gt 0) {
+            foreach ($rootName in 'storage\default', 'storage\permanent') {
+                $sd = Join-Path $profile.FullName $rootName
+                if (-not (Test-Path -LiteralPath $sd)) { continue }
+                foreach ($dir in (Get-ChildItem -LiteralPath $sd -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'moz-extension+++*' })) {
+                    $uuid = $dir.Name.Substring('moz-extension+++'.Length).Trim('{', '}').ToLowerInvariant()
+                    if (-not $uuid) { continue }
+                    $hit = $false
+                    foreach ($v in $uuids.Values) { if ($v -eq $uuid) { $hit = $true; break } }
+                    if ($hit) { continue }
+                    Add-Finding -Category 'BrowserExt' -Name ("Firefox {0}: {1}" -f $profile.Name, $dir.Name) -Target $dir.FullName -Detail '扩展存储目录（IndexedDB / 本地存储）对应的扩展已不在 uuids 登记中——卸载残留，可删除' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $dir.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dir.FullName } -Source 'prefs.js extensions.webextensions.uuids 无此 UUID'
+                }
+            }
+        }
+    }
+}
 function Invoke-ScanBrowserExt {
     $localAppData = Get-SafeFolderPath -Name 'LocalAppData'
     $appData = Get-SafeFolderPath -Name 'AppData'
@@ -2299,7 +2465,7 @@ function Invoke-ScanBrowserExt {
         if (-not $exeAlive) {
             $dup = @($script:findings | Where-Object { $_.Target -eq $ud }).Count -gt 0
             if (-not $dup) {
-                Add-Finding -Category 'BrowserExt' -Name ("{0}（浏览器已卸载）" -f $b.Name) -Target $ud -Detail '浏览器本体已卸载但用户数据目录仍残留——含全部 Profile 与扩展数据，可整体删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $ud) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $ud }
+                Add-Finding -Category 'BrowserExt' -Name ("{0}（浏览器已卸载）" -f $b.Name) -Target $ud -Detail '浏览器本体已卸载但用户数据目录仍残留——含全部 Profile 与扩展数据，可整体删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $ud) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $ud } -Source '浏览器主程序 exe 不存在（Program Files / LocalAppData 判定）'
             }
             continue
         }
@@ -2307,7 +2473,7 @@ function Invoke-ScanBrowserExt {
         foreach ($profile in $profiles) {
             $lock = @(@('lockfile', 'SingletonLock') | ForEach-Object { Join-Path $profile.FullName $_ } | Where-Object { Test-Path -LiteralPath $_ })
             if ($lock.Count -gt 0 -and $running) {
-                Add-Finding -Category 'BrowserExt' -Name ("{0} {1}" -f $b.Name, $profile.Name) -Target $profile.FullName -Detail 'Profile 正在使用中（浏览器进程存活）——本次跳过扩展检查，关闭浏览器后重新扫描' -Severity 'Info'
+                Add-Finding -Category 'BrowserExt' -Name ("{0} {1}" -f $b.Name, $profile.Name) -Target $profile.FullName -Detail 'Profile 正在使用中（浏览器进程存活）——本次跳过扩展检查，关闭浏览器后重新扫描' -Severity 'Info' -Source 'lockfile/SingletonLock 存在且浏览器进程存活'
                 continue
             }
             $extRoot = Join-Path $profile.FullName 'Extensions'
@@ -2321,14 +2487,14 @@ function Invoke-ScanBrowserExt {
                 $shortId = $id.Substring(0, 8)
                 $versions = @(Get-ChildItem -LiteralPath $extDir.FullName -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
                 if (-not $registered.ContainsKey($id)) {
-                    Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}…" -f $b.Name, $profile.Name, $shortId) -Target $extDir.FullName -Detail '扩展目录存在但浏览器 Preferences 无登记（卸载残留 / 策略移除 / 切换 Profile）——可安全删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $extDir.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $extDir.FullName }
+                    Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}…" -f $b.Name, $profile.Name, $shortId) -Target $extDir.FullName -Detail '扩展目录存在但浏览器 Preferences 无登记（卸载残留 / 策略移除 / 切换 Profile）——可安全删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $extDir.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $extDir.FullName } -Source 'Preferences / Secure Preferences extensions.settings 无此 ID'
                     foreach ($dp in (Get-BrowserExtOrphanData -ProfileDir $profile.FullName -ExtId $id)) {
-                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… 扩展数据" -f $b.Name, $profile.Name, $shortId) -Target $dp -Detail '孤儿扩展的关联存储（IndexedDB / 扩展本地设置）——随扩展目录一并清理' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $dp) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dp }
+                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… 扩展数据" -f $b.Name, $profile.Name, $shortId) -Target $dp -Detail '孤儿扩展的关联存储（IndexedDB / 扩展本地设置）——随扩展目录一并清理' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $dp) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dp } -Source '随孤儿扩展目录判定（Preferences 无登记）'
                     }
                 } elseif ($versions.Count -gt 1) {
                     $newest = $versions[0].Name
                     foreach ($v in ($versions | Select-Object -Skip 1)) {
-                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… v{3}" -f $b.Name, $profile.Name, $shortId, $v.Name) -Target $v.FullName -Detail ("旧版本扩展目录（浏览器只加载最新版本 {0}）——可安全删除" -f $newest) -Severity 'Info' -SizeMB (Get-DirSizeMB -Path $v.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $v.FullName }
+                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… v{3}" -f $b.Name, $profile.Name, $shortId, $v.Name) -Target $v.FullName -Detail ("旧版本扩展目录（浏览器只加载最新版本 {0}）——可安全删除" -f $newest) -Severity 'Info' -SizeMB (Get-DirSizeMB -Path $v.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $v.FullName } -Source ("Preferences 登记最新版 {0}，此为旧版" -f $newest)
                     }
                 }
             }
@@ -2337,7 +2503,7 @@ function Invoke-ScanBrowserExt {
                     # 只对用户自商店安装的扩展（location=1）判幽灵：组件/策略/外部扩展本就没有 Extensions 目录
                     if ([string]$registered[$id] -ne '1') { continue }
                     if (-not (Test-Path -LiteralPath (Join-Path $extRoot $id))) {
-                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}…" -f $b.Name, $profile.Name, $id.Substring(0, 8)) -Target ("{0}\Preferences (extensions.settings)" -f $profile.FullName) -Detail 'Preferences 有扩展登记但扩展目录缺失（幽灵登记）——本工具只报告不改写 Preferences（HMAC 校验，误写会重置浏览器设置）' -Severity 'Medium'
+                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}…" -f $b.Name, $profile.Name, $id.Substring(0, 8)) -Target ("{0}\Preferences (extensions.settings)" -f $profile.FullName) -Detail 'Preferences 有扩展登记但扩展目录缺失（幽灵登记）——本工具只报告不改写 Preferences（HMAC 校验，误写会重置浏览器设置）' -Severity 'Medium' -Source 'Preferences 已登记（location=1）但 Extensions 目录缺失'
                     }
                 }
             }
@@ -2481,13 +2647,13 @@ function Invoke-ScanCnVendor {
                     if (-not $path) { continue }
                     if (-not (Test-Path -LiteralPath $path)) { continue }
                     if (Test-FindingPathCovered -Path $path) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path } -Source ('在场判定: 卸载表与安装目录均未命中；目录最后写入 ' + ((Get-Item -LiteralPath $path).LastWriteTime.ToString('yyyy-MM-dd')))
                 }
                 'registryKey' {
                     $psPath = ('{0}:\{1}' -f [string]$r.hive, [string]$r.path)
                     if (-not (Test-Path -LiteralPath $psPath)) { continue }
                     if (Test-FindingPathCovered -Path $psPath) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, [string]$r.path) -Target $psPath -Detail ('应用已卸载后的残留注册表项' + $suffix) -Severity $sev -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, [string]$r.path) -Target $psPath -Detail ('应用已卸载后的残留注册表项' + $suffix) -Severity $sev -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath } -Source '在场判定: 卸载表与安装目录均未命中（规则命中残留键）'
                 }
                 'service' {
                     $svcName = [string]$r.name
@@ -2495,7 +2661,7 @@ function Invoke-ScanCnVendor {
                     if (Test-CnRemoveDup -Kind 'Service' -Name $svcName) { continue }
                     $svc = Get-CimInstance Win32_Service -Filter ("Name='" + $svcName + "'") -ErrorAction SilentlyContinue
                     if ($null -eq $svc) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 服务 {1}' -f $label, $svcName) -Target ('服务 ' + $svcName) -Detail ('应用已卸载后残留的系统服务' + $suffix) -Severity $sev -RemoveKind 'Service' -RemoveData @{ Name = $svcName }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: 服务 {1}' -f $label, $svcName) -Target ('服务 ' + $svcName) -Detail ('应用已卸载后残留的系统服务' + $suffix) -Severity $sev -RemoveKind 'Service' -RemoveData @{ Name = $svcName } -Source ('在场判定: 卸载表与安装目录均未命中；服务键仍存在: ' + $svcName)
                 }
                 'protocol' {
                     $proto = [string]$r.name
@@ -2503,7 +2669,7 @@ function Invoke-ScanCnVendor {
                     if (Test-CnRemoveDup -Kind 'ProtocolKey' -Name $proto) { continue }
                     $present = (Test-Path ('HKCU:\Software\Classes\' + $proto)) -or (Test-Path ('HKLM:\Software\Classes\' + $proto))
                     if (-not $present) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 协议 {1}://' -f $label, $proto) -Target ('协议 ' + $proto) -Detail ('应用已卸载后残留的 URL 协议注册' + $suffix) -Severity $sev -RemoveKind 'ProtocolKey' -RemoveData @{ Name = $proto }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: 协议 {1}://' -f $label, $proto) -Target ('协议 ' + $proto) -Detail ('应用已卸载后残留的 URL 协议注册' + $suffix) -Severity $sev -RemoveKind 'ProtocolKey' -RemoveData @{ Name = $proto } -Source ('在场判定: 卸载表与安装目录均未命中；协议键仍存在: ' + $proto)
                 }
             }
         }
@@ -2968,11 +3134,11 @@ function Export-HtmlReport {
         $inf = @($g.Group | Where-Object Severity -eq 'Info').Count
         $mb = (($g.Group | Measure-Object SizeMB -Sum).Sum)
         [void]$sb.AppendLine(('<details{0}><summary>{1} — {2} 项 (High {3} / Medium {4} / Info {5}) | {6:N0} MB</summary>' -f $openAttr, (& $enc $g.Name), $g.Count, $hi, $me, $inf, $mb))
-        [void]$sb.AppendLine('<table><tr><th>级别 Sev</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th></tr>')
+        [void]$sb.AppendLine('<table><tr><th>级别 Sev</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th><th>溯源 Trace [B2]</th></tr>')
         foreach ($f in ($g.Group | Sort-Object @{E={$sevOrder[$_.Severity]}}, Name)) {
             $sev = $f.Severity
             $sevLabel = @{ High = '高危 High'; Medium = '中危 Medium'; Info = '提示 Info' }[$sev]
-            [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td class="mono">{3}</td><td>{4}</td></tr>' -f $sev, $sevLabel, (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail)))
+            [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td class="mono">{3}</td><td>{4}</td><td class="sub">{5}</td></tr>' -f $sev, $sevLabel, (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail), (& $enc ([string]$f.Source))))
         }
         [void]$sb.AppendLine('</table></details>')
     }
@@ -3050,6 +3216,7 @@ function Invoke-FlowClean {
     if ($selectedIdx.Count -eq 0) { Write-Host $L.NothingSel -ForegroundColor Yellow; return }
 
     $selected = @($selectedIdx | ForEach-Object { $removable[$_] })
+    Show-ImpactPreview -Selected $selected -L $L   # [B4] 清理前影响面预览
     $answer = Read-Host ($L.ConfirmDel -f $selected.Count)
     if ($answer -notmatch '^[yY]') { Write-Host $L.NothingSel -ForegroundColor Yellow; return }
 
@@ -4156,7 +4323,7 @@ function Export-FindingsCsv {
     if ($list.Count -eq 0) {
         $rows = @([PSCustomObject]@{
             "类别 Category" = ""; "级别 Severity" = ""; "名称 Name" = ""; "目标 Target" = ""
-            "详情 Detail" = ""; "大小MB" = 0; "删除方式 RemoveKind" = ""; "ID" = ""
+            "详情 Detail" = ""; "溯源 Trace" = ""; "大小MB" = 0; "删除方式 RemoveKind" = ""; "ID" = ""
         })
         $rows | Select-Object -First 0 | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
         return 0
@@ -4168,6 +4335,7 @@ function Export-FindingsCsv {
             "名称 Name"          = [string]$f.Name
             "目标 Target"        = [string]$f.Target
             "详情 Detail"        = [string]$f.Detail
+            "溯源 Trace"         = [string]$f.Source
             "大小MB"             = [math]::Round([double]$f.SizeMB, 2)
             "删除方式 RemoveKind" = [string]$f.RemoveKind
             "ID"                 = (Get-FindingId $f)
@@ -4192,6 +4360,7 @@ function Export-FindingsJson {
             detail     = [string]$f.Detail
             sizeMB     = [math]::Round([double]$f.SizeMB, 2)
             removeKind = [string]$f.RemoveKind
+            source     = [string]$f.Source
         }
     })
     $cats = @(foreach ($g in ($list | Group-Object Category | Sort-Object Count -Descending)) {
@@ -4302,6 +4471,69 @@ function Invoke-FlowIgnoreManage {
         Save-IgnoreList -Ids $remain
         Write-Host ("  " + ($L.IgnoreRemoved -f $del.Count)) -ForegroundColor Green
     }
+}
+# ════════════════════════ B 档增强：B4 清理前影响面预览（含 B2 溯源展示） ════════════════════════
+# 对应设计文档 §6.2 B4：在用户确认删除之前，先展示影响面——
+#   将清理多少项 / 多大体量、涉及哪些类别、用哪些删除方式、是否需要管理员权限、有没有大项。
+# B2 溯源依据（Add-Finding -Source，见 findings.ps1 与各扫描器）在此抽样展示前 5 条，
+# 完整溯源在 HTML / CSV / JSON 报告中（见 flows.ps1 Export-HtmlReport 与 a-tier.ps1 导出）。
+# 本文件全部为只读展示逻辑，不改变任何扫描或删除行为。
+
+function Show-ImpactPreview {
+    # [B4] 确认删除前的影响面预览。$Selected = 已勾选的发现列表；$L = 当前语言表。
+    param($Selected, [hashtable]$L)
+    if ($null -eq $L) { return }
+    $sel = @($Selected)
+    if ($sel.Count -eq 0) { return }
+
+    $sumMB = ($sel | Measure-Object SizeMB -Sum).Sum
+    if ($null -eq $sumMB) { $sumMB = 0 }
+    $totalMB = [math]::Round([double]$sumMB, 1)
+
+    $catParts = @($sel | Group-Object Category | Sort-Object Count -Descending |
+        ForEach-Object { '{0}×{1}' -f $_.Name, $_.Count })
+    $kindParts = @($sel | Group-Object RemoveKind | Sort-Object Count -Descending |
+        ForEach-Object {
+            $label = $_.Name
+            if ($L.RemoveKinds -and $L.RemoveKinds[$_.Name]) { $label = [string]$L.RemoveKinds[$_.Name] }
+            '{0}×{1}' -f $label, $_.Count
+        })
+
+    Write-Host ''
+    Write-C $L.ImpactTitle -Color Cyan
+    Write-Host ('  ' + ($L.ImpactSummary -f $sel.Count, $totalMB))
+    Write-Host ('  ' + ($L.ImpactCats -f ($catParts -join ', ')))
+    Write-Host ('  ' + ($L.ImpactKinds -f ($kindParts -join ', ')))
+
+    $adminNeeded = @($sel | Where-Object { Test-FindingNeedsAdmin -Finding $_ })
+    if ($adminNeeded.Count -gt 0) {
+        Write-Host ('  ' + ($L.ImpactAdminWarn -f $adminNeeded.Count)) -ForegroundColor Yellow
+    }
+
+    # [B4] 大项提示：单项 >= 1 GB 清理耗时长，避免用户误以为程序卡死
+    $big = @($sel | Where-Object { [double]($_.SizeMB) -ge 1024 })
+    if ($big.Count -gt 0) {
+        $names = ($big | Select-Object -First 3 | ForEach-Object { [string]$_.Name }) -join ', '
+        if ($big.Count -gt 3) { $names += '…' }
+        Write-Host ('  ' + ($L.ImpactBigWarn -f $names)) -ForegroundColor Yellow
+    }
+
+    # [B2] 溯源依据抽样（最多 5 条），完整溯源见报告
+    $traced = @($sel | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.Source) })
+    if ($traced.Count -gt 0) {
+        Write-Host ('  ' + $L.ImpactTrace)
+        $shown = 0
+        foreach ($t in $traced) {
+            if ($shown -ge 5) { break }
+            Write-Host ('    • ' + [string]$t.Name + ' ← ' + [string]$t.Source) -ForegroundColor DarkGray
+            $shown++
+        }
+        if ($traced.Count -gt $shown) {
+            Write-Host ($L.ImpactTraceMore -f ($traced.Count - $shown)) -ForegroundColor DarkGray
+        }
+    }
+
+    Write-Host ('  ' + $L.ImpactBackup) -ForegroundColor DarkGray
 }
 # ════════════════════════ MAIN ════════════════════════
 

@@ -21,7 +21,7 @@ function Export-FindingsCsv {
     if ($list.Count -eq 0) {
         $rows = @([PSCustomObject]@{
             "类别 Category" = ""; "级别 Severity" = ""; "名称 Name" = ""; "目标 Target" = ""
-            "详情 Detail" = ""; "大小MB" = 0; "删除方式 RemoveKind" = ""; "ID" = ""
+            "详情 Detail" = ""; "溯源 Trace" = ""; "大小MB" = 0; "删除方式 RemoveKind" = ""; "ID" = ""
         })
         $rows | Select-Object -First 0 | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
         return 0
@@ -33,6 +33,7 @@ function Export-FindingsCsv {
             "名称 Name"          = [string]$f.Name
             "目标 Target"        = [string]$f.Target
             "详情 Detail"        = [string]$f.Detail
+            "溯源 Trace"         = [string]$f.Source
             "大小MB"             = [math]::Round([double]$f.SizeMB, 2)
             "删除方式 RemoveKind" = [string]$f.RemoveKind
             "ID"                 = (Get-FindingId $f)
@@ -57,6 +58,7 @@ function Export-FindingsJson {
             detail     = [string]$f.Detail
             sizeMB     = [math]::Round([double]$f.SizeMB, 2)
             removeKind = [string]$f.RemoveKind
+            source     = [string]$f.Source
         }
     })
     $cats = @(foreach ($g in ($list | Group-Object Category | Sort-Object Count -Descending)) {

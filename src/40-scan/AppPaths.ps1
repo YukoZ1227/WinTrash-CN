@@ -29,7 +29,7 @@ function Invoke-ScanAppPaths {
     foreach ($m in $merged.Values) {
         Add-Finding -Category 'AppPaths' -Name $m.Name -Target $m.Target `
             -Detail ("失效的 App Path（{0} 个注册表视图）" -f $m.Paths.Count) `
-            -RemoveKind 'RegKeyMulti' -RemoveData @{ Paths = $m.Paths.ToArray() }
+            -RemoveKind 'RegKeyMulti' -RemoveData @{ Paths = $m.Paths.ToArray() } -Source ('App Paths 键: ' + ($m.Paths -join '；'))
     }
 }
 

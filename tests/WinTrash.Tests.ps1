@@ -357,7 +357,7 @@ Describe 'Regression issue #1: cấm GetNewClosure' {
     }
 }
 Describe 'A 档 (§6.2): export / ignore / bộ luật' {
-    It 'Export-FindingsCsv ghi đủ 8 cột, escape dấu phẩy và nháy kép' {
+    It 'Export-FindingsCsv ghi đủ 9 cột (thêm cột Trace [B2]), escape dấu phẩy và nháy kép' {
         $p = Join-Path $env:TEMP ('wt-csv-' + [guid]::NewGuid().ToString('N') + '.csv')
         $fake = @([PSCustomObject]@{
             Category = 'Test'; Severity = 'High'; Name = 'n'; Target = 'C:\a'
@@ -368,7 +368,7 @@ Describe 'A 档 (§6.2): export / ignore / bộ luật' {
             $n | Should -Be 1
             $lines = @(Get-Content -LiteralPath $p -Encoding UTF8)
             $lines.Count | Should -Be 2
-            ($lines[0] -split ',').Count | Should -Be 8
+            ($lines[0] -split ',').Count | Should -Be 9
             $lines[1] | Should -Match '"a,b ""c"""'
         } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
     }
@@ -388,6 +388,7 @@ Describe 'A 档 (§6.2): export / ignore / bộ luật' {
             $doc.categories[0].high | Should -Be 1
             $doc.categories[0].sizeMB | Should -Be 5
             $doc.findings[0].id | Should -Not -BeNullOrEmpty
+            $doc.findings[0].source | Should -Be ''
         } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
     }
     It 'Save-IgnoreList -> Get-IgnoreList round-trip, bỏ id rỗng và trùng lặp' {

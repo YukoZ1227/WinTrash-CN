@@ -135,13 +135,13 @@ function Invoke-ScanCnVendor {
                     if (-not $path) { continue }
                     if (-not (Test-Path -LiteralPath $path)) { continue }
                     if (Test-FindingPathCovered -Path $path) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path } -Source ('在场判定: 卸载表与安装目录均未命中；目录最后写入 ' + ((Get-Item -LiteralPath $path).LastWriteTime.ToString('yyyy-MM-dd')))
                 }
                 'registryKey' {
                     $psPath = ('{0}:\{1}' -f [string]$r.hive, [string]$r.path)
                     if (-not (Test-Path -LiteralPath $psPath)) { continue }
                     if (Test-FindingPathCovered -Path $psPath) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, [string]$r.path) -Target $psPath -Detail ('应用已卸载后的残留注册表项' + $suffix) -Severity $sev -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, [string]$r.path) -Target $psPath -Detail ('应用已卸载后的残留注册表项' + $suffix) -Severity $sev -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath } -Source '在场判定: 卸载表与安装目录均未命中（规则命中残留键）'
                 }
                 'service' {
                     $svcName = [string]$r.name
@@ -149,7 +149,7 @@ function Invoke-ScanCnVendor {
                     if (Test-CnRemoveDup -Kind 'Service' -Name $svcName) { continue }
                     $svc = Get-CimInstance Win32_Service -Filter ("Name='" + $svcName + "'") -ErrorAction SilentlyContinue
                     if ($null -eq $svc) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 服务 {1}' -f $label, $svcName) -Target ('服务 ' + $svcName) -Detail ('应用已卸载后残留的系统服务' + $suffix) -Severity $sev -RemoveKind 'Service' -RemoveData @{ Name = $svcName }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: 服务 {1}' -f $label, $svcName) -Target ('服务 ' + $svcName) -Detail ('应用已卸载后残留的系统服务' + $suffix) -Severity $sev -RemoveKind 'Service' -RemoveData @{ Name = $svcName } -Source ('在场判定: 卸载表与安装目录均未命中；服务键仍存在: ' + $svcName)
                 }
                 'protocol' {
                     $proto = [string]$r.name
@@ -157,7 +157,7 @@ function Invoke-ScanCnVendor {
                     if (Test-CnRemoveDup -Kind 'ProtocolKey' -Name $proto) { continue }
                     $present = (Test-Path ('HKCU:\Software\Classes\' + $proto)) -or (Test-Path ('HKLM:\Software\Classes\' + $proto))
                     if (-not $present) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 协议 {1}://' -f $label, $proto) -Target ('协议 ' + $proto) -Detail ('应用已卸载后残留的 URL 协议注册' + $suffix) -Severity $sev -RemoveKind 'ProtocolKey' -RemoveData @{ Name = $proto }
+                    Add-Finding -Category 'CnVendor' -Name ('{0}: 协议 {1}://' -f $label, $proto) -Target ('协议 ' + $proto) -Detail ('应用已卸载后残留的 URL 协议注册' + $suffix) -Severity $sev -RemoveKind 'ProtocolKey' -RemoveData @{ Name = $proto } -Source ('在场判定: 卸载表与安装目录均未命中；协议键仍存在: ' + $proto)
                 }
             }
         }

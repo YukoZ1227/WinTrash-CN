@@ -12,7 +12,7 @@ function Invoke-ScanUninstall {
             $psPath = $app.PSPath -replace '^Microsoft\.PowerShell\.Core\\', ''
             Add-Finding -Category 'Uninstall' -Name $app.DisplayName -Target $exe `
                 -Detail '卸载程序已丢失——“添加/删除程序”中的幽灵条目' `
-                -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath }
+                -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath } -Source ('卸载表键: ' + $psPath)
         }
     }
 }

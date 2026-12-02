@@ -15,7 +15,7 @@ function Invoke-ScanStartup {
             $exe = Resolve-CommandPath -CommandLine ([string]$prop.Value)
             if ($exe -and (Test-ExeMissing -ExePath $exe)) {
                 Add-Finding -Category 'Startup' -Name $prop.Name -Target $exe -Detail "Run 项位于 $key" `
-                    -RemoveKind 'RegValue' -RemoveData @{ PSPath = $key; Value = $prop.Name }
+                    -RemoveKind 'RegValue' -RemoveData @{ PSPath = $key; Value = $prop.Name } -Source ('Run/RunOnce 启动项键: ' + $key)
             }
         }
     }
@@ -33,7 +33,7 @@ function Invoke-ScanStartup {
                     if ($exe -and (Test-ExeMissing -ExePath $exe)) {
                         Add-Finding -Category 'Startup' -Name ("[{0}] {1}" -f $up.Name, $prop.Name) -Target $exe `
                             -Detail "用户 $($up.Name) 的 Run 项" `
-                            -RemoveKind 'RegValue' -RemoveData @{ PSPath = $hkuKey; Value = $prop.Name }
+                            -RemoveKind 'RegValue' -RemoveData @{ PSPath = $hkuKey; Value = $prop.Name } -Source ('HKU Run 键: ' + $hkuKey)
                     }
                 }
             }
@@ -47,7 +47,7 @@ function Invoke-ScanStartup {
                     Add-Finding -Category 'Startup' -Name ("[{0}] {1}" -f $up.Name, $entry.Value) -Target $exe `
                         -Detail ("用户 {0} 的 Run 项（离线 hive）" -f $up.Name) `
                         -RemoveKind 'OfflineRegValue' `
-                        -RemoveData @{ Hive = (Join-Path $up.Path 'NTUSER.DAT'); SubKey = $entry.SubKey; Value = $entry.Value }
+                        -RemoveData @{ Hive = (Join-Path $up.Path 'NTUSER.DAT'); SubKey = $entry.SubKey; Value = $entry.Value } -Source ('离线 hive: ' + (Join-Path $up.Path 'NTUSER.DAT') + ' → ' + $entry.SubKey)
                 }
             }
         }
@@ -68,7 +68,7 @@ function Invoke-ScanStartup {
                 $target = $shell.CreateShortcut($item.FullName).TargetPath
                 if ($target -and (Test-ExeMissing -ExePath $target)) {
                     Add-Finding -Category 'Startup' -Name $item.Name -Target $target -Detail "启动文件夹快捷方式，位于 $dir" `
-                        -RemoveKind 'RecycleFile' -RemoveData @{ Path = $item.FullName }
+                        -RemoveKind 'RecycleFile' -RemoveData @{ Path = $item.FullName } -Source ('启动文件夹快捷方式: ' + $dir)
                 }
             } catch {}
         }

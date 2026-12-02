@@ -2,6 +2,22 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.7.0] - 2026-12-02
+
+完成设计文档 §6.2 B 档中的三项：**B1 Firefox 扩展残留、B2 卸载残留溯源报告、B4 清理前影响面预览**（B3 / B5 / B6 留待后续）。
+
+### 新增
+
+- **B1 Firefox 扩展残留扫描**：`BrowserExt` 模块现在同时覆盖 Firefox，按 Profile 逐个检查 `%APPDATA%\Mozilla\Firefox\Profiles\<p>\`：孤儿 `.xpi` / 解包扩展目录（磁盘有、`extensions.json` 无登记）、`extensions\tmp` 安装中断残留、幽灵登记（登记为 `app-profile` 但文件缺失，只报告不改配置）、孤儿 `moz-extension+++<uuid>` 存储；Firefox 本体已卸载但整个数据目录仍在时整体报告。`parent.lock` 存在且 Firefox 进程存活时跳过该 Profile。
+- **B2 卸载残留溯源报告**：`Add-Finding` 新增 `Source` 字段，BrowserExt / CnVendor / Uninstall / Services / AppPaths / Startup 各扫描点标注判定依据（如「卸载表键: …」「服务键: …」「extensions.json 无此登记: …」「在场判定: …」「目录最后写入 yyyy-MM-dd」）；HTML 报告明细表新增「溯源 Trace [B2]」列，CSV 新增「溯源 Trace」列（8→9 列），JSON 新增 `source` 字段。
+- **B4 清理前影响面预览**：主清理流程勾选后、删除前先展示「将清理 N 项 | 约 X MB」、按类别与删除方式分布、是否需要管理员、大于 1 GB 大项警示及前 5 条溯源依据样例，回车后才开始清理。
+
+### 验证
+
+- 构建产物 303584 字节，PowerShell 5.1 Parser 0 错误。
+- Firefox 解析器单测通过（extensions.json `addons` 映射、prefs.js `extensions.webextensions.uuids` 提取）；真实机 Firefox 扫描 9 条发现。
+- CSV 9 列 / JSON `source` / HTML 溯源列 / B4 预览渲染全部验证正常。
+
 ## [1.6.1] - 2026-12-01
 
 ### 修复

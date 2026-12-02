@@ -52,7 +52,7 @@ function Invoke-ScanFolders {
 
             $files = @(Get-ChildItem -LiteralPath $folder.FullName -Recurse -File -Force -ErrorAction SilentlyContinue)
             if ($files.Count -eq 0) {
-                Add-Finding -Category 'Folders' -Name $folder.Name -Target $folder.FullName -Detail '完全空目录' -Severity 'Info' `
+                Add-Finding -Category 'Folders' -Name $folder.Name -Target $folder.FullName -Detail '完全空目录' -Severity 'Info' -Source ('空目录判定: 0 个文件；目录时间戳 ' + $folder.LastWriteTime.ToString('yyyy-MM-dd')) `
                     -RemoveKind 'RecycleDir' -RemoveData @{ Path = $folder.FullName }
                 continue
             }
@@ -65,7 +65,7 @@ function Invoke-ScanFolders {
             }
             if ($lastUsed -lt $staleCutoff) {
                 Add-Finding -Category 'Folders' -Name $folder.Name -Target $folder.FullName `
-                    -Detail ("不匹配任何已安装应用；自 {0} 起未使用" -f $lastUsed.ToString('yyyy-MM-dd')) -Severity 'Medium' -SizeMB $sizeMB `
+                    -Detail ("不匹配任何已安装应用；自 {0} 起未使用" -f $lastUsed.ToString('yyyy-MM-dd')) -Severity 'Medium' -SizeMB $sizeMB -Source ('目录最后使用时间戳: ' + $lastUsed.ToString('yyyy-MM-dd')) `
                     -RemoveKind 'RecycleDir' -RemoveData @{ Path = $folder.FullName }
             }
         }

@@ -32,5 +32,6 @@
   "src/70-extras/license.ps1",
   "src/70-extras/selfupdate.ps1",
   "src/70-extras/a-tier.ps1",
+  "src/70-extras/b-tier.ps1",
   "src/80-main/main.ps1"
 ]

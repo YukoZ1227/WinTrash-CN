@@ -114,11 +114,11 @@ function Export-HtmlReport {
         $inf = @($g.Group | Where-Object Severity -eq 'Info').Count
         $mb = (($g.Group | Measure-Object SizeMB -Sum).Sum)
         [void]$sb.AppendLine(('<details{0}><summary>{1} — {2} 项 (High {3} / Medium {4} / Info {5}) | {6:N0} MB</summary>' -f $openAttr, (& $enc $g.Name), $g.Count, $hi, $me, $inf, $mb))
-        [void]$sb.AppendLine('<table><tr><th>级别 Sev</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th></tr>')
+        [void]$sb.AppendLine('<table><tr><th>级别 Sev</th><th>名称 Name</th><th>目标 Target</th><th>详情 Detail</th><th>溯源 Trace [B2]</th></tr>')
         foreach ($f in ($g.Group | Sort-Object @{E={$sevOrder[$_.Severity]}}, Name)) {
             $sev = $f.Severity
             $sevLabel = @{ High = '高危 High'; Medium = '中危 Medium'; Info = '提示 Info' }[$sev]
-            [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td class="mono">{3}</td><td>{4}</td></tr>' -f $sev, $sevLabel, (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail)))
+            [void]$sb.AppendLine(('<tr class="sev-{0}"><td><span class="badge b-{0}">{1}</span></td><td>{2}</td><td class="mono">{3}</td><td>{4}</td><td class="sub">{5}</td></tr>' -f $sev, $sevLabel, (& $enc $f.Name), (& $enc $f.Target), (& $enc $f.Detail), (& $enc ([string]$f.Source))))
         }
         [void]$sb.AppendLine('</table></details>')
     }
@@ -196,6 +196,7 @@ function Invoke-FlowClean {
     if ($selectedIdx.Count -eq 0) { Write-Host $L.NothingSel -ForegroundColor Yellow; return }
 
     $selected = @($selectedIdx | ForEach-Object { $removable[$_] })
+    Show-ImpactPreview -Selected $selected -L $L   # [B4] 清理前影响面预览
     $answer = Read-Host ($L.ConfirmDel -f $selected.Count)
     if ($answer -notmatch '^[yY]') { Write-Host $L.NothingSel -ForegroundColor Yellow; return }
 
