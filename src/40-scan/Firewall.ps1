@@ -3,6 +3,7 @@ function Invoke-ScanFirewall {
         $filters = Get-NetFirewallApplicationFilter -ErrorAction Stop |
             Where-Object { $_.Program -and $_.Program -ne 'Any' -and $_.Program -notmatch '^System$' }
         $checked = @{}
+        $ruleMap = $null
         foreach ($f in $filters) {
             $exe = Expand-SafePath -Path $f.Program
             if (-not $exe) { continue }
@@ -14,7 +15,13 @@ function Invoke-ScanFirewall {
                 $checked[$exeKey] = Test-ExeMissing -ExePath $exe
                 if (-not $checked[$exeKey]) { continue }
             }
-            $rule = $f | Get-NetFirewallRule -ErrorAction SilentlyContinue
+            if ($null -eq $ruleMap) {
+                $ruleMap = @{}
+                foreach ($r in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
+                    if ($r.InstanceID) { $ruleMap[[string]$r.InstanceID] = $r }
+                }
+            }
+            $rule = $ruleMap[[string]$f.InstanceID]
             $ruleName = if ($rule) { $rule.DisplayName } else { $f.InstanceID }
             $ruleId = if ($rule) { $rule.Name } else { $f.InstanceID }
             Add-Finding -Category 'Firewall' -Name $ruleName -Target $exe -Detail '指向已丢失程序的防火墙规则' -Severity 'Info' `

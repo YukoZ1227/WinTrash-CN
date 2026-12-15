@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>WinTrash-CN · GUI 界面预览</title>
+<style>
+:root{
+  --bg:#f3f5f7; --panel:#ffffff; --panel-2:#fafbfc; --border:#e3e7ec; --border-strong:#cfd6de;
+  --text:#1b1f24; --muted:#69727d; --accent:#0d7a82; --accent-strong:#0a5d63; --accent-soft:#e2f2f3;
+  --danger:#c0314b; --danger-soft:#fde8ec; --warn:#b4690e; --warn-soft:#fdf1df;
+  --info:#5b6674; --info-soft:#eef1f5; --ok:#127a4a; --ok-soft:#e3f5ec;
+  --shadow:0 1px 2px rgba(16,24,40,.05), 0 10px 28px rgba(16,24,40,.07);
+  --mono:Consolas,"Cascadia Mono","Courier New",monospace;
+  --sans:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:var(--sans);color:var(--text);font-size:13px;
+  background:radial-gradient(1200px 600px at 20% 0%,#dfecee 0%,#edf1f4 45%,#f5f6f8 100%);
+  display:flex;align-items:center;justify-content:center;min-height:100vh;padding:22px;}
+.window{width:1380px;max-width:100%;height:860px;max-height:95vh;background:var(--bg);
+  border-radius:12px;overflow:hidden;display:flex;flex-direction:column;
+  box-shadow:0 30px 80px rgba(15,23,42,.25),0 0 0 1px rgba(15,23,42,.08);}
+.titlebar{height:42px;flex:0 0 42px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 0 0 14px;background:linear-gradient(180deg,#fbfcfd,#f1f3f6);border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#0d7a82,#12a7a7);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700}
+.ver{font-size:11px;color:var(--muted);font-weight:500;background:#e9edf1;padding:2px 7px;border-radius:99px}
+.subtitle{color:var(--muted);font-weight:400;font-size:12px;margin-left:2px}
+.win-btns{display:flex;height:100%}
+.win-btns span{width:46px;display:grid;place-items:center;color:#5c6672;font-size:12px;user-select:none}
+.win-btns span:hover{background:#e3e8ee}
+.win-btns .close:hover{background:#d13438;color:#fff}
+.admin-banner{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--warn-soft);
+  border-bottom:1px solid #f1dfc0;color:#7a4a08;font-size:12.5px;}
+.admin-banner .dot{width:8px;height:8px;border-radius:50%;background:#d9822b;flex:0 0 8px}
+.admin-banner .spacer{flex:1}
+.admin-banner button{border:1px solid #e2c28c;background:#fff;color:#7a4a08;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px}
+.admin-banner button:hover{background:#fff8ee}
+.body{flex:1;min-height:0;display:grid;grid-template-columns:196px 1fr 318px}
+.sidebar{background:#eef1f4;border-right:1px solid var(--border);padding:12px 8px;display:flex;flex-direction:column;gap:3px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;cursor:pointer;color:#2a3138;user-select:none}
+.nav-item:hover{background:#e2e7ec}
+.nav-item.active{background:#fff;color:var(--accent-strong);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+.nav-ico{width:16px;text-align:center;font-size:14px;opacity:.85}
+.nav-badge{margin-left:auto;font-size:11px;background:#d9e0e7;border-radius:99px;padding:1px 7px;color:#4b5563}
+.nav-item.active .nav-badge{background:var(--accent-soft);color:var(--accent-strong)}
+.side-foot{margin-top:auto;padding:10px 10px 4px;color:var(--muted);font-size:11px;line-height:1.7}
+.content{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
+.view{display:none;flex-direction:column;min-height:0;flex:1}
+.view.active{display:flex}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;padding:16px 18px 10px}
+.page-head h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.2px}
+.page-head p{margin:5px 0 0;color:var(--muted);font-size:12.5px}
+.page-head p b{color:var(--text);font-weight:600}
+.actions{display:flex;gap:8px}
+.btn{border:1px solid var(--border-strong);background:#fff;color:#25303b;border-radius:7px;padding:6px 12px;font-size:12.5px;cursor:pointer;font-family:inherit}
+.btn:hover{background:#f6f8fa}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--accent-strong)}
+.btn.primary:disabled{background:#9db8ba;border-color:#9db8ba;cursor:not-allowed}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn.danger{color:var(--danger);border-color:#e7b7c1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 18px 10px}
+.chip{border:1px solid var(--border);background:#fff;color:#3b444e;border-radius:99px;padding:3px 10px;font-size:12px;cursor:pointer;user-select:none}
+.chip:hover{border-color:#a9c7c9}
+.chip.active{background:var(--accent-soft);border-color:#9ccdd0;color:var(--accent-strong);font-weight:600}
+.chip .cnt{color:var(--muted);margin-left:4px;font-weight:400}
+.toolbar{display:flex;align-items:center;gap:8px;padding:0 18px 10px}
+.toolbar input[type=text],.toolbar select{border:1px solid var(--border-strong);border-radius:7px;padding:6px 10px;font-size:12.5px;font-family:inherit;background:#fff;color:var(--text)}
+.toolbar input[type=text]{flex:1;min-width:120px}
+.toolbar input[type=text]:focus,.toolbar select:focus{outline:2px solid #a9d6d9;outline-offset:-1px}
+.spacer{flex:1}
+.table-wrap{flex:1;min-height:0;margin:0 18px;background:var(--panel);border:1px solid var(--border);border-radius:9px;overflow:auto;box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+thead th{position:sticky;top:0;background:#f5f7f9;z-index:2;border-bottom:1px solid var(--border);
+  text-align:left;font-weight:600;color:#4a5560;font-size:12px;padding:8px 8px;white-space:nowrap}
+tbody td{border-bottom:1px solid #eef1f4;padding:7px 8px;vertical-align:middle;font-size:12.5px}
+tbody tr:hover{background:#f7fbfc}
+tbody tr.selected{background:#ecf7f8}
+tbody tr:last-child td{border-bottom:none}
+.col-check{width:30px;text-align:center}
+.col-sev{width:54px}
+.col-name{width:150px}
+.col-cat{width:80px}
+.col-target{width:190px}
+.col-source{width:170px}
+.col-size{width:60px}
+.col-kind{width:86px}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:11.5px;color:#3a4652;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell-ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name-cell{font-weight:550}
+.sev{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;line-height:18px}
+.sev.high{background:var(--danger-soft);color:var(--danger)}
+.sev.med{background:var(--warn-soft);color:var(--warn)}
+.sev.info{background:var(--info-soft);color:var(--info)}
+.cat-tag{font-size:11px;background:#eef2f6;color:#4b5a68;border-radius:5px;padding:1px 6px;white-space:nowrap}
+.statusbar{display:flex;align-items:center;gap:10px;padding:10px 18px 12px;font-size:12.5px}
+.statusbar b{font-weight:650}
+.muted{color:var(--muted)}
+.impact{background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.impact-head{display:flex;align-items:center;gap:8px;padding:14px 16px 10px;border-bottom:1px solid #eef1f4}
+.impact-head h2{margin:0;font-size:14.5px;font-weight:650}
+.tag{font-size:10.5px;background:var(--accent-soft);color:var(--accent-strong);border-radius:4px;padding:1px 5px;font-weight:600}
+.impact-body{flex:1;min-height:0;overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:12px}
+.big-sum{font-size:15px;font-weight:650;color:#1f2a33}
+.big-sum .mb{color:var(--accent-strong)}
+.kv{font-size:12px}
+.kv .k{color:var(--muted);font-size:11.5px;margin-bottom:4px}
+.pills{display:flex;flex-wrap:wrap;gap:5px}
+.pill{background:#f1f4f7;border-radius:6px;padding:2px 7px;font-size:11.5px;color:#3c4956}
+.pill.red{background:var(--danger-soft);color:var(--danger)}
+.pill.amber{background:var(--warn-soft);color:var(--warn)}
+.pill.green{background:var(--ok-soft);color:var(--ok)}
+.trace-list{display:flex;flex-direction:column;gap:7px}
+.trace-item{font-size:11.8px;line-height:1.5;background:#f7f9fb;border:1px solid #e9edf1;border-radius:7px;padding:6px 8px}
+.trace-item .tname{font-weight:600;display:block;margin-bottom:1px}
+.trace-item .tsrc{color:#4e5b68;font-family:var(--mono);font-size:11px;word-break:break-all}
+.trace-more{color:var(--muted);font-size:11.5px}
+.empty-impact{color:var(--muted);font-size:12.5px;line-height:1.8;padding:8px 2px}
+.backup-note{background:#f3f9f9;border:1px solid #d6eaea;border-radius:8px;padding:9px 10px;font-size:11.8px;color:#34525a;line-height:1.6}
+.impact-foot{padding:12px 16px 14px;border-top:1px solid #eef1f4;display:flex;gap:8px}
+.impact-foot .btn{flex:1}
+.scan-overlay{position:fixed;inset:0;background:rgba(22,30,38,.38);display:none;align-items:center;justify-content:center;z-index:50}
+.scan-overlay.show{display:flex}
+.scan-box{width:460px;background:#fff;border-radius:11px;box-shadow:0 24px 70px rgba(0,0,0,.28);padding:20px 22px}
+.scan-box h3{margin:0 0 4px;font-size:15px}
+.progress{height:7px;background:#e8edf1;border-radius:99px;overflow:hidden;margin:12px 0 8px}
+.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),#3bb2b2);border-radius:99px;transition:width .18s}
+.scan-log{font-family:var(--mono);font-size:11.5px;color:var(--muted);height:18px}
+.modal-backdrop{position:fixed;inset:0;background:rgba(22,30,38,.42);display:none;align-items:center;justify-content:center;z-index:60}
+.modal-backdrop.show{display:flex}
+.modal{width:470px;background:#fff;border-radius:11px;box-shadow:0 24px 70px rgba(0,0,0,.3);padding:20px 22px}
+.modal h3{margin:0 0 8px;font-size:16px}
+.modal p{margin:6px 0;color:#4b5763;line-height:1.65}
+.modal .summary{background:#f5f9fa;border:1px solid #dceeee;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:12.5px;line-height:1.7}
+.modal .backup-path{font-family:var(--mono);font-size:11.5px;color:#3f4a55;word-break:break-all}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(8px);background:#1f2937;color:#fff;padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:all .2s;pointer-events:none;z-index:70}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.panel-card{margin:0 18px;background:#fff;border:1px solid var(--border);border-radius:9px;box-shadow:var(--shadow)}
+.card-list{padding:6px 0}
+.row{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid #eef1f4}
+.row:last-child{border-bottom:none}
+.row .grow{flex:1;min-width:0}
+.row .title{font-weight:600;margin-bottom:2px}
+.row .sub{color:var(--muted);font-size:11.8px}
+.export-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:0 18px}
+.export-card{background:#fff;border:1px solid var(--border);border-radius:10px;padding:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+.export-card h3{margin:0;font-size:13.5px}
+.export-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.6;flex:1}
+.setting-grid{display:flex;flex-direction:column;gap:0;margin:0 18px;background:#fff;border:1px solid var(--border);border-radius:9px;box-shadow:var(--shadow)}
+.setting-row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #eef1f4}
+.setting-row:last-child{border-bottom:none}
+.setting-row .grow{flex:1}
+.setting-row select{border:1px solid var(--border-strong);border-radius:6px;padding:4px 8px;font-family:inherit;font-size:12px}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#cfd6de;border-radius:99px;border:2px solid transparent;background-clip:content-box}
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <div class="brand">
+      <div class="logo">W</div>
+      <span>WinTrash-CN</span>
+      <span class="ver">v1.7.0</span>
+      <span class="subtitle">Windows 残留清理工具箱</span>
+    </div>
+    <div class="win-btns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+  </div>
+  <div class="admin-banner" id="adminBanner">
+    <span class="dot"></span>
+    <div>当前非管理员运行：服务 / 计划任务 / 全机注册表 / 防火墙 / Defender 排除项 / 其他用户配置会被跳过。</div>
+    <span class="spacer"></span>
+    <button id="btnAdmin">以管理员身份重启 →</button>
+  </div>
+  <div class="body">
+    <nav class="sidebar">
+      <div class="nav-item active" data-view="scan"><span class="nav-ico">◎</span><span>扫描结果</span></div>
+      <div class="nav-item" data-view="backup"><span class="nav-ico">⏱</span><span>备份与恢复</span><span class="nav-badge">2</span></div>
+      <div class="nav-item" data-view="ignore"><span class="nav-ico">◌</span><span>忽略列表</span><span class="nav-badge">3</span></div>
+      <div class="nav-item" data-view="export"><span class="nav-ico">⇩</span><span>报告与导出</span></div>
+      <div class="nav-item" data-view="settings"><span class="nav-ico">⚙</span><span>设置</span></div>
+      <div class="side-foot">扫描阶段只读<br>删除前强制备份<br>单文件 · 无安装 · 无联网</div>
+    </nav>
+    <main class="content">
+      <section class="view active" id="view-scan">
+        <div class="page-head">
+          <div>
+            <h1>扫描结果</h1>
+            <p class="muted">共 <b id="totalCount">0</b> 项 · 约 <b id="totalMB">0</b> MB · 扫描耗时 8.2 s</p>
+          </div>
+          <div class="actions">
+            <button class="btn" id="btnRescan">↻ 重新扫描</button>
+            <button class="btn" id="btnHtml">导出 HTML 报告</button>
+          </div>
+        </div>
+        <div class="chips" id="catChips"></div>
+        <div class="toolbar">
+          <input type="text" id="search" placeholder="搜索名称、路径或溯源依据…">
+          <select id="sevFilter">
+            <option value="">全部级别</option>
+            <option value="high">高危</option>
+            <option value="med">中危</option>
+            <option value="info">提示</option>
+          </select>
+          <span class="spacer"></span>
+          <button class="btn sm" id="btnSelectAll">全选</button>
+          <button class="btn sm" id="btnSelectNone">清空</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th class="col-check"><input type="checkbox" id="checkAll"></th>
+              <th class="col-sev">级别</th>
+              <th class="col-name">名称</th>
+              <th class="col-cat">类别</th>
+              <th class="col-target">目标</th>
+              <th class="col-source">溯源 [B2]</th>
+              <th class="col-size num">大小 MB</th>
+              <th class="col-kind">删除方式</th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="statusbar">
+          <span>已选 <b id="selCount">0</b> 项 · 约 <b id="selMB">0</b> MB</span>
+          <span class="muted">扫描阶段只读，不会修改任何内容</span>
+          <span class="spacer"></span>
+          <button class="btn primary" id="btnClean" disabled>清理选中项…</button>
+        </div>
+      </section>
+      <section class="view" id="view-backup">
+        <div class="page-head"><div><h1>备份与恢复</h1><p class="muted">每次清理都会生成备份目录，支持从备份恢复</p></div></div>
+        <div class="panel-card card-list" id="backupList"></div>
+      </section>
+      <section class="view" id="view-ignore">
+        <div class="page-head"><div><h1>忽略列表</h1><p class="muted">永久忽略的条目不会再次出现在扫描结果中</p></div><div class="actions"><button class="btn danger" id="btnClearIgnore">清空忽略列表</button></div></div>
+        <div class="panel-card card-list" id="ignoreList"></div>
+      </section>
+      <section class="view" id="view-export">
+        <div class="page-head"><div><h1>报告与导出</h1><p class="muted">导出当前扫描结果，便于复核、归档与上报</p></div></div>
+        <div class="export-grid">
+          <div class="export-card">
+            <h3>HTML 扫描报告</h3>
+            <p>分类统计 + 明细折叠 + 溯源列 [B2] + 深色模式，离线可用。</p>
+            <button class="btn" id="btnExportHtml">导出 HTML</button>
+          </div>
+          <div class="export-card">
+            <h3>CSV 表格</h3>
+            <p>9 列（含「溯源 Trace」列），Excel 可直接打开，UTF-8 BOM。</p>
+            <button class="btn" id="btnExportCsv">导出 CSV</button>
+          </div>
+          <div class="export-card">
+            <h3>JSON 数据</h3>
+            <p>含 tool / version / host / isAdmin / categories 汇总与 findings（含 source 字段）。</p>
+            <button class="btn" id="btnExportJson">导出 JSON</button>
+          </div>
+        </div>
+      </section>
+      <section class="view" id="view-settings">
+        <div class="page-head"><div><h1>设置</h1><p class="muted">WinTrash-CN v1.7.0 · 上游 hasoftware/WinTrash (MIT)</p></div></div>
+        <div class="setting-grid">
+          <div class="setting-row"><div class="grow"><b>界面语言</b><div class="muted" style="font-size:12px">中文 / English / Русский</div></div><select><option>中文 (ZH)</option><option>English (EN)</option><option>Русский (RU)</option></select></div>
+          <div class="setting-row"><div class="grow"><b>管理员权限提示</b><div class="muted" style="font-size:12px">非管理员时在顶部提示被跳过的扫描面</div></div><input type="checkbox" checked></div>
+          <div class="setting-row"><div class="grow"><b>扫描时忽略已忽略条目</b><div class="muted" style="font-size:12px">使用 wintrash.ignore.json</div></div><input type="checkbox" checked></div>
+          <div class="setting-row"><div class="grow"><b>自更新</b><div class="muted" style="font-size:12px">fork 已禁用上游自更新通道</div></div><span class="pill">已禁用</span></div>
+        </div>
+      </section>
+    </main>
+    <aside class="impact">
+      <div class="impact-head"><h2>清理前影响面预览</h2><span class="tag">B4</span></div>
+      <div class="impact-body" id="impactBody"></div>
+      <div class="impact-foot">
+        <button class="btn" id="btnImpactClear">清空选择</button>
+        <button class="btn primary" id="btnImpactClean" disabled>备份并清理…</button>
+      </div>
+    </aside>
+  </div>
+  <div class="scan-overlay" id="scanOverlay">
+    <div class="scan-box">
+      <h3>正在扫描…</h3>
+      <div class="progress"><div id="progressBar"></div></div>
+      <div class="scan-log" id="scanLog">准备扫描模块…</div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal">
+      <h3 id="confirmTitle">确认清理</h3>
+      <p id="confirmSummary"></p>
+      <div class="summary" id="confirmDetail"></div>
+      <p>清理前会自动备份；目录与文件进入回收站，超过 4 GB 的目录进入备份目录而非回收站。可随时用「备份与恢复」撤销。</p>
+      <div class="modal-actions">
+        <button class="btn" id="btnCancelClean">取消</button>
+        <button class="btn primary" id="btnConfirmClean">确认清理</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+var CAT_LABELS = {CnVendor:'国产软件',BrowserExt:'浏览器扩展',Uninstall:'卸载项',Services:'服务',Tasks:'计划任务',Startup:'启动项',Path:'PATH 条目',Folders:'目录',Firewall:'防火墙',Docker:'容器',Certs:'证书',IFEO:'IFEO',Protocols:'协议',NativeMsg:'原生消息',Shortcuts:'快捷方式',EnvVars:'环境变量',VendorReg:'厂商注册表',WSL:'WSL',Defender:'Defender',AppPaths:'App Paths'};
+var DATA = [
+ {id:'f1',sev:'high',name:'微信残留目录',cat:'CnVendor',target:'C:\\Users\\zhuxin\\AppData\\Roaming\\Tencent\\WeChat',source:'在场判定: 卸载表与安装目录均未命中；目录最后写入 2024-01-01',mb:1500,kind:'目录 → 回收站',admin:false},
+ {id:'f2',sev:'high',name:'微信缓存数据',cat:'CnVendor',target:'C:\\Users\\zhuxin\\Documents\\WeChat Files',source:'在场判定: 卸载表与安装目录均未命中；目录最后写入 2024-02-18',mb:824.6,kind:'目录 → 回收站',admin:false},
+ {id:'f3',sev:'med',name:'Firefox 默认: orphan-addon@example.xpi',cat:'BrowserExt',target:'C:\\Users\\zhuxin\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abc123.default-release\\extensions\\orphan-addon@example.xpi',source:'extensions.json 无此登记: orphan-addon@example.xpi',mb:1.2,kind:'目录 → 回收站',admin:false},
+ {id:'f4',sev:'med',name:'Firefox 默认: 幽灵登记 uBlock Origin',cat:'BrowserExt',target:'C:\\Users\\zhuxin\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abc123.default-release\\extensions.json',source:'extensions.json 登记为 app-profile 但文件缺失（只报告，不改配置）',mb:0,kind:'仅报告',admin:false},
+ {id:'f5',sev:'med',name:'Chrome 孤儿扩展目录',cat:'BrowserExt',target:'C:\\Users\\zhuxin\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Extensions\\abcdefghijklmnop',source:'Preferences 无此登记',mb:3.8,kind:'目录 → 回收站',admin:false},
+ {id:'f6',sev:'high',name:'QQ 注册表残留',cat:'CnVendor',target:'HKCU\\Software\\Tencent\\QQ',source:'在场判定: 安装目录不存在、卸载表无登记',mb:0,kind:'注册表键',admin:false},
+ {id:'f7',sev:'med',name:'Firefox 默认: 孤儿扩展存储',cat:'BrowserExt',target:'C:\\Users\\zhuxin\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abc123.default-release\\storage\\default\\moz-extension+++3f2a9c1e',source:'prefs.js uuids 无对应登记',mb:0.9,kind:'目录 → 回收站',admin:false},
+ {id:'f8',sev:'med',name:'卸载残留: 腾讯会议',cat:'Uninstall',target:'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TencentMeeting',source:'卸载表键: 安装目录 C:\\Program Files\\Tencent\\Meeting 不存在',mb:0,kind:'注册表键',admin:false},
+ {id:'f9',sev:'high',name:'残留服务: KingsoftUpd',cat:'Services',target:'HKLM\\SYSTEM\\CurrentControlSet\\Services\\KingsoftUpd',source:'服务键: binPath 指向不存在的 exe',mb:0,kind:'服务',admin:true},
+ {id:'f10',sev:'med',name:'计划任务: 2345Update',cat:'Tasks',target:'\\Microsoft\\Windows\\2345Update',source:'任务 XML 指向已缺失路径',mb:0,kind:'计划任务',admin:true},
+ {id:'f11',sev:'info',name:'启动文件夹快捷方式',cat:'Startup',target:'C:\\Users\\zhuxin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\OldApp.lnk',source:'启动文件夹快捷方式: 目标不存在',mb:0,kind:'文件 → 回收站',admin:false},
+ {id:'f12',sev:'info',name:'PATH 条目: 已失效路径',cat:'Path',target:'%USERPROFILE%\\AppData\\Local\\OldTool\\bin',source:'PATH 条目指向不存在的目录',mb:0,kind:'环境变量',admin:false},
+ {id:'f13',sev:'high',name:'Brave（浏览器已卸载）',cat:'BrowserExt',target:'C:\\Users\\zhuxin\\AppData\\Local\\BraveSoftware',source:'浏览器主程序 exe 未找到',mb:86.5,kind:'目录 → 回收站',admin:false},
+ {id:'f14',sev:'info',name:'空目录残留: C:\\ProgramData\\OldApp',cat:'Folders',target:'C:\\ProgramData\\OldApp',source:'空目录判定: 0 个文件；目录时间戳 2024-03-02',mb:0,kind:'目录 → 回收站',admin:false},
+ {id:'f15',sev:'med',name:'防火墙规则: 123pan',cat:'Firewall',target:'FirewallRules: 123pan.exe',source:'规则指向已失去程序的防火墙规则',mb:0,kind:'防火墙规则',admin:true},
+ {id:'f16',sev:'info',name:'Docker 悬空镜像 <none>:<none>',cat:'Docker',target:'docker image ls -f dangling=true',source:'悬空镜像（无标签）',mb:0,kind:'Docker 镜像',admin:true}
+];
+var state = {cat:'', sev:'', q:'', selected:{f1:true,f2:true,f3:true,f9:true}, activeView:'scan'};
+
+function money(n){ return Math.round(n).toLocaleString('en-US'); }
+function sevLabel(s){ return s==='high'?'高危':s==='med'?'中危':'提示'; }
+function el(id){ return document.getElementById(id); }
+
+function categories(){
+  var m = {};
+  DATA.forEach(function(d){ m[d.cat] = (m[d.cat]||0)+1; });
+  return m;
+}
+function renderChips(){
+  var m = categories();
+  var total = DATA.length;
+  var html = '<div class="chip'+(state.cat===''?' active':'')+'" data-cat="">全部<span class="cnt">'+total+'</span></div>';
+  Object.keys(m).forEach(function(c){
+    html += '<div class="chip'+(state.cat===c?' active':'')+'" data-cat="'+c+'">'+(CAT_LABELS[c]||c)+'<span class="cnt">'+m[c]+'</span></div>';
+  });
+  el('catChips').innerHTML = html;
+  Array.prototype.forEach.call(el('catChips').querySelectorAll('.chip'), function(ch){
+    ch.onclick = function(){ state.cat = ch.getAttribute('data-cat'); renderAll(); };
+  });
+}
+function filtered(){
+  return DATA.filter(function(d){
+    if (state.cat && d.cat !== state.cat) return false;
+    if (state.sev && d.sev !== state.sev) return false;
+    if (state.q) {
+      var q = state.q.toLowerCase();
+      if ((d.name+' '+d.target+' '+d.source+' '+d.cat).toLowerCase().indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+}
+function renderRows(){
+  var list = filtered();
+  var tbody = el('rows');
+  tbody.innerHTML = '';
+  list.forEach(function(d){
+    var tr = document.createElement('tr');
+    tr.setAttribute('data-id', d.id);
+    if (state.selected[d.id]) tr.className = 'selected';
+    tr.innerHTML =
+      '<td class="col-check"><input type="checkbox" '+(state.selected[d.id]?'checked':'')+'></td>'+
+      '<td class="col-sev"><span class="sev '+d.sev+'">'+sevLabel(d.sev)+'</span></td>'+
+      '<td class="col-name cell-ellipsis name-cell" title="'+escapeAttr(d.name)+'">'+escapeHtml(d.name)+'</td>'+
+      '<td class="col-cat"><span class="cat-tag">'+(CAT_LABELS[d.cat]||d.cat)+'</span></td>'+
+      '<td class="col-target"><div class="mono" title="'+escapeAttr(d.target)+'">'+escapeHtml(d.target)+'</div></td>'+
+      '<td class="col-source"><div class="mono" title="'+escapeAttr(d.source)+'">'+escapeHtml(d.source)+'</div></td>'+
+      '<td class="col-size num">'+(d.mb>0 ? d.mb.toLocaleString('en-US',{maximumFractionDigits:1}) : '—')+'</td>'+
+      '<td class="col-kind cell-ellipsis">'+escapeHtml(d.kind)+(d.admin?' <span title="需要管理员权限">⚠</span>':'')+'</td>';
+    tr.onclick = function(ev){
+      if (ev.target && ev.target.tagName === 'INPUT') return;
+      state.selected[d.id] = !state.selected[d.id];
+      renderAll();
+    };
+    var cb = tr.querySelector('input');
+    if (cb) cb.onclick = function(ev){ ev.stopPropagation(); state.selected[d.id] = cb.checked; renderAll(); };
+    tbody.appendChild(tr);
+  });
+  el('checkAll').checked = list.length>0 && list.every(function(d){ return state.selected[d.id]; });
+  el('checkAll').onchange = function(){ list.forEach(function(d){ if (el('checkAll').checked) state.selected[d.id]=true; else delete state.selected[d.id]; }); renderAll(); };
+}
+function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escapeAttr(s){ return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+
+function selectedItems(){
+  return DATA.filter(function(d){ return state.selected[d.id]; });
+}
+function renderTotals(){
+  var total = DATA.length;
+  var mb = DATA.reduce(function(a,d){ return a+d.mb; },0);
+  el('totalCount').textContent = total;
+  el('totalMB').textContent = mb.toLocaleString('en-US',{maximumFractionDigits:0});
+  var sel = selectedItems();
+  var smb = sel.reduce(function(a,d){ return a+d.mb; },0);
+  el('selCount').textContent = sel.length;
+  el('selMB').textContent = smb.toLocaleString('en-US',{maximumFractionDigits:0});
+  el('btnClean').disabled = sel.length === 0;
+  el('btnImpactClean').disabled = sel.length === 0;
+  el('btnImpactClear').disabled = sel.length === 0;
+}
+function renderImpact(){
+  var sel = selectedItems();
+  var body = el('impactBody');
+  if (sel.length === 0){
+    body.innerHTML = '<div class="empty-impact">勾选左侧条目后，这里会显示：<br>· 将清理多少 MB、涉及哪些类别<br>· 是否需要管理员权限<br>· 大项（&gt;1 GB）警示<br>· 前 5 条溯源依据，帮你判断该不该删</div>';
+    return;
+  }
+  var mb = sel.reduce(function(a,d){ return a+d.mb; },0);
+  var cats = {}, kinds = {};
+  sel.forEach(function(d){ cats[d.cat]=(cats[d.cat]||0)+1; kinds[d.kind]=(kinds[d.kind]||0)+1; });
+  var admin = sel.filter(function(d){ return d.admin; });
+  var big = sel.filter(function(d){ return d.mb >= 1024; });
+  var h = '';
+  h += '<div class="big-sum">将清理 '+sel.length+' 项 | 约 <span class="mb">'+mb.toLocaleString('en-US',{maximumFractionDigits:0})+' MB</span></div>';
+  h += '<div class="kv"><div class="k">涉及类别</div><div class="pills">';
+  Object.keys(cats).forEach(function(c){ h += '<span class="pill">'+(CAT_LABELS[c]||c)+' ×'+cats[c]+'</span>'; });
+  h += '</div></div>';
+  h += '<div class="kv"><div class="k">删除方式</div><div class="pills">';
+  Object.keys(kinds).forEach(function(k){ h += '<span class="pill">'+escapeHtml(k)+' ×'+kinds[k]+'</span>'; });
+  h += '</div></div>';
+  h += '<div class="kv"><div class="k">权限</div>';
+  if (admin.length) h += '<div class="pills"><span class="pill amber">⚠ '+admin.length+' 项需要管理员权限（服务 / 计划任务 / 防火墙等）</span></div>';
+  else h += '<div class="pills"><span class="pill green">无需管理员权限</span></div>';
+  h += '</div>';
+  if (big.length){
+    h += '<div class="kv"><div class="k">大项警示</div><div class="pills"><span class="pill red">⚠ 大项（&gt;1 GB，清理耗时较长）: '+big.map(function(d){ return escapeHtml(d.name); }).join('、')+'</span></div></div>';
+  }
+  h += '<div class="kv"><div class="k">溯源依据（帮助判断该不该删）</div><div class="trace-list">';
+  sel.slice(0,5).forEach(function(d){
+    h += '<div class="trace-item"><span class="tname">'+escapeHtml(d.name)+'</span><span class="tsrc">← '+escapeHtml(d.source)+'</span></div>';
+  });
+  if (sel.length>5) h += '<div class="trace-more">… 还有 '+(sel.length-5)+' 项，见列表「溯源」列</div>';
+  h += '</div></div>';
+  h += '<div class="backup-note">删除前全部先备份：注册表导出 .reg，目录/文件进回收站或备份目录，计划任务导出 XML。</div>';
+  body.innerHTML = h;
+}
+function renderAll(){ renderChips(); renderRows(); renderTotals(); renderImpact(); }
+
+el('search').oninput = function(){ state.q = this.value; renderRows(); renderTotals(); };
+el('sevFilter').onchange = function(){ state.sev = this.value; renderRows(); renderTotals(); };
+el('btnSelectAll').onclick = function(){ filtered().forEach(function(d){ state.selected[d.id]=true; }); renderAll(); };
+el('btnSelectNone').onclick = function(){ state.selected = {}; renderAll(); };
+el('btnImpactClear').onclick = function(){ state.selected = {}; renderAll(); };
+
+function openConfirm(){
+  var sel = selectedItems();
+  if (!sel.length) return;
+  var mb = sel.reduce(function(a,d){ return a+d.mb; },0);
+  el('confirmTitle').textContent = '确认清理这 '+sel.length+' 项？';
+  el('confirmSummary').textContent = '将清理 '+sel.length+' 项 | 约 '+mb.toLocaleString('en-US',{maximumFractionDigits:0})+' MB。请确认列表无误后再继续。';
+  var names = sel.slice(0,6).map(function(d){ return '· '+escapeHtml(d.name); }).join('<br>');
+  if (sel.length>6) names += '<br>… 还有 '+(sel.length-6)+' 项';
+  el('confirmDetail').innerHTML = names + '<br><br><span class="muted">备份位置：</span><span class="backup-path">WinTrashBackups\\2026-12-15_160342\\</span>';
+  el('confirmModal').classList.add('show');
+}
+el('btnClean').onclick = openConfirm;
+el('btnImpactClean').onclick = openConfirm;
+el('btnCancelClean').onclick = function(){ el('confirmModal').classList.remove('show'); };
+el('btnConfirmClean').onclick = function(){
+  el('confirmModal').classList.remove('show');
+  toast('界面预览模式：未执行真实清理');
+};
+function toast(msg){
+  var t = el('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(function(){ t.classList.remove('show'); }, 2400);
+}
+
+var MODULES = ['Path','EnvVars','Folders','Services','Startup','Tasks','Uninstall','AppPaths','Shortcuts','Firewall','Defender','Certs','IFEO','NativeMsg','Protocols','VendorReg','Docker','WSL','BrowserExt','CnVendor'];
+el('btnRescan').onclick = function(){
+  var ov = el('scanOverlay'); ov.classList.add('show');
+  var i = 0;
+  var timer = setInterval(function(){
+    i++;
+    var pct = Math.min(100, Math.round(i / MODULES.length * 100));
+    el('progressBar').style.width = pct + '%';
+    el('scanLog').textContent = '['+i+'/'+MODULES.length+'] '+MODULES[Math.min(i-1,MODULES.length-1)]+' …';
+    if (i >= MODULES.length){
+      clearInterval(timer);
+      setTimeout(function(){ ov.classList.remove('show'); el('progressBar').style.width='0'; toast('扫描完成（预览演示数据）'); }, 350);
+    }
+  }, 90);
+};
+el('btnAdmin').onclick = function(){ toast('预览：真实版本会提示以管理员身份重新启动'); };
+el('btnHtml').onclick = function(){ toast('预览：将生成 wintrash-report_日期.html'); };
+el('btnExportHtml').onclick = function(){ toast('预览：将生成 wintrash-report_日期.html'); };
+el('btnExportCsv').onclick = function(){ toast('预览：将生成 wintrash-findings_日期.csv（9 列）'); };
+el('btnExportJson').onclick = function(){ toast('预览：将生成 wintrash-findings_日期.json'); };
+
+var BACKUPS = [
+ {ts:'2026-12-15 16:03',items:5,mb:1507,desc:'上次清理备份 · 可恢复'},
+ {ts:'2026-12-10 09:12',items:12,mb:84.5,desc:'上次清理备份 · 可恢复'}
+];
+el('backupList').innerHTML = BACKUPS.map(function(b){
+  return '<div class="row"><div class="grow"><div class="title">WinTrashBackups\\'+b.ts.replace(/[ :]/g,'_')+'\\</div><div class="sub">'+b.desc+' · '+b.items+' 项 · '+b.mb.toLocaleString('en-US')+' MB</div></div><button class="btn sm" onclick="toast(\'预览：将恢复此备份\')">恢复</button><button class="btn sm" onclick="toast(\'预览：打开备份目录\')">打开目录</button></div>';
+}).join('');
+var IGNORES = [
+ {name:'123pan-kun 防火墙规则',src:'Firewall',date:'2026-12-01'},
+ {name:'123pan 防火墙规则',src:'Firewall',date:'2026-12-01'},
+ {name:'旧版启动快捷方式',src:'Startup',date:'2026-11-28'}
+];
+el('ignoreList').innerHTML = IGNORES.map(function(it){
+  return '<div class="row"><div class="grow"><div class="title">'+escapeHtml(it.name)+'</div><div class="sub">'+it.src+' · 忽略于 '+it.date+'</div></div><button class="btn sm" onclick="toast(\'预览：已从忽略列表移除\')">移除</button></div>';
+}).join('');
+el('btnClearIgnore').onclick = function(){ toast('预览：忽略列表已清空'); };
+
+Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function(nav){
+  nav.onclick = function(){
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function(n){ n.classList.remove('active'); });
+    nav.classList.add('active');
+    state.activeView = nav.getAttribute('data-view');
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function(v){ v.classList.remove('active'); });
+    el('view-'+state.activeView).classList.add('active');
+  };
+});
+
+renderAll();
+</script>
+</body>
+</html>

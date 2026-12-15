@@ -112,6 +112,7 @@ function Write-StatusLine {
     # -Persist: dòng chốt (giữ lại + xuống dòng). Khi output bị redirect (pipeline/CI):
     # các frame spinner bị bỏ qua, chỉ in dòng chốt để log sạch.
     param([string]$Text, [ConsoleColor]$Color = [ConsoleColor]::DarkGray, [switch]$Persist)
+    if ($env:WINTRASH_GUI -eq '1') { return }
     $redirected = $false
     try { $redirected = [Console]::IsOutputRedirected } catch {}
     if ($redirected) {
@@ -152,6 +153,7 @@ function Start-ScanSpinner {
        Luồng nền là NGƯỜI GHI DUY NHẤT của dòng trạng thái; luồng chính chỉ
        cập nhật text qua hashtable đồng bộ. Trả về handle để Stop. #>
     param([string]$Text)
+    if ($env:WINTRASH_GUI -eq '1') { return $null }
     $redirected = $false
     try { $redirected = [Console]::IsOutputRedirected } catch {}
     if ($redirected) { return $null }   # pipeline/CI: không animation

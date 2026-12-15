@@ -41,6 +41,7 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 - **可回滚**：注册表导出 `.reg`、计划任务导出 `.xml`、PATH 快照、服务/防火墙快照、文件和目录进回收站，并支持 `-Action restore` 从备份恢复。
 - **报告与导出**：生成 HTML 扫描报告（逐条附溯源依据），支持 CSV / JSON 导出，便于复核与留档。
 - **单文件、无安装、无依赖**：兼容 **Windows PowerShell 5.1** 与 **PowerShell 7+**，界面与报告支持中文。
+- **图形界面（v1.8.0 起）**：`-Action gui` 打开 WPF GUI，零依赖复用同一扫描引擎，支持勾选预览、备份恢复、忽略管理与报告导出；不想用界面时控制台模式完全不变。
 - **需要管理员权限的项目会主动提示**：服务、计划任务、HKLM 注册表、防火墙、Defender 排除项、多用户扫描等可提权接续。
 
 ### 它不做的事
@@ -101,6 +102,16 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 ## 快速开始
 
+### 图形界面（v1.8.0 起，推荐普通用户）
+
+```powershell
+.\WinTrash.ps1 -Language zh -Action gui
+```
+
+打开 WPF 图形窗口：左侧切换「扫描结果 / 备份与恢复 / 忽略列表 / 报告与导出 / 设置」五个视图，中间表格逐项勾选，右侧实时显示清理影响面（项数、MB、类别、是否需要管理员），确认弹窗二次确认后才执行删除。GUI 与控制台共用同一份扫描引擎和备份目录，无需安装任何组件（PowerShell 5.1 自带 WPF）。
+
+![WinTrash-CN 图形界面](assets/win-trash-gui-preview.png)
+
 ### 交互模式（推荐）
 
 ```powershell
@@ -159,6 +170,7 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 | 动作 | 作用 |
 |---|---|
 | `scan` | 全量扫描 20 类残留 + 生成 HTML 报告（**只读**） |
+| `gui` | 打开 WPF 图形界面（v1.8.0 起，零依赖，复用同一扫描引擎） |
 | `clean` | 扫描 → 逐项勾选 → 备份后清理 |
 | `clean-resume` | 供提权后的管理员窗口接续上次勾选（内部使用） |
 | `restore` | 从 `WinTrashBackups\<时间>` 恢复（撤销某次清理） |
@@ -383,6 +395,10 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 **Q：能扫其他用户的残留吗？**
 
 可以。以管理员身份运行时会询问是否一并扫描其他用户配置文件（AppData、启动项、Run 键、快捷方式）。
+
+**Q：有图形界面吗？**
+
+有（v1.8.0 起）。执行 `\WinTrash.ps1 -Language zh -Action gui`（或在交互菜单选择「打开图形界面」）。GUI 基于 WPF，PowerShell 5.1 自带运行库，不需要安装任何东西；控制台模式继续保留，两个入口共用同一份扫描结果格式与 `WinTrashBackups` 备份目录。
 
 **Q：支持 Firefox 扩展残留吗？**
 

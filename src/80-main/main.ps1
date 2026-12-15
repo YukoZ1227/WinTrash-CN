@@ -1,7 +1,7 @@
 # ════════════════════════ MAIN ════════════════════════
 
 # Chế độ test (Pester): dot-source script để lấy các hàm, không chạy main
-if ($env:WINTRASH_TEST -eq '1') { return }
+if ($env:WINTRASH_TEST -eq '1' -or $MyInvocation.InvocationName -eq '.') { return }
 
 $tagline = 'WinTrash-CN — Windows 残留清理工具 / leftovers scanner & cleaner | MIT License'
 
@@ -9,6 +9,7 @@ function Invoke-OneAction {
     param([hashtable]$L, [string]$Key)
     switch ($Key) {
         'scan'             { Invoke-FlowScan -L $L }
+        'gui'              { Show-WinTrashGui -L $L }
         'clean'            { Invoke-FlowClean -L $L }
         'downloads'        { Invoke-FlowDownloads -L $L }
         'temp'             { Invoke-FlowTemp -L $L }
@@ -31,6 +32,7 @@ if ($Action) {
     if (-not $Role) { $Role = 'User' }
     $script:Language = $Language
     $L = $i18n[$Language]
+    if ($Action -eq 'gui') { Show-WinTrashGui -L $L; return }
     Show-Banner -Tagline $tagline
     Show-Spinner -Label $L.Init
     Show-AdminStatusHint -L $L
@@ -103,6 +105,7 @@ while ($true) {
     # Bước 3: menu chính (B = đổi ngôn ngữ/vai trò, 0 = thoát)
     $menuItems = [System.Collections.Generic.List[object]]::new()
     $menuItems.Add(@{ Key = 'scan';      Label = $L.MenuScan })
+    $menuItems.Add(@{ Key = 'gui';       Label = $L.MenuGui })
     $menuItems.Add(@{ Key = 'clean';     Label = $L.MenuClean })
     $menuItems.Add(@{ Key = 'downloads'; Label = $L.MenuDl })
     $menuItems.Add(@{ Key = 'temp';      Label = $L.MenuTemp })

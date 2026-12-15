@@ -24,7 +24,7 @@
     User | Developer - bỏ qua bước hỏi vai trò.
 
 .PARAMETER Action
-    Chạy thẳng: scan | clean | downloads | temp | restore | schedule | ram | license | devscan |
+    Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
     install-devradar | install-claudefy (ram không tương tác luôn chạy chế độ nhẹ)
 
 .EXAMPLE
@@ -41,7 +41,7 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui')]
     [string]$Action
 )
 
@@ -51,6 +51,6 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.5.0'
+$script:WinTrashVersion = [version]'1.8.0'
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 

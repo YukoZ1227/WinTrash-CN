@@ -1,7 +1,7 @@
 # ════════════════════════ REMOVAL ENGINE ════════════════════════
 
 function Remove-SelectedFindings {
-    param([object[]]$Selected, [hashtable]$L)
+    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null)
     Add-Type -AssemblyName Microsoft.VisualBasic
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backupDir = Join-Path $PSScriptRoot "WinTrashBackups\$timestamp"
@@ -15,7 +15,7 @@ function Remove-SelectedFindings {
     $total = $Selected.Count
     # Spinner nền quay đều suốt quá trình gỡ (mục xóa lâu không làm đứng hình);
     # các dòng kết quả √/× in qua cơ chế "nhường" để không tranh chấp console
-    $removalSpinner = Start-ScanSpinner -Text $L.Cleaning
+    $removalSpinner = if ($null -ne $Progress) { $null } else { Start-ScanSpinner -Text $L.Cleaning }
     try {
     foreach ($f in $Selected) {
         $idx++
@@ -175,6 +175,7 @@ function Remove-SelectedFindings {
             }
             $log.Add("OK   [$($f.Category)] $($f.Name) -> $($f.Target)")
             $ok++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'clean-ok'; Index = $idx; Total = $total; Category = [string]$f.Category; Name = [string]$f.Name } }
         }
         catch {
             $errMsg = $_.Exception.Message
@@ -183,6 +184,7 @@ function Remove-SelectedFindings {
             }
             $log.Add("FAIL [$($f.Category)] $($f.Name) - $errMsg")
             $fail++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'clean-fail'; Index = $idx; Total = $total; Category = [string]$f.Category; Name = [string]$f.Name; Message = [string]$errMsg } }
         }
     }
     } finally { Stop-ScanSpinner -Handle $removalSpinner }
@@ -218,5 +220,6 @@ function Remove-SelectedFindings {
     Write-Host ''
     Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
     if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }
+    if ($null -ne $Progress) { & $Progress @{ Type = 'clean-done'; Ok = $ok; Fail = $fail; BackupDir = $backupDir } }
 }
 
