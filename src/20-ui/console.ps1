@@ -1,6 +1,7 @@
 # ════════════════════════ CONSOLE HELPERS ════════════════════════
 
 function Test-Interactive {
+    if ($script:QuietMode) { return $false }   # [B6] chế độ im lặng không bao giờ hỏi
     try { return -not [Console]::IsInputRedirected } catch { return $false }
 }
 
@@ -154,6 +155,7 @@ function Start-ScanSpinner {
        cập nhật text qua hashtable đồng bộ. Trả về handle để Stop. #>
     param([string]$Text)
     if ($env:WINTRASH_GUI -eq '1') { return $null }
+    if ($script:QuietMode) { return $null }   # [B6] spinner ghi thẳng console, che Write-Host không được
     $redirected = $false
     try { $redirected = [Console]::IsOutputRedirected } catch {}
     if ($redirected) { return $null }   # pipeline/CI: không animation
@@ -230,6 +232,7 @@ function Invoke-WithSpinnerPaused {
 function Show-Spinner {
     # Spinner ngắn mang tính khởi động (cosmetic)
     param([string]$Label, [int]$Cycles = 8)
+    if ($script:QuietMode) { return }   # [B6] không vẽ animation khởi động
     $frames = '⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'
     for ($n = 0; $n -lt $Cycles; $n++) {
         Write-Host "`r" -NoNewline

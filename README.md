@@ -42,7 +42,12 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 - **报告与导出**：生成 HTML 扫描报告（逐条附溯源依据），支持 CSV / JSON 导出，便于复核与留档。
 - **单文件、无安装、无依赖**：兼容 **Windows PowerShell 5.1** 与 **PowerShell 7+**，界面与报告支持中文。
 - **七种界面语言（v1.8.1 起）**：中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文，控制台与 WPF 图形界面同步切换；缺键自动回退中文再回退英文并在控制台提示一次。
-- **图形界面（v1.8.0 起）**：`-Action gui` 打开 WPF GUI，零依赖复用同一扫描引擎，支持勾选预览、备份恢复、忽略管理与报告导出；不想用界面时控制台模式完全不变。
+- **可配置的自动扫描计划（v1.8.2 起）**：`-Action schedule` 用交互菜单配置频率（每月 / 每周 / 每天）、日期、时间、任务名与是否扫描其他用户；配置存于脚本同目录 `wintrash.schedule.json`。计划任务**永远只跑只读扫描**，不会自动删除任何东西。
+- **静默模式（v1.8.2 起）**：`-Action scan -Quiet` 不打印任何界面输出，stdout 只给出一份 JSON，可直接 `| ConvertFrom-Json` 供 CI 或脚本消费；不写 HTML 报告、不写扫描历史、零副作用。
+- **图形界面（v1.8.0 起，v1.8.3 起为默认入口）**：直接运行 `.\WinTrash.ps1` 即可打开 WPF GUI，零依赖复用同一扫描引擎，含「扫描结果 / 清理任务 / 备份与恢复 / 忽略列表 / 报告与导出 / 一键体检 / 快照与回滚 / 自动扫描 / 设置」九个视图，支持勾选预览、备份恢复、忽略管理、报告导出、快照对比回滚与图形化配置自动扫描计划；加 `-NoGui` 仍可回到控制台菜单，控制台模式完全不变。
+- **一键体检（v1.8.4 起）**：把扫描结果按风险分成三步——基础清理（低风险）、深度清理（中风险）、安全审计（高风险，只提示不建议自动改动）；每步给出项数、占用与可清理数量，GUI 里可一键「清理本步」，命令行等价入口为 `-Action health`。
+- **快照对比与回滚中心（v1.8.5 起）**：每次清理前后自动落一份系统状态快照（发现项 + PATH / 服务 / 计划任务 / 防火墙计数），可对比两份快照看新增、消失与保留项；备份批次可「整批回滚」，一键把注册表、计划任务与 PATH 全部还原。命令行等价入口为 `-Action snapshot`。
+- **免安装 exe 版本（v1.8.6 起）**：提供 `WinTrash.exe`（双击直接弹图形界面）与 `WinTrash.Cli.exe`（命令行版），均为约 15 KB 的极小启动器，**在自身进程内**加载系统自带 PowerShell 5.1 运行时执行同目录的 `WinTrash.ps1`——不派生 `powershell.exe` 子进程、不带 `-ExecutionPolicy Bypass`、不把脚本解包落盘，因此安全软件误报概率远低于「exe 拉起 powershell」的传统做法。
 - **需要管理员权限的项目会主动提示**：服务、计划任务、HKLM 注册表、防火墙、Defender 排除项、多用户扫描等可提权接续。
 
 ### 它不做的事
@@ -74,8 +79,18 @@ Windows 上卸载软件常常不干净：注册表键、服务、计划任务、
 ### 方式一：下载发布版（推荐）
 
 1. 打开 [**Releases**](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 页面
-2. 在最新版本的 **Assets** 中下载 `WinTrash.ps1`（单个文件，约 300 KB）
+2. 在最新版本的 **Assets** 中下载以下文件（全部解压到同一目录）：
+
+   | 文件 | 大小 | 说明 |
+   |---|---|---|
+   | `WinTrash.exe` | 约 15 KB | **图形界面版**，双击即可打开 WPF 界面 |
+   | `WinTrash.Cli.exe` | 约 15 KB | **命令行版**，输出直接留在控制台 |
+   | `WinTrash.ps1` | 约 612 KB | 脚本本体，两个 exe 都靠它干活，必须放在 exe 同目录 |
+
 3. 放到任意目录（例如 `D:\Tools\WinTrash\`）
+
+> 用 exe 时不需要执行「首次运行前的两步设置」（`Unblock-File` / `Set-ExecutionPolicy`），因为 exe 不走「执行 .ps1 脚本」这条路径。
+> 只想要单个文件、不要 exe 的话，也可以只下载 `WinTrash.ps1` 单独使用。
 
 ### 方式二：克隆仓库
 
@@ -103,23 +118,35 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 ## 快速开始
 
-### 图形界面（v1.8.0 起，推荐普通用户）
+### 图形界面（v1.8.0 起，v1.8.3 起为默认入口，推荐普通用户）
 
 ```powershell
+# v1.8.3 起：直接运行就是图形界面
+.\WinTrash.ps1
+
+# 显式指定语言
+.\WinTrash.ps1 -Language zh
+
+# 想回控制台菜单
+.\WinTrash.ps1 -NoGui
+
+# 等价的显式写法（与 v1.8.2 一致）
 .\WinTrash.ps1 -Language zh -Action gui
 ```
 
-打开 WPF 图形窗口：左侧切换「扫描结果 / 备份与恢复 / 忽略列表 / 报告与导出 / 设置」五个视图，中间表格逐项勾选，右侧实时显示清理影响面（项数、MB、类别、是否需要管理员），确认弹窗二次确认后才执行删除。GUI 与控制台共用同一份扫描引擎和备份目录，无需安装任何组件（PowerShell 5.1 自带 WPF）。
+打开 WPF 图形窗口：左侧切换「扫描结果 / 清理任务 / 备份与恢复 / 忽略列表 / 报告与导出 / 一键体检 / 快照与回滚 / 自动扫描 / 设置」九个视图，中间表格逐项勾选，右侧实时显示清理影响面（项数、MB、类别、是否需要管理员），确认弹窗二次确认后才执行删除。「自动扫描」视图用于图形化配置计划任务（频率 / 日期 / 星期 / 时间 / 任务名 / 是否扫描其他用户），与 `-Action schedule` 读写同一份 `wintrash.schedule.json`。「一键体检」视图把扫描结果按风险分成基础清理 / 深度清理 / 安全审计三步，逐步显示项数、占用与可清理数量，并可一键清理所选步骤（安全审计步只给建议，不提供清理按钮）。「快照与回滚」视图列出历次清理前后的系统状态快照，对比最近两份快照的新增 / 消失 / 保留项，并把每个备份批次一键整批回滚（注册表、计划任务、PATH 全部还原）。GUI 与控制台共用同一份扫描引擎和备份目录，无需安装任何组件（PowerShell 5.1 自带 WPF）。
 
 ![WinTrash-CN 图形界面](assets/win-trash-gui-preview.png)
 
-### 交互模式（推荐）
+### 控制台交互模式（加 `-NoGui`）
 
 ```powershell
-.\WinTrash.ps1
+.\WinTrash.ps1 -NoGui
 ```
 
 按提示选择语言（中文）→ 角色（普通用户 / 开发者）→ 菜单功能。
+
+> v1.8.3 起默认入口是图形界面；加 `-NoGui`（或显式 `-Role`）才会进这个控制台菜单。
 
 ### 直接扫描并出报告（只读，不删任何东西）
 
@@ -165,13 +192,19 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 | `-Language` | `zh` `en` `vi` `ru` `ja` `ko` `zh-TW` | 界面语言，省略则询问（默认 `zh`，非交互模式为 `vi`） |
 | `-Role` | `User` `Developer` | 角色，`Developer` 额外含工具链缓存扫描与开发工具安装 |
 | `-Action` | 见下表 | 跳过菜单直接执行 |
+| `-Quiet` | 开关 | 仅配合 `-Action scan`：静默扫描，只输出 JSON（v1.8.2 起） |
+| `-QuietPath` | 文件路径 | 静默模式额外把 JSON 落盘到该文件（可选） |
+| `-ScanOtherUsers` | 开关 | 连其他用户配置文件一起扫（需管理员权限） |
+| `-NoGui` | 开关 | 不开图形界面，回到控制台菜单（v1.8.3 起默认开 GUI） |
 
 ### `-Action` 动作一览
 
 | 动作 | 作用 |
 |---|---|
-| `scan` | 全量扫描 20 类残留 + 生成 HTML 报告（**只读**） |
-| `gui` | 打开 WPF 图形界面（v1.8.0 起，零依赖，复用同一扫描引擎） |
+| `scan` | 全量扫描 20 类残留 + 生成 HTML 报告（**只读**）；加 `-Quiet` 则只输出 JSON |
+| `gui` | 打开 WPF 图形界面（v1.8.0 起，零依赖，复用同一扫描引擎；v1.8.3 起为默认入口，含自动扫描计划配置） |
+| `health` | 一键体检：扫描后按基础清理 / 深度清理 / 安全审计三步输出风险分组报告（v1.8.4 起，交互时可逐步确认清理） |
+| `snapshot` | 快照对比与回滚中心：列出清理前后的系统状态快照、对比最近两份差异，并可整批回滚某个备份批次（v1.8.5 起） |
 | `clean` | 扫描 → 逐项勾选 → 备份后清理 |
 | `clean-resume` | 供提权后的管理员窗口接续上次勾选（内部使用） |
 | `restore` | 从 `WinTrashBackups\<时间>` 恢复（撤销某次清理） |
@@ -180,7 +213,7 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 | `ram` | 内存清理（温和压缩工作集 / 强力关闭指定应用后清理） |
 | `license` | Windows 授权检查（**只读**，检测 KMS / MAS / HWID 等痕迹） |
 | `downloads` | 整理下载文件夹（预览分组、可撤销） |
-| `schedule` | 启用 / 停用每月自动扫描计划任务 |
+| `schedule` | 配置 / 创建 / 删除自动扫描计划任务（频率、日期、时间、任务名均可配；任务只跑只读扫描） |
 | `export` | 只读扫描后导出 `wintrash-findings_*.csv` + `.json`（不上传、不改系统） |
 | `ignore-manage` | 管理永久忽略列表：查看 / 按编号移除 / 一键清空 |
 | `install-devradar` / `install-claudefy` | 安装上游作者的相关开发工具 |
@@ -191,6 +224,16 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 .\WinTrash.ps1 -Language zh -Role Developer -Action devscan
 .\WinTrash.ps1 -Language zh -Action license
 .\WinTrash.ps1 -Language zh -Action restore
+```
+
+静默模式（只输出 JSON，适合 CI / 脚本）：
+
+```powershell
+# stdout 就是一份 JSON，可以直接管道消费
+.\WinTrash.ps1 -Language zh -Action scan -Quiet | ConvertFrom-Json
+
+# 同时落盘一份
+.\WinTrash.ps1 -Language zh -Action scan -Quiet -QuietPath .\findings.json
 ```
 
 ## 扫描能力（20 个模块）
@@ -352,6 +395,15 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 这属于**启发式误报**，触发点是「PowerShell 使用 `-ExecutionPolicy Bypass` 绕过执行策略并执行 `.ps1` 脚本」这一行为组合，与许多 PowerShell 下载器类恶意软件的典型行为相似。`WinTrash.ps1` 是纯文本 PowerShell 脚本，可自行打开审计；本项目不会自动上传数据，也不会在未确认的情况下删除项目。
 
+### exe 版本也可能被误报：为什么 v1.8.6 换了做法
+
+v1.8.6 之前的 exe 是「把脚本当嵌入资源打包 → 运行时解包落盘 → 派生 `powershell.exe -ExecutionPolicy Bypass` 执行」的常见做法，**这种组合会被安全软件按文件内容静态判定为木马并自动删除**（本机实测被判定为 `Trojan.Win32.Save.a`）。经逐样本二分定位，触发点是两个经典启发式特征：
+
+1. **隐藏窗口**（`ShowWindow(SW_HIDE)` 隐藏自己的控制台）
+2. **资源解包落盘**（`GetManifestResourceStream` 读出嵌入资源再写文件）
+
+与「是否引用 PowerShell 运行时」「是否 GUI 程序」「是否 AttachConsole」都无关——干净的宿主基线样本全部存活。v1.8.6 的启动器因此重写为：**不隐藏窗口、不解包资源、不 spawn `powershell.exe`、不带 `Bypass`**，改为在 exe 自身进程内直接加载系统自带 PowerShell 运行时执行同目录脚本；两个 exe 均已实测不被隔离。如果你手上的旧版 exe 被删除，请到 Releases 重新下载 v1.8.6 版本。
+
 ### 确认来源可信后再放行
 
 如果你确认 `WinTrash.ps1` 来自本仓库的 [Releases](https://github.com/YukoZ1227/WinTrash/releases/latest) 或你自行克隆并构建的仓库，可以按以下方式处理：
@@ -399,7 +451,11 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 **Q：有图形界面吗？**
 
-有（v1.8.0 起）。执行 `\WinTrash.ps1 -Language zh -Action gui`（或在交互菜单选择「打开图形界面」）。GUI 基于 WPF，PowerShell 5.1 自带运行库，不需要安装任何东西；控制台模式继续保留，两个入口共用同一份扫描结果格式与 `WinTrashBackups` 备份目录。
+有（v1.8.0 起）。v1.8.3 起直接运行 `.\WinTrash.ps1` 就是图形界面；也可显式执行 `.\WinTrash.ps1 -Language zh -Action gui`，加 `-NoGui` 回控制台菜单。GUI 基于 WPF，PowerShell 5.1 自带运行库，不需要安装任何东西；控制台模式继续保留，两个入口共用同一份扫描结果格式与 `WinTrashBackups` 备份目录。图形界面现已包含自动扫描计划配置（B3），与命令行 `-Action schedule` 等价；v1.8.4 起还新增「一键体检」视图（C2），与命令行 `-Action health` 等价；v1.8.5 起新增「快照与回滚」视图（C4），与命令行 `-Action snapshot` 等价。
+
+**Q：有 exe 版本吗？**
+
+有（v1.8.6 起）。Releases 里提供两个约 15 KB 的启动器：`WinTrash.exe` 双击直接弹图形界面，`WinTrash.Cli.exe` 是命令行版（用法与脚本完全一致，例如 `WinTrash.Cli.exe -Language zh -Action scan -Quiet`）。exe 需要和 `WinTrash.ps1` 放在同一目录（脚本本体仍是唯一实现，exe 只是更省事的入口）。exe 在自己进程内跑 PowerShell，不派生 `powershell.exe` 子进程、不带 `-ExecutionPolicy Bypass`，因此比「脚本 + 外部批处理包装」更不容易被安全软件误报。
 
 **Q：支持 Firefox 扩展残留吗？**
 

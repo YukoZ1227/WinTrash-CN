@@ -2,6 +2,138 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.8.6] - 2026-12-16
+
+实施打包分发（exe 版）：功能面此前已全部完成（20 类扫描 / B 档 B1-B6 / C1 GUI / C2 一键体检 / C4 快照回滚），本版把交付形态从「单个 .ps1」扩展到「免安装 exe」。
+
+### 新增
+
+- **图形界面 exe**（`dist/WinTrash.exe`，约 15 KB）：双击直接弹出 WPF 图形界面。
+- **命令行 exe**（`dist/WinTrash.Cli.exe`，约 15 KB）：用法与脚本一致，`WinTrash.Cli.exe -Language zh -Action scan -Quiet` 直接输出 JSON。
+- **干净启动器**（`build/packaging/Launcher.cs`）：在 exe **自身进程内**加载系统自带 PowerShell 5.1 运行时（System.Management.Automation）执行同目录的 `WinTrash.ps1`，runspace 设为 STA 以承载 WPF 图形界面。
+- **构建脚本**（`build/packaging/build-exe.ps1`）：用 .NET Framework 自带 `csc.exe` 编译 winexe / exe 两份，并把根目录 `WinTrash.ps1` 复制到 `dist\` 同目录。
+
+### 变更
+
+- **启动器重写以规避杀软静态查杀**：早期版本把脚本作为嵌入资源打包、运行时解包落盘再派生 `powershell.exe -ExecutionPolicy Bypass`，被本机安全软件判定为 `Trojan.Win32.Save.a` 并自动删除。逐样本二分定位表明触发点是「隐藏窗口（`ShowWindow/SW_HIDE`）」与「资源解包落盘（`GetManifestResourceStream`）」两个经典启发式特征，与是否引用 PowerShell 运行时、是否 GUI 程序、是否 AttachConsole 均无关。现版启动器**不隐藏窗口、不解包资源、不 spawn powershell、不带 Bypass**。
+- 版本号升至 1.8.6。
+
+### 验证
+
+- 两个 exe 均编译成功（14848 字节）且实测未被安全软件隔离；GUI 版双击弹出窗口（标题「WinTrash-CN — Windows 残留清理工具箱」），命令行模式经 `AttachConsole` 接管父控制台输出 602445 字节 JSON（`version=1.8.6`，`total=922`），退出码 0。
+- 重建产物 625630 字节、AST 解析零错误；minipester 106 条用例全通过（新增 3 条打包回归用例，断言启动器中不得再出现 `ShowWindow` / `GetManifestResourceStream` / `powershell.exe` / `PSExecutionPolicyPreference`）。
+
+## [1.8.5] - 2026-12-16
+
+实施 C4「快照对比与回滚中心」：清理前后自动落系统状态快照，可对比差异并整批回滚，图形界面优先落地，命令行补上等价入口 `-Action snapshot`。
+
+### 新增
+
+- **快照模块**（`src/70-extras/snapshot.ps1`，新增）：采集发现项摘要与系统状态（PATH / 服务 / 计划任务 / 防火墙计数），落盘 `WinTrashSnapshots\snap_<时间>.json`，并提供快照列表、详情、删除、差异对比与整批回滚（注册表 `.reg` 导入 + 计划任务 XML 回建 + PATH 还原）。
+- **GUI「快照与回滚」视图**（`src/70-extras/gui.ps1`）：新增侧栏入口与视图，视图总数由八个增至九个；列出快照卡片、显示最近两份快照的新增 / 消失 / 保留与系统状态变化，并给出每个备份批次的「整批回滚」按钮。
+- **命令行等价入口**：`-Action snapshot` 与控制台菜单「快照对比与回滚」，输出同样的快照清单、差异摘要与可回滚批次列表。
+- **清理流程自动留痕**（`src/50-remove/removal.ps1`）：清理前写 `pre-clean` 快照、清理后写 `post-clean` 快照，写快照失败不影响清理主流程。
+
+### 变更
+
+- 控制台与图形界面新增 7 语言文案（快照相关 17 个键），七种语言键集一致。
+- 版本号升至 1.8.5。
+
+### 验证
+
+- 重建产物 625630 字节、AST 解析零错误；minipester 103 条用例全通过（新增 8 条 C4 用例）。
+- 真机无头 WPF 验证：XAML 解析通过、快照视图控件齐全、快照卡片与批次卡片正确渲染、差异摘要正确、七语言键集一致。
+- 真机命令行 `-Action snapshot` 正常输出快照清单与批次清单。
+
+## [1.8.4] - 2026-12-16
+
+实施 C2「一键体检」向导：把一次扫描的结果按风险分成三步给出，图形界面优先落地，命令行补上等价入口 `-Action health`。
+
+### 新增
+
+- **一键体检模块**（`src/70-extras/health.ps1`，新增）：纯逻辑分组与风险评级，GUI 与命令行共用同一套实现。
+  - `Get-HealthSteps` 定义三步：基础清理（低风险，可清理）、深度清理（中风险，可清理）、安全审计（高风险，仅提示不建议自动改动）。
+  - `Get-HealthStepItems` / `Get-HealthStepSummary` / `Get-HealthReport` 负责按类别归类并统计项数、占用 MB、可清理数量与风险分布。
+  - `Get-HealthRiskLabel` / `Get-HealthStepTitle` / `Get-HealthStepDesc` 负责按语言表取文案，缺键自动回退。
+- **GUI「一键体检」视图**（`src/70-extras/gui.ps1`）：新增侧栏入口与视图，视图总数由七个增至八个。
+  - 三张卡片分别展示每步标题、风险标签、说明、项数 / 占用 / 可清理数量与前 6 条明细。
+  - 基础清理与深度清理各带一个「清理本步」按钮，复用既有确认弹窗、备份与提权接续流程；安全审计步不提供清理按钮。
+  - 「开始体检」在未扫描时先触发一次扫描，「重新扫描」始终重扫，扫描完成后视图自动刷新。
+- **命令行等价入口**：`-Action health` 与控制台菜单「一键体检」，输出同样的三步分组报告；交互模式下逐步询问是否清理。
+
+### 变更
+
+- 控制台与图形界面新增 7 语言文案（一键体检相关 17 个键），七种语言键集一致。
+- 版本号升至 1.8.4。
+
+### 验证
+
+- `build/merge.ps1` 重建产物，AST 解析零错误；`tests/WinTrash.Tests.ps1` 全部 95 项通过（新增 7 项 C2 用例）。
+- 真机 `-Action health` 跑完 20 个扫描模块并输出三步分组报告。
+- 无头 WPF 验证：XAML 解析正常、8 个新控件齐全、体检视图渲染 3 张卡片、仅前两步带清理按钮、七语言 GuiText 键集一致。
+## [1.8.3] - 2026-12-16
+
+把 WPF 图形界面提升为**默认入口**，并把 B3 计划任务配置能力同步进 GUI。CLI 与 GUI 能力从此必须同步维护：新增功能先落 GUI，再补等价的命令行入口。
+
+### 新增
+
+- **GUI 同步 B3 计划任务**（`src/70-extras/gui.ps1`）：
+  - 新增侧栏入口「自动扫描」与「清理任务」两个视图，视图总数由五个增至七个（扫描结果 / 清理任务 / 备份与恢复 / 忽略列表 / 报告与导出 / 自动扫描 / 设置）。
+  - 「自动扫描」视图可在图形界面里配置频率（每月 / 每周 / 每天）、日期、星期、时间、任务名与是否扫描其他用户，并显示当前任务是否已创建与摘要。
+  - 配置读写与命令行 `-Action schedule` **共用同一份** `wintrash.schedule.json`，两个入口互不冲突。
+  - 「设置」视图新增入口卡片，一键跳转到「自动扫描」。
+  - 「清理任务」视图汇总当前任务类型与已有备份快照，可直接发起恢复。
+- **GUI 静默计划任务助手**（`src/70-extras/schedule.ps1`）：新增 `Invoke-ScheduleTaskApply` / `Invoke-ScheduleTaskDelete`，返回结构化结果（`Ok` / `Code`）而不往 console 写任何东西，供 GUI 调用。
+- **新增命令行参数**：`-NoGui`（开关）——不开图形界面，回到控制台菜单。
+
+### 变更
+
+- **默认入口改为图形界面**：不再指定 `-Action` 且未指定 `-Role` 时，直接打开 WPF GUI；`-NoGui` 或显式 `-Role` 时仍进控制台菜单（与 v1.8.2 行为完全一致）。
+- 控制台主菜单把「打开图形界面」提到第 1 项。
+- GUI 文案 7 种语言各新增 28 + 5 个键（导航项、计划任务配置、清理任务视图、设置入口等），键集在 7 种语言间保持一致。
+- 修复 GUI XAML 中「自动扫描」视图的标签不匹配（`</Grid>` 误配为 `</StackPanel>`），该问题会导致 XAML 解析失败、窗口无法打开。
+- `VERSION` 与脚本内版本号同步升至 `1.8.3`。
+- README / 设计文档同步：GUI 视图数改为七个、补 `-NoGui` 参数说明、设计文档 §2.2 过时的「不做 GUI」条目改写、新增 M10 里程碑与第 9/10 条设计偏差说明。
+
+### 验证
+
+- 重新构建单文件产物 `WinTrash.ps1`（约 550 KB）：AST 解析 0 错误，9 个新函数（GUI 7 个 + 静默助手 2 个）全部存在。
+- 离线最小 Pester 测试台（`build/_minipester.ps1`）：`total=88 passed=88 failed=0`（新增 4 条 GUI 同步与默认入口断言）。
+- 无头 WPF 实例化验证：XAML 解析成功、全部新增控件可按名找到，频率下拉 3 项 / 日期下拉 31 项 / 星期下拉 7 项，时间 09:03、任务名、勾选项读回一致，改动后配置与读回一致。
+- 真机计划任务全链路：`Invoke-ScheduleTaskApply` → 创建成功 → `Get-ScheduleTask` 确认存在 → `Invoke-ScheduleTaskDelete` → 确认任务消失；任务动作为只读 `-Action scan`。
+
+## [1.8.2] - 2026-12-16
+
+完成设计文档 §6.2 B 档中的 **B3：计划任务可配置** 与 **B6：静默模式**，并按评审结论从排期中删除 C3（应用级卸载助手）。
+
+### 新增
+
+- **B3 计划任务可配置**（`src/70-extras/schedule.ps1`）：
+  - 计划任务改由脚本同目录 `wintrash.schedule.json` 描述（`enabled` / `frequency` / `day` / `weekday` / `time` / `taskName` / `scanOtherUsers`），可用文本编辑器手改，也可用界面改。
+  - `-Action schedule` 从「启用 / 停用固定任务」改为交互配置菜单：显示当前生效配置与任务是否存在，可创建 / 更新 / 删除任务，可改频率（每月 / 每周 / 每天）、日期或星期、时间、任务名、是否连其他用户一起扫。
+  - 配置文件缺失或字段非法时回落默认值（每月 1 号 09:03），与 v1.8.1 行为完全兼容。
+  - **安全底线**：计划任务动作由脚本生成，**永远只跑只读 `-Action scan`**，绝不会接 `clean`；用户在界面上无法把它改成删除动作。
+- **B6 静默模式**（`src/70-extras/quiet.ps1`）：
+  - `-Action scan -Quiet` 屏蔽全部控制台输出，stdout 只给出一份 JSON，可直接 `| ConvertFrom-Json` 供 CI / 脚本消费。
+  - JSON 与 `-Action export` 的 `Export-FindingsJson` 同一 schema（`tool` / `version` / `generatedAt` / `host` / `isAdmin` / `total` / `categories` / `findings`）。
+  - **零副作用**：不写 HTML 报告、不写扫描历史、不改系统；可选 `-QuietPath <file>` 额外落盘一份 JSON。
+  - `-Quiet` 只能与 `-Action scan` 一起使用，其余动作会给出明确提示。
+- **新增命令行参数**：`-Quiet`（开关）、`-QuietPath`（文件路径）、`-ScanOtherUsers`（开关，连其他用户配置一起扫）。
+
+### 变更
+
+- i18n 表新增 20 个 B3/B6 键，7 种语言（中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文）同步补齐，键集与 `en` 完全一致。
+- 「每月扫描计划」菜单项文案改为「配置自动扫描计划」，与新的交互语义一致。
+- `.gitignore` 加入 `wintrash.schedule.json`（用户本机配置，不入库）。
+- 设计文档同步更新：B3/B6 标记为已实施、C3 从排期删除、§2.2 非目标中的「静默」条目改写为「静默只读扫描，不含无人值守清理」。
+
+### 验证
+
+- 真机端到端：`-Action scan -Quiet` 跑完 20 个模块，输出 922 项发现（Firewall 852 / VendorReg 26 / Certs 18 / CnVendor 13 / Folders 8 / Tasks 3 / AppPaths 1 / IFEO 1），stdout 为**纯 JSON**（可被 `ConvertFrom-Json` 直接解析），stderr 为空。
+- 真机端到端：计划任务实际创建 → 读回任务确认动作参数为 `-Action scan`、触发器为 `MSFT_TaskWeeklyTrigger` → 删除后确认任务不存在；周 / 月 / 日三档 `schtasks` 参数生成正确。
+- 本机仅有 Pester 3.4.0 且 PowerShell Gallery 不可达，用 `build/_minipester.ps1`（最小 Pester 5 兼容测试台）离线跑通仓库测试：`total=84 passed=84 failed=0`（新增 5 条 B3/B6 断言）。
+- 重新构建单文件产物 `WinTrash.ps1`：AST 解析 0 错误。
+
 ## [1.8.1] - 2026-12-16
 
 完成设计文档 §6.2 B 档中的 **B5：多语言补全（日 / 韩 / 繁体中文）**。界面语言从 4 种扩展到 7 种，控制台与 WPF 图形界面同步。

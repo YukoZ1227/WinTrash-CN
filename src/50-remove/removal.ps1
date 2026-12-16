@@ -6,6 +6,11 @@ function Remove-SelectedFindings {
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backupDir = Join-Path $PSScriptRoot "WinTrashBackups\$timestamp"
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    # [C4] Ghi snapshot 'truoc khi don' (chi doc, khong duoc lam that bai)
+    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    try {
+        [void](Save-SnapshotState -Root $snapRoot -Label 'pre-clean' -Items @($Selected) -Note $timestamp)
+    } catch { }
     $log = [System.Collections.Generic.List[string]]::new()
     $ok = 0; $fail = 0
     $isAdmin = Test-IsAdmin
@@ -217,6 +222,10 @@ function Remove-SelectedFindings {
     }
 
     Set-Content -LiteralPath (Join-Path $backupDir 'cleanup.log') -Value $log -Encoding UTF8
+    # [C4] Ghi snapshot 'sau khi don' de doi chieu
+    try {
+        [void](Save-SnapshotState -Root $snapRoot -Label 'post-clean' -Items @($Selected) -Note $timestamp)
+    } catch { }
     Write-Host ''
     Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
     if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }

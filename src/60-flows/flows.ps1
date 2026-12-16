@@ -133,7 +133,7 @@ function Invoke-FlowScan {
         Write-Host ''
         Write-C ('  ' + $L.ScanNonAdminHint) -Color Yellow
     }
-    Request-MultiUserScan -L $L
+    if ($script:ScanOtherUsers) { Request-MultiUserScan -L $L -Auto } else { Request-MultiUserScan -L $L }
     Invoke-AllScans -L $L
     Show-ScanSummary -L $L
     Save-ScanHistoryAndDiff -L $L
@@ -244,6 +244,95 @@ function Invoke-FlowCleanResume {
     Remove-SelectedFindings -Selected $selected -L $L
 }
 
+function Invoke-FlowHealth {
+    param([hashtable]$L)
+    # [C2] 一键体检：基础清理 -> 深度清理 -> 安全审计（CLI 等价入口，GUI 为主）
+    if ($script:ScanOtherUsers) { Request-MultiUserScan -L $L -Auto } else { Request-MultiUserScan -L $L }
+    Invoke-AllScans -L $L
+    $report = @(Get-HealthReport -Items @($script:findings))
+    Write-Host ''
+    Write-Host $L.HealthTitle -ForegroundColor Cyan
+    $total = 0
+    foreach ($rep in $report) {
+        $total = $total + [int]$rep.Count
+        $risk = Get-HealthRiskLabel -Risk ([string]$rep.Risk) -L $L
+        Write-Host ('  ' + (Get-HealthStepTitle -Step $rep -L $L) + '  [' + $risk + ']') -ForegroundColor Cyan
+        $desc = Get-HealthStepDesc -Step $rep -L $L
+        if ($desc) { Write-Host ('    ' + $desc) -ForegroundColor DarkGray }
+        Write-Host (('    ' + [string]$L.HealthStepSummary) -f ([int]$rep.Count), ([double]$rep.SizeMB), ([int]$rep.Removable))
+        foreach ($it in @($rep.Items)) {
+            Write-Host ('      - [' + [string]$it.Category + '] ' + [string]$it.Name + ' -> ' + [string]$it.Target)
+        }
+    }
+    Write-Host ''
+    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; return }
+    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; return }
+    foreach ($rep in $report) {
+        if (-not [bool]$rep.Cleanable) { continue }
+        $targets = @(@($rep.Items) | Where-Object { [string]$_.RemoveKind -ne 'None' })
+        if ($targets.Count -eq 0) { continue }
+        $ans = Read-Host (([string]$L.HealthCleanStep) -f $targets.Count)
+        if ($ans -notmatch '^[yY]') { continue }
+        Remove-SelectedFindings -Selected $targets -L $L
+    }
+    Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
+}
+
+function Invoke-FlowSnapshot {
+    param([hashtable]$L)
+    # [C4] 快照对比与回滚中心（CLI 等价入口，GUI 为主）
+    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    $snaps = @(Get-SnapshotList -Root $snapRoot)
+    Write-Host ''
+    Write-Host $L.SnapshotTitle -ForegroundColor Cyan
+    Write-Host ('  ' + [string]$L.SnapshotIntro) -ForegroundColor DarkGray
+    if ($snaps.Count -eq 0) {
+        Write-Host $L.SnapshotEmpty -ForegroundColor Yellow
+    } else {
+        Write-Host ('  ' + [string]$L.SnapshotDiffTitle) -ForegroundColor Cyan
+        if ($snaps.Count -lt 2) {
+            Write-Host ('    ' + [string]$L.SnapshotNoDiff) -ForegroundColor DarkGray
+        } else {
+            $oldSnap = Get-SnapshotDetail -Path $snaps[1].Path
+            $newSnap = Get-SnapshotDetail -Path $snaps[0].Path
+            if ($null -ne $oldSnap -and $null -ne $newSnap) {
+                $cmp = Compare-SnapshotState -Old $oldSnap -New $newSnap
+                Write-Host ('    ' + (([string]$L.SnapshotAdded) -f @($cmp.Added).Count)) -ForegroundColor Green
+                Write-Host ('    ' + (([string]$L.SnapshotRemoved) -f @($cmp.Removed).Count)) -ForegroundColor Yellow
+                Write-Host ('    ' + (([string]$L.SnapshotKept) -f [int]$cmp.Kept)) -ForegroundColor DarkGray
+                Write-Host ('    ' + (([string]$L.SnapshotSysChanged) -f @($cmp.SystemChanges).Count)) -ForegroundColor DarkGray
+                foreach ($sc in @($cmp.SystemChanges)) {
+                    Write-Host ('      - ' + [string]$sc.Name + ': ' + [string]$sc.Old + ' -> ' + [string]$sc.New) -ForegroundColor DarkGray
+                }
+            }
+        }
+        foreach ($s in $snaps) {
+            Write-Host ('    ' + [string]$s.Name + '  ' + [string]$s.Date + '  ' + [string]$s.Label + '  ' + [string]$s.Total + ' items') -ForegroundColor Gray
+        }
+    }
+
+    Write-Host ''
+    Write-Host ('  ' + [string]$L.SnapshotBatchTitle) -ForegroundColor Cyan
+    $batches = @(Get-BackupBatchInfo -Root (Join-Path $PSScriptRoot 'WinTrashBackups'))
+    if ($batches.Count -eq 0) {
+        Write-Host ('    ' + [string]$L.SnapshotBatchEmpty) -ForegroundColor Yellow
+        return
+    }
+    for ($bi = 0; $bi -lt [Math]::Min($batches.Count, 15); $bi++) {
+        $b = $batches[$bi]
+        Write-Host ('    {0}. {1}  ({2} items, {3} reg, {4} task)' -f ($bi + 1), [string]$b.Name, [int]$b.Items, [int]$b.Reg, [int]$b.Tasks) -ForegroundColor Gray
+    }
+    if (-not (Test-Interactive)) { Write-Host $L.NoInteract -ForegroundColor Yellow; return }
+    Write-Host ('  ' + (([string]$L.SnapshotRollbackAsk) -f [string]$batches[0].Name)) -ForegroundColor Yellow
+    $choice = Read-Host '>'
+    $sel = 0
+    if (-not [int]::TryParse($choice, [ref]$sel) -or $sel -lt 1 -or $sel -gt $batches.Count) { return }
+    $dir = [string]$batches[$sel - 1].Dir
+    $r = Invoke-BatchRollback -Dir $dir
+    Write-Host ''
+    Write-Host (([string]$L.SnapshotRollbackDone) -f [int]$r.Ok, [int]$r.Fail) -ForegroundColor $(if ([int]$r.Fail) { 'Yellow' } else { 'Green' })
+}
+
 function Invoke-FlowRestore {
     param([hashtable]$L)
     $backupRoot = Join-Path $PSScriptRoot 'WinTrashBackups'
@@ -352,40 +441,7 @@ function Invoke-FlowTemp {
     Write-Host ($L.TempDone -f [math]::Round($freedBytes / 1MB, 0), $deleted) -ForegroundColor Green
 }
 
-function Invoke-FlowSchedule {
-    param([hashtable]$L)
-    $taskName = 'WinTrash Monthly Scan'
-    $exists = $null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)
-    if ($exists) {
-        if (Test-Interactive) {
-            $answer = Read-Host $L.SchedAskRemove
-            if ($answer -match '^[yY]') {
-                & schtasks.exe /Delete /TN $taskName /F 2>$null | Out-Null
-                Write-Host $L.SchedRemoved -ForegroundColor Green
-            }
-        } else {
-            Write-Host $L.SchedAskRemove -ForegroundColor Yellow
-        }
-        return
-    }
-    # $PSCommandPath (không hardcode tên file): user đổi tên script (vd "WinTrash (1).ps1")
-    # thì task vẫn trỏ đúng file đang chạy; schtasks không validate /TR nên trỏ sai
-    # là fail im lặng vĩnh viễn dù báo tạo thành công
-    $scriptPath = $PSCommandPath
-    $tr = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{0}\" -Language {1} -Role User -Action scan' -f $scriptPath, $script:Language
-    # PS 7.3+ mặc định PSNativeCommandArgumentPassing='Windows' sẽ escape LẠI chuỗi \"
-    # thành \\\" -> task lưu literal \" quanh đường dẫn và không bao giờ chạy được.
-    # Ép 'Legacy' trong scope con để giữ đúng hành vi PS 5.1 (trên 5.1 gán biến này vô hại).
-    & {
-        $PSNativeCommandArgumentPassing = 'Legacy'
-        schtasks.exe /Create /SC MONTHLY /D 1 /ST 09:03 /TN $taskName /TR $tr /F 2>$null
-    } | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host ($L.SchedCreated -f $taskName) -ForegroundColor Green
-    } else {
-        Write-Host ("× schtasks exit code {0}" -f $LASTEXITCODE) -ForegroundColor Red
-    }
-}
+# [B3] Invoke-FlowSchedule chuyển sang src/70-extras/schedule.ps1 (cấu hình được)
 
 function Invoke-FlowDownloads {
     param([hashtable]$L)

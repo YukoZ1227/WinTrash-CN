@@ -43,9 +43,9 @@ function Export-FindingsCsv {
     return $list.Count
 }
 
-function Export-FindingsJson {
-    # [A2] 导出为结构化 JSON（供脚本消费：CI / 自建看板 / 二次统计）
-    param([string]$Path, $Findings = $null)
+function Get-FindingsJsonDocument {
+    # [B6] 构造 JSON 文档（Export-FindingsJson 与静默模式共用同一 schema）
+    param($Findings = $null)
     if ($null -eq $Findings) { $Findings = $script:findings }
     $list = @($Findings)
     $items = @(foreach ($f in $list) {
@@ -71,7 +71,7 @@ function Export-FindingsJson {
             sizeMB = [math]::Round((($g.Group | Measure-Object SizeMB -Sum).Sum), 2)
         }
     })
-    $doc = [ordered]@{
+    return [ordered]@{
         tool        = "WinTrash-CN"
         version     = [string]$script:WinTrashVersion
         generatedAt = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
@@ -81,8 +81,14 @@ function Export-FindingsJson {
         categories  = $cats
         findings    = $items
     }
+}
+
+function Export-FindingsJson {
+    # [A2] 导出为结构化 JSON（供脚本消费：CI / 自建看板 / 二次统计）
+    param([string]$Path, $Findings = $null)
+    $doc = Get-FindingsJsonDocument -Findings $Findings
     [System.IO.File]::WriteAllText($Path, ($doc | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($true)))
-    return $items.Count
+    return @($doc.findings).Count
 }
 
 function Invoke-FlowExport {

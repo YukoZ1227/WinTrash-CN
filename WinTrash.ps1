@@ -23,6 +23,9 @@
       - Mọi thao tác xóa đều backup (.reg / .xml / Recycle Bin / log)
       - [Developer] Quét cache toolchain + cài DevRadar, Claudefy (có spinner)
       - Sắp xếp Downloads an toàn (chỉ file rời ở gốc, chọn nhóm, có Undo)
+      - Mặc định mở GIAO DIỆN ĐỒ HỌA (WPF); dùng -NoGui để vào menu console
+      - [B3] Lịch quét tự động cấu hình được (wintrash.schedule.json) — cả ở GUI
+      - [B6] Chế độ im lặng -Quiet: chỉ xuất JSON ra stdout (dành cho CI / script)
 
 .PARAMETER Language
     vi | en | zh | ru | ja | ko | zh-TW - bỏ qua bước hỏi ngôn ngữ.
@@ -34,9 +37,23 @@
     Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
     install-devradar | install-claudefy (ram không tương tác luôn chạy chế độ nhẹ)
 
+.PARAMETER Quiet
+    Chỉ dùng cùng -Action scan: chế độ im lặng [B6]. Không in gì ra console,
+    chỉ trả về đúng một JSON (stdout) để CI / script tiêu thụ. Chỉ đọc, không xóa gì.
+
+.PARAMETER NoGui
+    Không mở GUI: quay lại menu console (mặc định chạy không có -Action sẽ mở GUI).
+
+.PARAMETER QuietPath
+    Ghi thêm bản JSON của chế độ im lặng vào file này (tùy chọn).
+
+.PARAMETER ScanOtherUsers
+    Quét luôn hồ sơ của user khác (cần chạy với quyền Administrator).
+
 .EXAMPLE
     .\WinTrash.ps1
     .\WinTrash.ps1 -Language vi -Role Developer -Action scan
+    .\WinTrash.ps1 -Language en -Action scan -Quiet
 
 .NOTES
     Giấy phép MIT. Tương thích Windows PowerShell 5.1 và PowerShell 7+.
@@ -48,8 +65,12 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui')]
-    [string]$Action
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui')]
+    [string]$Action,
+    [switch]$Quiet,
+    [string]$QuietPath,
+    [switch]$ScanOtherUsers,
+    [switch]$NoGui
 )
 
 $ErrorActionPreference = 'Continue'
@@ -58,7 +79,8 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.8.1'
+$script:WinTrashVersion = [version]'1.8.6'
+$script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 
 # ════════════════════════════ I18N ════════════════════════════
@@ -87,7 +109,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ di chuyển  Space chọn  A hết  N bỏ  F lọc mức độ  I ẩn vĩnh viễn  Enter xác nhận  Esc hủy'
         MenuTemp    = 'Dọn file tạm an toàn (Temp > 24 giờ)'
         MenuRestore = 'Khôi phục từ backup (hoàn tác lần dọn trước)'
-        MenuSched   = 'Bật/tắt lịch quét tự động hàng tháng'
+        MenuSched   = 'Cấu hình lịch quét tự động'
+        MenuHealth = 'Kiểm tra sức khoẻ một chạm (dọn cơ bản → dọn sâu → kiểm tra bảo mật)'
+        HealthTitle = 'BÁO CÁO KIỂM TRA SỨC KHOẺ'
+        HealthBasic = 'Bước 1 · Dọn cơ bản'
+        HealthDeep = 'Bước 2 · Dọn sâu'
+        HealthAudit = 'Bước 3 · Kiểm tra bảo mật'
+        HealthBasicDesc = 'Rủi ro thấp: thư mục rỗng, quy tắc tường lửa / mục tự khởi động / lối tắt hỏng, App Paths còn sót.'
+        HealthDeepDesc = 'Rủi ro trung bình: sót lại sau gỡ cài đặt, registry của hãng, tiện ích trình duyệt, PATH / biến môi trường hỏng, sót lại Docker / WSL.'
+        HealthAuditDesc = 'Rủi ro cao: IFEO, ngoại lệ Defender, native message, giao thức URL, scheduled task, dịch vụ, chứng thư root. Chỉ kiểm tra, không tự dọn.'
+        HealthStepSummary = '{0} mục · khoảng {1} MB · dọn được {2} mục'
+        HealthCleanable = 'dọn được'
+        HealthAuditOnly = 'chỉ kiểm tra'
+        HealthRiskLow = 'Rủi ro thấp'
+        HealthRiskMedium = 'Rủi ro trung bình'
+        HealthRiskHigh = 'Rủi ro cao'
+        HealthCleanStep = 'Dọn {0} mục của bước này? [y/N]'
+        HealthDone = 'Kiểm tra xong: {0} mục cần xử lý.'
+        HealthNothing = 'Kiểm tra xong: không có mục nào cần xử lý.'
+        MenuSnapshot = 'So sánh ảnh chụp & hoàn tác (snapshot)'
+        SnapshotTitle = 'Trung tâm so sánh ảnh chụp & hoàn tác'
+        SnapshotIntro = 'Mỗi lần dọn tự lưu ảnh chụp trạng thái hệ thống; so sánh khác biệt hoặc hoàn tác toàn bộ một lần dọn.'
+        SnapshotEmpty = 'Chưa có ảnh chụp. Hãy chạy một lần dọn.'
+        SnapshotDiffTitle = 'So sánh hai ảnh chụp gần nhất'
+        SnapshotAdded = 'thêm {0} mục'
+        SnapshotRemoved = 'mất {0} mục'
+        SnapshotKept = 'giữ {0} mục'
+        SnapshotSysChanged = 'trạng thái hệ thống đổi {0} mục'
+        SnapshotBatchTitle = 'Các lần dọn có thể hoàn tác'
+        SnapshotBatchEmpty = 'Không có lần dọn nào để hoàn tác.'
+        SnapshotRollbackAsk = 'Hoàn tác toàn bộ {0}? Registry / scheduled task / PATH sẽ được khôi phục. [y/N]'
+        SnapshotRollbackDone = 'Hoàn tác xong: {0} thành công, {1} thất bại.'
+        SnapshotNoDiff = 'Cần ít nhất hai ảnh chụp để so sánh.'
         IgnoredHidden = 'Đã ẩn {0} mục theo danh sách bỏ qua (wintrash.ignore.json)'
         DiffFirst   = 'Lần quét đầu tiên đã được lưu để so sánh cho lần sau.'
         DiffNew     = 'So với lần quét {0}: +{1} mục mới, {2} mục đã biến mất'
@@ -98,9 +151,30 @@ $i18n = @{
         TempConfirm = 'Xóa {0:N0} MB file tạm cũ? [y/N]'
         TempDone    = 'Đã giải phóng {0:N0} MB ({1} file).'
         TempNothing = 'Không có file tạm cũ nào đáng kể.'
-        SchedCreated= 'Đã tạo lịch quét hàng tháng: task "{0}" (ngày 1, 09:03).'
+        SchedCreated= 'Đã tạo lịch quét: task "{0}" ({1}).'
         SchedRemoved= 'Đã xóa lịch quét hàng tháng.'
         SchedAskRemove = 'Lịch quét đã tồn tại. Xóa nó? [y/N]'
+        SchedTitle    = 'Lịch quét tự động'
+        SchedCfgTask  = 'Tên task'
+        SchedCfgFreq  = 'Tần suất'
+        SchedCfgDay   = 'Ngày trong tháng'
+        SchedCfgWeek  = 'Thứ trong tuần'
+        SchedCfgTime  = 'Giờ'
+        SchedCfgOther = 'Quét user khác'
+        SchedState    = 'Trạng thái task'
+        SchedExists   = 'đang tồn tại'
+        SchedNotExists= 'chưa tạo'
+        SchedOptCreate= 'Tạo / cập nhật task theo cấu hình hiện tại'
+        SchedOptDelete= 'Xóa task'
+        SchedOptFreq  = 'Đổi tần suất'
+        SchedOptDay   = 'Đổi ngày'
+        SchedOptTime  = 'Đổi giờ'
+        SchedOptName  = 'Đổi tên task'
+        SchedOptOther = 'Bật/tắt quét user khác'
+        SchedFreqs    = @{ monthly='Hàng tháng'; weekly='Hàng tuần'; daily='Hàng ngày' }
+        SchedWeekdays = @{ '0'='Chủ nhật'; '1'='Thứ hai'; '2'='Thứ ba'; '3'='Thứ tư'; '4'='Thứ năm'; '5'='Thứ sáu'; '6'='Thứ bảy' }
+        SchedNoDay    = 'Lịch hàng ngày không có ngày trong tháng.'
+        QuietBadAction= '-Quiet chỉ dùng cùng -Action scan.'
         Back        = 'Quay lại'
         MenuSwitch  = 'Đổi ngôn ngữ / vai trò'
         UpdateCheck = 'Đang kiểm tra phiên bản mới...'
@@ -245,7 +319,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ move  Space toggle  A all  N none  F filter severity  I ignore forever  Enter confirm  Esc cancel'
         MenuTemp    = 'Safe temp cleanup (Temp files > 24h)'
         MenuRestore = 'Restore from backup (undo previous cleanup)'
-        MenuSched   = 'Enable/disable monthly auto-scan'
+        MenuSched   = 'Configure the automatic scan schedule'
+        MenuHealth = 'One-click health check (basic → deep → security audit)'
+        HealthTitle = 'ONE-CLICK HEALTH CHECK'
+        HealthBasic = 'Step 1 · Basic cleanup'
+        HealthDeep = 'Step 2 · Deep cleanup'
+        HealthAudit = 'Step 3 · Security audit'
+        HealthBasicDesc = 'Low risk: empty folders, broken firewall rules / startup items / shortcuts, App Paths leftovers.'
+        HealthDeepDesc = 'Medium risk: uninstall leftovers, vendor registry, browser extension leftovers, invalid PATH / env vars, Docker / WSL leftovers.'
+        HealthAuditDesc = 'High risk: IFEO, Defender exclusions, native messages, URL protocols, scheduled tasks, services, root certificates. Audit only - never auto-cleaned.'
+        HealthStepSummary = '{0} items · about {1} MB · {2} cleanable'
+        HealthCleanable = 'cleanable'
+        HealthAuditOnly = 'audit only'
+        HealthRiskLow = 'Low risk'
+        HealthRiskMedium = 'Medium risk'
+        HealthRiskHigh = 'High risk'
+        HealthCleanStep = 'Clean the {0} items of this step? [y/N]'
+        HealthDone = 'Health check done: {0} items need attention.'
+        HealthNothing = 'Health check done: nothing needs attention.'
+        MenuSnapshot = 'Snapshot compare & rollback'
+        SnapshotTitle = 'Snapshot compare & rollback center'
+        SnapshotIntro = 'Every clean writes a system state snapshot; compare two of them or roll back an entire clean batch.'
+        SnapshotEmpty = 'No snapshot yet. Run a clean once.'
+        SnapshotDiffTitle = 'Compare the two latest snapshots'
+        SnapshotAdded = '{0} items added'
+        SnapshotRemoved = '{0} items gone'
+        SnapshotKept = '{0} items kept'
+        SnapshotSysChanged = '{0} system state changes'
+        SnapshotBatchTitle = 'Clean batches that can be rolled back'
+        SnapshotBatchEmpty = 'No batch to roll back.'
+        SnapshotRollbackAsk = 'Roll back the whole batch {0}? Registry / scheduled tasks / PATH will be restored. [y/N]'
+        SnapshotRollbackDone = 'Rollback done: {0} OK, {1} failed.'
+        SnapshotNoDiff = 'At least two snapshots are needed for a comparison.'
         IgnoredHidden = '{0} items hidden by ignore list (wintrash.ignore.json)'
         DiffFirst   = 'First scan saved as baseline for future comparison.'
         DiffNew     = 'Compared to scan {0}: +{1} new items, {2} items gone'
@@ -256,9 +361,30 @@ $i18n = @{
         TempConfirm = 'Delete {0:N0} MB of old temp files? [y/N]'
         TempDone    = 'Freed {0:N0} MB ({1} files).'
         TempNothing = 'No significant old temp files.'
-        SchedCreated= 'Monthly scan scheduled: task "{0}" (day 1, 09:03).'
+        SchedCreated= 'Scan schedule created: task "{0}" ({1}).'
         SchedRemoved= 'Monthly scan schedule removed.'
         SchedAskRemove = 'Schedule already exists. Remove it? [y/N]'
+        SchedTitle    = 'Scheduled scan task'
+        SchedCfgTask  = 'Task name'
+        SchedCfgFreq  = 'Schedule'
+        SchedCfgDay   = 'Day of month'
+        SchedCfgWeek  = 'Day of week'
+        SchedCfgTime  = 'Time'
+        SchedCfgOther = 'Scan other users'
+        SchedState    = 'Task state'
+        SchedExists   = 'exists'
+        SchedNotExists= 'not created'
+        SchedOptCreate= 'Create / update task with current settings'
+        SchedOptDelete= 'Delete task'
+        SchedOptFreq  = 'Change frequency'
+        SchedOptDay   = 'Change day'
+        SchedOptTime  = 'Change time'
+        SchedOptName  = 'Change task name'
+        SchedOptOther = 'Toggle scanning other users'
+        SchedFreqs    = @{ monthly='Monthly'; weekly='Weekly'; daily='Daily' }
+        SchedWeekdays = @{ '0'='Sunday'; '1'='Monday'; '2'='Tuesday'; '3'='Wednesday'; '4'='Thursday'; '5'='Friday'; '6'='Saturday' }
+        SchedNoDay    = 'A daily schedule has no day-of-month setting.'
+        QuietBadAction= '-Quiet can only be used together with -Action scan.'
         Back        = 'Back'
         MenuSwitch  = 'Change language / role'
         UpdateCheck = 'Checking for updates...'
@@ -403,7 +529,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ 移动  空格 选择  A 全选  N 全不选  F 按级别筛选  I 永久忽略  Enter 确认  Esc 取消'
         MenuTemp    = '安全清理临时文件（超过 24 小时）'
         MenuRestore = '从备份恢复（撤销上次清理）'
-        MenuSched   = '启用/禁用每月自动扫描'
+        MenuSched   = '配置自动扫描计划'
+        MenuHealth = '一键体检（基础清理 → 深度清理 → 安全审计）'
+        HealthTitle = '一键体检报告'
+        HealthBasic = '第 1 步 · 基础清理'
+        HealthDeep = '第 2 步 · 深度清理'
+        HealthAudit = '第 3 步 · 安全审计'
+        HealthBasicDesc = '低风险：空目录、失效的防火墙规则 / 启动项 / 快捷方式、App Paths 残留。'
+        HealthDeepDesc = '中风险：卸载残留、厂商注册表、浏览器扩展残留、无效 PATH / 环境变量、Docker / WSL 残留。'
+        HealthAuditDesc = '高风险：映像劫持、Defender 排除项、原生消息、URL 协议、计划任务、服务、根证书。只审计，不自动清理。'
+        HealthStepSummary = '{0} 项 · 约 {1} MB · 可清理 {2} 项'
+        HealthCleanable = '可清理'
+        HealthAuditOnly = '仅审计'
+        HealthRiskLow = '低风险'
+        HealthRiskMedium = '中风险'
+        HealthRiskHigh = '高风险'
+        HealthCleanStep = '要清理这一步的 {0} 项吗？[y/N]'
+        HealthDone = '体检完成：共发现 {0} 项可处理。'
+        HealthNothing = '体检完成：没有发现需要处理的项目。'
+        MenuSnapshot = '快照对比与回滚'
+        SnapshotTitle = '快照对比与回滚中心'
+        SnapshotIntro = '每次清理都会自动落一份系统状态快照；可对比差异，或把一次清理整批回滚。'
+        SnapshotEmpty = '还没有快照。先执行一次清理。'
+        SnapshotDiffTitle = '对比最近两次快照'
+        SnapshotAdded = '新增 {0} 项'
+        SnapshotRemoved = '消失 {0} 项'
+        SnapshotKept = '保留 {0} 项'
+        SnapshotSysChanged = '系统状态变化 {0} 处'
+        SnapshotBatchTitle = '可整批回滚的清理批次'
+        SnapshotBatchEmpty = '没有可回滚的批次。'
+        SnapshotRollbackAsk = '整批回滚 {0}？注册表 / 计划任务 / PATH 会被还原。[y/N]'
+        SnapshotRollbackDone = '回滚完成：成功 {0} 项，失败 {1} 项。'
+        SnapshotNoDiff = '至少需要两份快照才能对比。'
         IgnoredHidden = '已按忽略列表隐藏 {0} 项 (wintrash.ignore.json)'
         DiffFirst   = '首次扫描已保存，供下次对比。'
         DiffNew     = '与 {0} 的扫描相比：新增 {1} 项，消失 {2} 项'
@@ -414,9 +571,30 @@ $i18n = @{
         TempConfirm = '删除 {0:N0} MB 旧临时文件？[y/N]'
         TempDone    = '已释放 {0:N0} MB（{1} 个文件）。'
         TempNothing = '没有明显的旧临时文件。'
-        SchedCreated= '已创建每月扫描计划：任务 "{0}"（1 号 09:03）。'
+        SchedCreated= '已创建扫描计划：任务 "{0}"（{1}）。'
         SchedRemoved= '已删除每月扫描计划。'
         SchedAskRemove = '计划已存在。删除它？[y/N]'
+        SchedTitle    = '自动扫描计划'
+        SchedCfgTask  = '任务名称'
+        SchedCfgFreq  = '频率'
+        SchedCfgDay   = '每月第几日'
+        SchedCfgWeek  = '星期几'
+        SchedCfgTime  = '时间'
+        SchedCfgOther = '扫描其他用户'
+        SchedState    = '任务状态'
+        SchedExists   = '已存在'
+        SchedNotExists= '尚未创建'
+        SchedOptCreate= '按当前配置创建 / 更新任务'
+        SchedOptDelete= '删除任务'
+        SchedOptFreq  = '修改频率'
+        SchedOptDay   = '修改日期'
+        SchedOptTime  = '修改时间'
+        SchedOptName  = '修改任务名称'
+        SchedOptOther = '切换是否扫描其他用户'
+        SchedFreqs    = @{ monthly='每月'; weekly='每周'; daily='每天' }
+        SchedWeekdays = @{ '0'='星期日'; '1'='星期一'; '2'='星期二'; '3'='星期三'; '4'='星期四'; '5'='星期五'; '6'='星期六' }
+        SchedNoDay    = '每日计划没有「每月第几日」设置。'
+        QuietBadAction= '-Quiet 只能与 -Action scan 一起使用。'
         Back        = '返回'
         MenuSwitch  = '更改语言 / 角色'
         UpdateCheck = '正在检查更新...'
@@ -561,7 +739,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ 移動  Space 選択切替  A 全選択  N 全解除  F 重要度で絞り込み  I 永久に無視  Enter 確定  Esc キャンセル'
         MenuTemp    = '一時ファイルの安全な削除（24 時間より古い Temp）'
         MenuRestore = 'バックアップから復元（前回のクリーンを元に戻す）'
-        MenuSched   = '自動スキャンの有効化/無効化'
+        MenuSched   = '自動スキャンスケジュールの設定'
+        MenuHealth = 'ワンクリック健全性チェック（基本クリーン → 詳細クリーン → セキュリティ監査）'
+        HealthTitle = 'ワンクリック健全性チェック'
+        HealthBasic = 'ステップ 1 · 基本クリーン'
+        HealthDeep = 'ステップ 2 · 詳細クリーン'
+        HealthAudit = 'ステップ 3 · セキュリティ監査'
+        HealthBasicDesc = '低リスク: 空のフォルダ、無効なファイアウォール規則 / スタートアップ / ショートカット、App Paths の残留。'
+        HealthDeepDesc = '中リスク: アンインストール残留、ベンダーのレジストリ、ブラウザ拡張の残留、不正な PATH / 環境変数、Docker / WSL の残留。'
+        HealthAuditDesc = '高リスク: IFEO、Defender の除外項目、ネイティブメッセージ、URL プロトコル、タスクスケジューラ、サービス、ルート証明書。監査のみで自動削除は行いません。'
+        HealthStepSummary = '{0} 件 · 約 {1} MB · 削除可能 {2} 件'
+        HealthCleanable = '削除可能'
+        HealthAuditOnly = '監査のみ'
+        HealthRiskLow = '低リスク'
+        HealthRiskMedium = '中リスク'
+        HealthRiskHigh = '高リスク'
+        HealthCleanStep = 'このステップの {0} 件を削除しますか？[y/N]'
+        HealthDone = 'チェック完了: 要対応 {0} 件。'
+        HealthNothing = 'チェック完了: 要対応の項目はありません。'
+        MenuSnapshot = 'スナップショット比較とロールバック'
+        SnapshotTitle = 'スナップショット比較・ロールバックセンター'
+        SnapshotIntro = 'クリーンごとにシステム状態のスナップショットを保存します。差分を比較、またはクリーン全体をロールバックできます。'
+        SnapshotEmpty = 'スナップショットはまだありません。クリーンを 1 回実行してください。'
+        SnapshotDiffTitle = '直近 2 件のスナップショット比較'
+        SnapshotAdded = '{0} 件追加'
+        SnapshotRemoved = '{0} 件消失'
+        SnapshotKept = '{0} 件保持'
+        SnapshotSysChanged = 'システム状態の変化 {0} 件'
+        SnapshotBatchTitle = 'ロールバックできるクリーン履歴'
+        SnapshotBatchEmpty = 'ロールバックできる履歴はありません。'
+        SnapshotRollbackAsk = '{0} をまとめてロールバックしますか？レジストリ / タスク / PATH を復元します。[y/N]'
+        SnapshotRollbackDone = 'ロールバック完了: 成功 {0}、失敗 {1}。'
+        SnapshotNoDiff = '比較にはスナップショットが 2 件以上必要です。'
         IgnoredHidden = '無視リストにより {0} 件を非表示 (wintrash.ignore.json)'
         DiffFirst   = '初回スキャンを基準として保存しました。'
         DiffNew     = 'スキャン {0} との比較: 新規 {1} 件、消えた {2} 件'
@@ -575,6 +784,27 @@ $i18n = @{
         SchedCreated= '自動スキャンをスケジュールしました: タスク "{0}"（{1}）。'
         SchedRemoved= '自動スキャンのスケジュールを削除しました。'
         SchedAskRemove = 'スケジュールは既に存在します。削除しますか？[y/N]'
+        SchedTitle    = '自動スキャンスケジュール'
+        SchedCfgTask  = 'タスク名'
+        SchedCfgFreq  = '頻度'
+        SchedCfgDay   = '日付'
+        SchedCfgWeek  = '曜日'
+        SchedCfgTime  = '時刻'
+        SchedCfgOther = '他のユーザーもスキャン'
+        SchedState    = 'タスクの状態'
+        SchedExists   = '存在'
+        SchedNotExists= '未作成'
+        SchedOptCreate= '現在の設定でタスクを作成 / 更新'
+        SchedOptDelete= 'タスクを削除'
+        SchedOptFreq  = '頻度を変更'
+        SchedOptDay   = '日付を変更'
+        SchedOptTime  = '時刻を変更'
+        SchedOptName  = 'タスク名を変更'
+        SchedOptOther = '他ユーザースキャンの切り替え'
+        SchedFreqs    = @{ monthly='毎月'; weekly='毎週'; daily='毎日' }
+        SchedWeekdays = @{ '0'='日曜日'; '1'='月曜日'; '2'='火曜日'; '3'='水曜日'; '4'='木曜日'; '5'='金曜日'; '6'='土曜日' }
+        SchedNoDay    = '毎日のスケジュールには日付設定がありません。'
+        QuietBadAction= '-Quiet は -Action scan とのみ併用できます。'
         Back        = '戻る'
         MenuSwitch  = '言語 / モードを変更'
         UpdateCheck = '更新を確認しています...'
@@ -719,7 +949,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ 이동  Space 선택  A 전체  N 없음  F 심각도 필터  I 영구 무시  Enter 확인  Esc 취소'
         MenuTemp    = '임시 파일 안전 정리 (24시간 지난 Temp)'
         MenuRestore = '백업에서 복원 (이전 정리 되돌리기)'
-        MenuSched   = '자동 검사 사용/사용 안 함'
+        MenuSched   = '자동 검사 일정 설정'
+        MenuHealth = '원클릭 상태 점검 (기본 정리 → 심화 정리 → 보안 감사)'
+        HealthTitle = '원클릭 상태 점검 보고서'
+        HealthBasic = '1단계 · 기본 정리'
+        HealthDeep = '2단계 · 심화 정리'
+        HealthAudit = '3단계 · 보안 감사'
+        HealthBasicDesc = '낮은 위험: 빈 폴더, 끊어진 방화벽 규칙 / 시작 항목 / 바로 가기, App Paths 잔여물.'
+        HealthDeepDesc = '중간 위험: 삭제 후 잔여물, 벤더 레지스트리, 브라우저 확장 잔여물, 잘못된 PATH / 환경 변수, Docker / WSL 잔여물.'
+        HealthAuditDesc = '높은 위험: IFEO, Defender 제외 항목, 네이티브 메시지, URL 프로토콜, 예약 작업, 서비스, 루트 인증서. 감사만 수행하며 자동 정리하지 않습니다.'
+        HealthStepSummary = '{0}개 · 약 {1} MB · 정리 가능 {2}개'
+        HealthCleanable = '정리 가능'
+        HealthAuditOnly = '감사만'
+        HealthRiskLow = '낮은 위험'
+        HealthRiskMedium = '중간 위험'
+        HealthRiskHigh = '높은 위험'
+        HealthCleanStep = '이 단계의 {0}개를 정리할까요? [y/N]'
+        HealthDone = '점검 완료: 확인 필요 {0}개.'
+        HealthNothing = '점검 완료: 확인할 항목이 없습니다.'
+        MenuSnapshot = '스냅샷 비교 및 롤백'
+        SnapshotTitle = '스냅샷 비교 및 롤백 센터'
+        SnapshotIntro = '정리할 때마다 시스템 상태 스냅샷을 저장합니다. 두 스냅샷을 비교하거나 정리 전체를 롤백할 수 있습니다.'
+        SnapshotEmpty = '아직 스냅샷이 없습니다. 정리를 한 번 실행하세요.'
+        SnapshotDiffTitle = '최근 스냅샷 2개 비교'
+        SnapshotAdded = '{0}개 추가'
+        SnapshotRemoved = '{0}개 사라짐'
+        SnapshotKept = '{0}개 유지'
+        SnapshotSysChanged = '시스템 상태 변경 {0}건'
+        SnapshotBatchTitle = '롤백 가능한 정리 기록'
+        SnapshotBatchEmpty = '롤백할 정리 기록이 없습니다.'
+        SnapshotRollbackAsk = '{0} 기록을 전체 롤백할까요? 레지스트리 / 작업 / PATH가 복원됩니다. [y/N]'
+        SnapshotRollbackDone = '롤백 완료: 성공 {0}, 실패 {1}.'
+        SnapshotNoDiff = '비교하려면 스냅샷이 2개 이상 필요합니다.'
         IgnoredHidden = '무시 목록으로 {0} 개 항목 숨김 (wintrash.ignore.json)'
         DiffFirst   = '첫 검사를 기준으로 저장했습니다.'
         DiffNew     = '검사 {0} 와 비교: 새 항목 {1} 개, 사라진 항목 {2} 개'
@@ -733,6 +994,27 @@ $i18n = @{
         SchedCreated= '자동 검사를 예약했습니다: 작업 "{0}" ({1}).'
         SchedRemoved= '자동 검사 예약을 삭제했습니다.'
         SchedAskRemove = '예약이 이미 있습니다. 삭제할까요? [y/N]'
+        SchedTitle    = '자동 검사 일정'
+        SchedCfgTask  = '작업 이름'
+        SchedCfgFreq  = '주기'
+        SchedCfgDay   = '일(날짜)'
+        SchedCfgWeek  = '요일'
+        SchedCfgTime  = '시간'
+        SchedCfgOther = '다른 사용자 검사'
+        SchedState    = '작업 상태'
+        SchedExists   = '존재함'
+        SchedNotExists= '없음'
+        SchedOptCreate= '현재 설정으로 작업 생성 / 갱신'
+        SchedOptDelete= '작업 삭제'
+        SchedOptFreq  = '주기 변경'
+        SchedOptDay   = '날짜 변경'
+        SchedOptTime  = '시간 변경'
+        SchedOptName  = '작업 이름 변경'
+        SchedOptOther = '다른 사용자 검사 켜기/끄기'
+        SchedFreqs    = @{ monthly='매월'; weekly='매주'; daily='매일' }
+        SchedWeekdays = @{ '0'='일요일'; '1'='월요일'; '2'='화요일'; '3'='수요일'; '4'='목요일'; '5'='금요일'; '6'='토요일' }
+        SchedNoDay    = '매일 일정에는 날짜 설정이 없습니다.'
+        QuietBadAction= '-Quiet 은 -Action scan 과만 함께 쓸 수 있습니다.'
         Back        = '뒤로'
         MenuSwitch  = '언어 / 모드 변경'
         UpdateCheck = '업데이트 확인 중...'
@@ -878,7 +1160,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ 移動  空白鍵 選擇  A 全選  N 全不選  F 依等級篩選  I 永久忽略  Enter 確認  Esc 取消'
         MenuTemp    = '安全清理暫存檔（超過 24 小時）'
         MenuRestore = '從備份還原（復原上次清理）'
-        MenuSched   = '啟用/停用自動掃描'
+        MenuSched   = '設定自動掃描排程'
+        MenuHealth = '一鍵體檢（基礎清理 → 深度清理 → 安全稽核）'
+        HealthTitle = '一鍵體檢報告'
+        HealthBasic = '步驟 1 · 基礎清理'
+        HealthDeep = '步驟 2 · 深度清理'
+        HealthAudit = '步驟 3 · 安全稽核'
+        HealthBasicDesc = '低風險：空目錄、無效的防火牆規則 / 開機啟動項 / 捷徑、App Paths 殘留。'
+        HealthDeepDesc = '中風險：解除安裝殘留、廠商登錄、瀏覽器擴充功能殘留、無效 PATH / 環境變數、Docker / WSL 殘留。'
+        HealthAuditDesc = '高風險：映像劫持、Defender 排除項、原生訊息、URL 通訊協定、排程工作、服務、根憑證。僅稽核，不自動清理。'
+        HealthStepSummary = '{0} 項 · 約 {1} MB · 可清理 {2} 項'
+        HealthCleanable = '可清理'
+        HealthAuditOnly = '僅稽核'
+        HealthRiskLow = '低風險'
+        HealthRiskMedium = '中風險'
+        HealthRiskHigh = '高風險'
+        HealthCleanStep = '要清理這個步驟的 {0} 項嗎？[y/N]'
+        HealthDone = '體檢完成：共發現 {0} 項需要處理。'
+        HealthNothing = '體檢完成：沒有發現需要處理的項目。'
+        MenuSnapshot = '快照對比與回滾'
+        SnapshotTitle = '快照對比與回滾中心'
+        SnapshotIntro = '每次清理都會自動落一份系統狀態快照；可對比差異，或把一次清理整批回滾。'
+        SnapshotEmpty = '還沒有快照。先執行一次清理。'
+        SnapshotDiffTitle = '對比最近兩次快照'
+        SnapshotAdded = '新增 {0} 項'
+        SnapshotRemoved = '消失 {0} 項'
+        SnapshotKept = '保留 {0} 項'
+        SnapshotSysChanged = '系統狀態變化 {0} 處'
+        SnapshotBatchTitle = '可整批回滾的清理批次'
+        SnapshotBatchEmpty = '沒有可回滾的批次。'
+        SnapshotRollbackAsk = '整批回滾 {0}？註冊表 / 工作排程 / PATH 會被還原。[y/N]'
+        SnapshotRollbackDone = '回滾完成：成功 {0} 項，失敗 {1} 項。'
+        SnapshotNoDiff = '至少需要兩份快照才能對比。'
         IgnoredHidden = '已依忽略清單隱藏 {0} 項（wintrash.ignore.json）'
         DiffFirst   = '首次掃描已儲存，供下次比對。'
         DiffNew     = '與 {0} 的掃描相比：新增 {1} 項，消失 {2} 項'
@@ -892,6 +1205,27 @@ $i18n = @{
         SchedCreated= '已建立自動掃描排程：工作「{0}」（{1}）。'
         SchedRemoved= '已刪除自動掃描排程。'
         SchedAskRemove = '排程已存在。要刪除嗎？[y/N]'
+        SchedTitle    = '自動掃描排程'
+        SchedCfgTask  = '工作名稱'
+        SchedCfgFreq  = '頻率'
+        SchedCfgDay   = '每月第幾日'
+        SchedCfgWeek  = '星期幾'
+        SchedCfgTime  = '時間'
+        SchedCfgOther = '掃描其他使用者'
+        SchedState    = '工作狀態'
+        SchedExists   = '已存在'
+        SchedNotExists= '尚未建立'
+        SchedOptCreate= '依目前設定建立 / 更新工作'
+        SchedOptDelete= '刪除工作'
+        SchedOptFreq  = '變更頻率'
+        SchedOptDay   = '變更日期'
+        SchedOptTime  = '變更時間'
+        SchedOptName  = '變更工作名稱'
+        SchedOptOther = '切換是否掃描其他使用者'
+        SchedFreqs    = @{ monthly='每月'; weekly='每週'; daily='每天' }
+        SchedWeekdays = @{ '0'='星期日'; '1'='星期一'; '2'='星期二'; '3'='星期三'; '4'='星期四'; '5'='星期五'; '6'='星期六' }
+        SchedNoDay    = '每日排程沒有「每月第幾日」設定。'
+        QuietBadAction= '-Quiet 只能與 -Action scan 一起使用。'
         Back        = '返回'
         MenuSwitch  = '變更語言 / 角色'
         UpdateCheck = '正在檢查更新...'
@@ -1036,7 +1370,38 @@ $i18n = @{
         PickerHelp  = '↑/↓ перемещение  Пробел выбор  A все  N ничего  F фильтр  I игнорировать  Enter подтвердить  Esc отмена'
         MenuTemp    = 'Безопасная очистка Temp (файлы старше 24 ч)'
         MenuRestore = 'Восстановление из бэкапа (откат прошлой очистки)'
-        MenuSched   = 'Вкл/выкл ежемесячное автосканирование'
+        MenuSched   = 'Настройка расписания автосканирования'
+        MenuHealth = 'Проверка состояния в один клик (базовая очистка → глубокая очистка → аудит безопасности)'
+        HealthTitle = 'ОТЧЁТ ПРОВЕРКИ СОСТОЯНИЯ'
+        HealthBasic = 'Шаг 1 · Базовая очистка'
+        HealthDeep = 'Шаг 2 · Глубокая очистка'
+        HealthAudit = 'Шаг 3 · Аудит безопасности'
+        HealthBasicDesc = 'Низкий риск: пустые папки, битые правила брандмауэра / автозагрузки / ярлыки, остатки App Paths.'
+        HealthDeepDesc = 'Средний риск: остатки после удаления программ, реестр вендоров, расширения браузеров, неверные PATH / переменные среды, остатки Docker / WSL.'
+        HealthAuditDesc = 'Высокий риск: IFEO, исключения Defender, native-сообщения, URL-протоколы, задачи планировщика, службы, корневые сертификаты. Только аудит - автоматическая очистка не выполняется.'
+        HealthStepSummary = '{0} элементов · около {1} MB · очищается {2}'
+        HealthCleanable = 'очищается'
+        HealthAuditOnly = 'только аудит'
+        HealthRiskLow = 'Низкий риск'
+        HealthRiskMedium = 'Средний риск'
+        HealthRiskHigh = 'Высокий риск'
+        HealthCleanStep = 'Очистить {0} элементов этого шага? [y/N]'
+        HealthDone = 'Проверка завершена: {0} элементов требуют внимания.'
+        HealthNothing = 'Проверка завершена: ничего не требует внимания.'
+        MenuSnapshot = 'Сравнение снимков и откат'
+        SnapshotTitle = 'Центр сравнения снимков и отката'
+        SnapshotIntro = 'Каждая очистка сохраняет снимок состояния системы; сравните два снимка или откатите очистку целиком.'
+        SnapshotEmpty = 'Снимков пока нет. Выполните очистку один раз.'
+        SnapshotDiffTitle = 'Сравнение двух последних снимков'
+        SnapshotAdded = 'добавлено {0}'
+        SnapshotRemoved = 'пропало {0}'
+        SnapshotKept = 'сохранено {0}'
+        SnapshotSysChanged = 'изменений состояния системы {0}'
+        SnapshotBatchTitle = 'Очистки, которые можно откатить'
+        SnapshotBatchEmpty = 'Нет очисток для отката.'
+        SnapshotRollbackAsk = 'Откатить очистку {0} целиком? Реестр / задачи / PATH будут восстановлены. [y/N]'
+        SnapshotRollbackDone = 'Откат завершён: {0} успешно, {1} с ошибкой.'
+        SnapshotNoDiff = 'Для сравнения нужно минимум два снимка.'
         IgnoredHidden = 'Скрыто {0} пунктов по списку игнорирования (wintrash.ignore.json)'
         DiffFirst   = 'Первое сканирование сохранено для будущего сравнения.'
         DiffNew     = 'По сравнению со сканом {0}: +{1} новых, {2} исчезло'
@@ -1047,9 +1412,30 @@ $i18n = @{
         TempConfirm = 'Удалить {0:N0} МБ старых временных файлов? [y/N]'
         TempDone    = 'Освобождено {0:N0} МБ ({1} файлов).'
         TempNothing = 'Значимых старых временных файлов нет.'
-        SchedCreated= 'Ежемесячное сканирование создано: задача "{0}" (1-е число, 09:03).'
+        SchedCreated= 'Расписание сканирования создано: задача "{0}" ({1}).'
         SchedRemoved= 'Расписание удалено.'
         SchedAskRemove = 'Расписание уже существует. Удалить? [y/N]'
+        SchedTitle    = 'Расписание автосканирования'
+        SchedCfgTask  = 'Имя задачи'
+        SchedCfgFreq  = 'Периодичность'
+        SchedCfgDay   = 'День месяца'
+        SchedCfgWeek  = 'День недели'
+        SchedCfgTime  = 'Время'
+        SchedCfgOther = 'Сканировать других пользователей'
+        SchedState    = 'Состояние задачи'
+        SchedExists   = 'существует'
+        SchedNotExists= 'не создана'
+        SchedOptCreate= 'Создать / обновить задачу по текущим настройкам'
+        SchedOptDelete= 'Удалить задачу'
+        SchedOptFreq  = 'Изменить периодичность'
+        SchedOptDay   = 'Изменить день'
+        SchedOptTime  = 'Изменить время'
+        SchedOptName  = 'Изменить имя задачи'
+        SchedOptOther = 'Переключить сканирование других пользователей'
+        SchedFreqs    = @{ monthly='Ежемесячно'; weekly='Еженедельно'; daily='Ежедневно' }
+        SchedWeekdays = @{ '0'='Воскресенье'; '1'='Понедельник'; '2'='Вторник'; '3'='Среда'; '4'='Четверг'; '5'='Пятница'; '6'='Суббота' }
+        SchedNoDay    = 'У ежедневного расписания нет дня месяца.'
+        QuietBadAction= '-Quiet можно использовать только вместе с -Action scan.'
         Back        = 'Назад'
         MenuSwitch  = 'Сменить язык / роль'
         UpdateCheck = 'Проверка обновлений...'
@@ -1330,6 +1716,7 @@ function Write-LangFallbackNotice {
 # ════════════════════════ CONSOLE HELPERS ════════════════════════
 
 function Test-Interactive {
+    if ($script:QuietMode) { return $false }   # [B6] chế độ im lặng không bao giờ hỏi
     try { return -not [Console]::IsInputRedirected } catch { return $false }
 }
 
@@ -1483,6 +1870,7 @@ function Start-ScanSpinner {
        cập nhật text qua hashtable đồng bộ. Trả về handle để Stop. #>
     param([string]$Text)
     if ($env:WINTRASH_GUI -eq '1') { return $null }
+    if ($script:QuietMode) { return $null }   # [B6] spinner ghi thẳng console, che Write-Host không được
     $redirected = $false
     try { $redirected = [Console]::IsOutputRedirected } catch {}
     if ($redirected) { return $null }   # pipeline/CI: không animation
@@ -1559,6 +1947,7 @@ function Invoke-WithSpinnerPaused {
 function Show-Spinner {
     # Spinner ngắn mang tính khởi động (cosmetic)
     param([string]$Label, [int]$Cycles = 8)
+    if ($script:QuietMode) { return }   # [B6] không vẽ animation khởi động
     $frames = '⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'
     for ($n = 0; $n -lt $Cycles; $n++) {
         Write-Host "`r" -NoNewline
@@ -3430,6 +3819,11 @@ function Remove-SelectedFindings {
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backupDir = Join-Path $PSScriptRoot "WinTrashBackups\$timestamp"
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    # [C4] Ghi snapshot 'truoc khi don' (chi doc, khong duoc lam that bai)
+    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    try {
+        [void](Save-SnapshotState -Root $snapRoot -Label 'pre-clean' -Items @($Selected) -Note $timestamp)
+    } catch { }
     $log = [System.Collections.Generic.List[string]]::new()
     $ok = 0; $fail = 0
     $isAdmin = Test-IsAdmin
@@ -3641,6 +4035,10 @@ function Remove-SelectedFindings {
     }
 
     Set-Content -LiteralPath (Join-Path $backupDir 'cleanup.log') -Value $log -Encoding UTF8
+    # [C4] Ghi snapshot 'sau khi don' de doi chieu
+    try {
+        [void](Save-SnapshotState -Root $snapRoot -Label 'post-clean' -Items @($Selected) -Note $timestamp)
+    } catch { }
     Write-Host ''
     Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
     if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }
@@ -3672,6 +4070,331 @@ $scanModules = @(
     @{ Name = 'CnVendor';  Fn = { Invoke-ScanCnVendor } }
 )
 
+# ════════════════════════════ SNAPSHOT CENTER (C4) ════════════════════════════
+# [WinTrash-CN][C4] 快照对比与回滚中心：清理前后系统状态快照 + 整批回滚。
+# 本模块只做「状态采集 / 快照存取 / 差异对比 / 整批回滚」，不写 console —— GUI 与 CLI 共用。
+
+function Get-SnapshotCategories {
+    # 按类别统计数量（有序），用于快照里的小结与差异对比
+    param([object[]]$Items)
+    $map = [ordered]@{}
+    foreach ($it in @($Items)) {
+        if ($null -eq $it) { continue }
+        $c = [string]$it.Category
+        if (-not $map.Contains($c)) { $map[$c] = 0 }
+        $map[$c] = [int]$map[$c] + 1
+    }
+    return $map
+}
+
+function Get-SnapshotFindingState {
+    # 一组发现项的「状态摘要」：总数 / 占用 / 分类计数 / 稳定 ID 列表
+    param([object[]]$Items)
+    $list = @($Items | Where-Object { $null -ne $_ })
+    $size = 0.0
+    $ids = New-Object System.Collections.Generic.List[string]
+    foreach ($it in $list) {
+        $size += [double]$it.SizeMB
+        [void]$ids.Add(('{0}|{1}|{2}' -f [string]$it.Category, [string]$it.Name, [string]$it.Target))
+    }
+    return [pscustomobject]@{
+        Total = $list.Count
+        SizeMB = [math]::Round($size, 1)
+        Categories = Get-SnapshotCategories -Items $list
+        Ids = $ids.ToArray()
+    }
+}
+
+function Get-SnapshotSystemState {
+    # 采集「系统状态」：PATH、服务数、计划任务数、防火墙规则数（只读）
+    param([switch]$Light)
+    $state = [ordered]@{ PathUser = ''; PathMachine = ''; Services = 0; Tasks = 0; Firewall = 0 }
+    try { $state.PathUser = [string](Get-RawRegValue -Hive 'HKCU' -SubKey 'Environment' -ValueName 'Path') } catch { }
+    try { $state.PathMachine = [string](Get-RawRegValue -Hive 'HKLM' -SubKey 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ValueName 'Path') } catch { }
+    try { $state.Services = @(Get-Service -ErrorAction SilentlyContinue).Count } catch { }
+    try { $state.Tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue).Count } catch { }
+    if (-not $Light) {
+        try { $state.Firewall = @(Get-NetFirewallRule -ErrorAction SilentlyContinue).Count } catch { }
+    }
+    return [pscustomobject]$state
+}
+
+function Save-SnapshotState {
+    # 落一份快照到 WinTrashSnapshots/snap_*.json，返回摘要对象
+    param([string]$Root, [string]$Label, [object[]]$Items, [string]$Note = '', [switch]$Light)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashSnapshots' }
+    if (-not (Test-Path -LiteralPath $Root)) { New-Item -ItemType Directory -Path $Root -Force | Out-Null }
+    $stamp = (Get-Date -Format 'yyyyMMdd_HHmmss')
+    $snap = [pscustomobject]@{
+        Schema = 'wintrash-snapshot/1'
+        Stamp = $stamp
+        Date = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+        Label = [string]$Label
+        Note = [string]$Note
+        Findings = Get-SnapshotFindingState -Items $Items
+        System = Get-SnapshotSystemState -Light:$Light
+    }
+    $file = Join-Path $Root ("snap_{0}.json" -f $stamp)
+    $snap | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file -Encoding UTF8
+    return [pscustomobject]@{
+        Path = $file; Name = (Split-Path $file -Leaf); Date = $snap.Date; Label = [string]$Label
+        Note = [string]$Note; Total = [int]$snap.Findings.Total; SizeMB = [double]$snap.Findings.SizeMB
+    }
+}
+
+function Get-SnapshotList {
+    # 列出全部快照（新的在前）；损坏文件自动跳过
+    param([string]$Root)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashSnapshots' }
+    $out = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $Root)) { return $out.ToArray() }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Root -Filter 'snap_*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+        try {
+            $d = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
+            [void]$out.Add([pscustomobject]@{
+                Path = $f.FullName; Name = $f.Name; Date = [string]$d.Date; Label = [string]$d.Label
+                Note = [string]$d.Note; Total = [int]$d.Findings.Total; SizeMB = [double]$d.Findings.SizeMB
+                PathUser = [string]$d.System.PathUser; PathMachine = [string]$d.System.PathMachine
+                Services = [int]$d.System.Services; Tasks = [int]$d.System.Tasks; Firewall = [int]$d.System.Firewall
+            })
+        } catch { }
+    }
+    return $out.ToArray()
+}
+
+function Get-SnapshotDetail {
+    # 读回单份快照的原始对象（对比用）
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try { return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json) } catch { return $null }
+}
+
+function Compare-SnapshotState {
+    # 对比两份快照：新增 / 消失 / 保留 + 系统状态变化
+    param($Old, $New)
+    $idsOld = @(@($Old.Findings.Ids) | ForEach-Object { [string]$_ })
+    $idsNew = @(@($New.Findings.Ids) | ForEach-Object { [string]$_ })
+    $added = New-Object System.Collections.Generic.List[string]
+    foreach ($id in $idsNew) { if ($idsOld -notcontains $id) { [void]$added.Add($id) } }
+    $removed = New-Object System.Collections.Generic.List[string]
+    foreach ($id in $idsOld) { if ($idsNew -notcontains $id) { [void]$removed.Add($id) } }
+    $sys = New-Object System.Collections.Generic.List[object]
+    foreach ($k in @('PathUser', 'PathMachine', 'Services', 'Tasks', 'Firewall')) {
+        $o = [string]$Old.System.$k
+        $n = [string]$New.System.$k
+        if ($o -ne $n) {
+            [void]$sys.Add([pscustomobject]@{ Name = [string]$k; Old = $o; New = $n })
+        }
+    }
+    $catAdded = [ordered]@{}
+    foreach ($id in $added) { $c = ($id -split '\|')[0]; if (-not $catAdded.Contains($c)) { $catAdded[$c] = 0 }; $catAdded[$c] = [int]$catAdded[$c] + 1 }
+    $catRemoved = [ordered]@{}
+    foreach ($id in $removed) { $c = ($id -split '\|')[0]; if (-not $catRemoved.Contains($c)) { $catRemoved[$c] = 0 }; $catRemoved[$c] = [int]$catRemoved[$c] + 1 }
+    return [pscustomobject]@{
+        TotalOld = [int]$Old.Findings.Total; TotalNew = [int]$New.Findings.Total
+        Added = $added.ToArray(); Removed = $removed.ToArray()
+        Kept = [math]::Max(0, $idsOld.Count - $removed.Count)
+        SystemChanges = $sys.ToArray()
+        CategoryAdded = $catAdded; CategoryRemoved = $catRemoved
+    }
+}
+
+function Remove-SnapshotState {
+    # 删除一份快照文件
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try { Remove-Item -LiteralPath $Path -Force -ErrorAction Stop; return $true } catch { return $false }
+}
+
+function Get-BackupBatchInfo {
+    # 备份批次清单：可整批回滚的清理记录
+    param([string]$Root)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    $out = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $Root)) { return $out.ToArray() }
+    foreach ($d in @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+        $files = @(Get-ChildItem -LiteralPath $d.FullName -File -Recurse -ErrorAction SilentlyContinue)
+        $bytes = 0.0
+        foreach ($f in $files) { $bytes += [double]$f.Length }
+        $reg = @($files | Where-Object { $_.Extension -eq '.reg' }).Count
+        $xml = @($files | Where-Object { $_.Extension -eq '.xml' }).Count
+        $logFile = Join-Path $d.FullName 'cleanup.log'
+        $items = 0
+        if (Test-Path -LiteralPath $logFile) {
+            try { $items = @((Get-Content -LiteralPath $logFile) | Where-Object { $_ -match '^OK' }).Count } catch { $items = 0 }
+        }
+        [void]$out.Add([pscustomobject]@{
+            Dir = $d.FullName; Name = $d.Name; Files = $files.Count; Reg = $reg; Tasks = $xml
+            Items = $items; SizeMB = [math]::Round($bytes / 1MB, 1); HasLog = (Test-Path -LiteralPath $logFile)
+        })
+    }
+    return $out.ToArray()
+}
+
+function Invoke-BatchRollback {
+    # 整批回滚：把一个备份目录里的注册表 / 计划任务 / PATH 全部还原
+    param([string]$Dir, [scriptblock]$Progress = $null)
+    $ok = 0; $fail = 0
+    if ([string]::IsNullOrWhiteSpace($Dir) -or -not (Test-Path -LiteralPath $Dir)) {
+        return [pscustomobject]@{ Ok = 0; Fail = 1; Detail = 'missing-dir' }
+    }
+    foreach ($regFile in @(Get-ChildItem -LiteralPath $Dir -Filter '*.reg' -File -ErrorAction SilentlyContinue)) {
+        try {
+            & reg.exe import $regFile.FullName 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { $ok++ } else { $fail++ }
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = (('OK   ' + [string]$regFile.Name)) } }
+        } catch {
+            $fail++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL ' + [string]$regFile.Name) } }
+        }
+    }
+    $manifest = Join-Path $Dir 'tasks_manifest.txt'
+    if (Test-Path -LiteralPath $manifest) {
+        foreach ($line in @(Get-Content -LiteralPath $manifest)) {
+            $parts = @([string]$line -split '\|')
+            if ($parts.Count -lt 3) { continue }
+            $xmlPath = Join-Path $Dir $parts[0]
+            if (-not (Test-Path -LiteralPath $xmlPath)) { continue }
+            try {
+                Register-ScheduledTask -Xml (Get-Content -LiteralPath $xmlPath -Raw) -TaskPath $parts[1] -TaskName $parts[2] -Force -ErrorAction Stop | Out-Null
+                $ok++
+                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   task ' + $parts[1] + $parts[2]) } }
+            } catch {
+                $fail++
+                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL task ' + $parts[2]) } }
+        }
+    }
+    }
+    foreach ($scope in @('Machine', 'User')) {
+        $pathFile = Join-Path $Dir ('PATH_' + $scope + '.txt')
+        if (-not (Test-Path -LiteralPath $pathFile)) { continue }
+        try {
+            $raw = (Get-Content -LiteralPath $pathFile -Raw).TrimEnd([char]13, [char]10)
+            $subKey = 'Environment'
+            if ($scope -eq 'Machine') { $subKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
+            $root = [Microsoft.Win32.Registry]::CurrentUser
+            if ($scope -eq 'Machine') { $root = [Microsoft.Win32.Registry]::LocalMachine }
+            $key = $root.OpenSubKey($subKey, $true)
+            try { $key.SetValue('Path', $raw, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
+            $ok++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   PATH ' + $scope) } }
+        } catch {
+            $fail++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL PATH ' + $scope) } }
+        }
+    }
+    return [pscustomobject]@{ Ok = $ok; Fail = $fail }
+}
+# ════════════════════════════ HEALTH CHECK (C2) ════════════════════════════
+# [WinTrash-CN][C2] 一键体检：把扫描结果分成三步（基础清理 / 深度清理 / 安全审计）
+# 本模块只做「分组 + 风险评级」，不写 console —— GUI 与 CLI 共用同一套逻辑。
+
+function Get-HealthSteps {
+    # 三步体检的定义（分类 -> 步骤）。改这里 = 改体检的分组策略。
+    return @(
+        [pscustomobject]@{
+            Id = 'basic'
+            Categories = @('Folders', 'Firewall', 'Startup', 'Shortcuts', 'AppPaths')
+            Risk = 'Low'
+            Cleanable = $true
+        }
+        [pscustomobject]@{
+            Id = 'deep'
+            Categories = @('Uninstall', 'CnVendor', 'VendorReg', 'BrowserExt', 'Path', 'EnvVars', 'Docker', 'WSL')
+            Risk = 'Medium'
+            Cleanable = $true
+        }
+        [pscustomobject]@{
+            Id = 'audit'
+            Categories = @('IFEO', 'Defender', 'NativeMsg', 'Protocols', 'Tasks', 'Services', 'Certs')
+            Risk = 'High'
+            Cleanable = $false
+        }
+    )
+}
+
+function Get-HealthStepItems {
+    param($Step, [object[]]$Items)
+    if ($null -eq $Step) { return @() }
+    $set = @{}
+    foreach ($c in @($Step.Categories)) { $set[[string]$c] = $true }
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($it in @($Items)) {
+        if ($null -eq $it) { continue }
+        if ($set.ContainsKey([string]$it.Category)) { [void]$out.Add($it) }
+    }
+    return $out.ToArray()
+}
+
+function Get-HealthStepSummary {
+    param($Step, [object[]]$Items)
+    $list = @(Get-HealthStepItems -Step $Step -Items $Items)
+    $size = 0.0
+    $high = 0; $medium = 0; $info = 0; $removable = 0
+    foreach ($it in $list) {
+        $size += [double]$it.SizeMB
+        $sev = [string]$it.Severity
+        if ($sev -eq 'High') { $high++ } elseif ($sev -eq 'Medium') { $medium++ } else { $info++ }
+        if ([string]$it.RemoveKind -ne 'None') { $removable++ }
+    }
+    return [pscustomobject]@{
+        Id = [string]$Step.Id
+        Risk = [string]$Step.Risk
+        Cleanable = [bool]$Step.Cleanable
+        Count = $list.Count
+        SizeMB = [math]::Round($size, 1)
+        High = $high
+        Medium = $medium
+        Info = $info
+        Removable = $removable
+        Categories = @($Step.Categories)
+        Items = $list
+    }
+}
+
+function Get-HealthReport {
+    param([object[]]$Items)
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($s in @(Get-HealthSteps)) {
+        [void]$out.Add((Get-HealthStepSummary -Step $s -Items $Items))
+    }
+    return $out.ToArray()
+}
+
+function Get-HealthRiskLabel {
+    # 语言无关的兜底：GUI / CLI 各自传自己的语言表进来
+    param([string]$Risk, [hashtable]$L)
+    if ($null -ne $L) {
+        if ($Risk -eq 'Low' -and $L.ContainsKey('HealthRiskLow')) { return [string]$L.HealthRiskLow }
+        if ($Risk -eq 'Medium' -and $L.ContainsKey('HealthRiskMedium')) { return [string]$L.HealthRiskMedium }
+        if ($Risk -eq 'High' -and $L.ContainsKey('HealthRiskHigh')) { return [string]$L.HealthRiskHigh }
+    }
+    return $Risk
+}
+
+function Get-HealthStepTitle {
+    param($Step, [hashtable]$L)
+    $id = [string]$Step.Id
+    if ($null -ne $L) {
+        if ($id -eq 'basic' -and $L.ContainsKey('HealthBasic')) { return [string]$L.HealthBasic }
+        if ($id -eq 'deep' -and $L.ContainsKey('HealthDeep')) { return [string]$L.HealthDeep }
+        if ($id -eq 'audit' -and $L.ContainsKey('HealthAudit')) { return [string]$L.HealthAudit }
+    }
+    return $id
+}
+
+function Get-HealthStepDesc {
+    param($Step, [hashtable]$L)
+    $id = [string]$Step.Id
+    if ($null -ne $L) {
+        if ($id -eq 'basic' -and $L.ContainsKey('HealthBasicDesc')) { return [string]$L.HealthBasicDesc }
+        if ($id -eq 'deep' -and $L.ContainsKey('HealthDeepDesc')) { return [string]$L.HealthDeepDesc }
+        if ($id -eq 'audit' -and $L.ContainsKey('HealthAuditDesc')) { return [string]$L.HealthAuditDesc }
+    }
+    return ''
+}
 function Invoke-AllScans {
     param([hashtable]$L)
     $script:findings.Clear()
@@ -3807,7 +4530,7 @@ function Invoke-FlowScan {
         Write-Host ''
         Write-C ('  ' + $L.ScanNonAdminHint) -Color Yellow
     }
-    Request-MultiUserScan -L $L
+    if ($script:ScanOtherUsers) { Request-MultiUserScan -L $L -Auto } else { Request-MultiUserScan -L $L }
     Invoke-AllScans -L $L
     Show-ScanSummary -L $L
     Save-ScanHistoryAndDiff -L $L
@@ -3918,6 +4641,95 @@ function Invoke-FlowCleanResume {
     Remove-SelectedFindings -Selected $selected -L $L
 }
 
+function Invoke-FlowHealth {
+    param([hashtable]$L)
+    # [C2] 一键体检：基础清理 -> 深度清理 -> 安全审计（CLI 等价入口，GUI 为主）
+    if ($script:ScanOtherUsers) { Request-MultiUserScan -L $L -Auto } else { Request-MultiUserScan -L $L }
+    Invoke-AllScans -L $L
+    $report = @(Get-HealthReport -Items @($script:findings))
+    Write-Host ''
+    Write-Host $L.HealthTitle -ForegroundColor Cyan
+    $total = 0
+    foreach ($rep in $report) {
+        $total = $total + [int]$rep.Count
+        $risk = Get-HealthRiskLabel -Risk ([string]$rep.Risk) -L $L
+        Write-Host ('  ' + (Get-HealthStepTitle -Step $rep -L $L) + '  [' + $risk + ']') -ForegroundColor Cyan
+        $desc = Get-HealthStepDesc -Step $rep -L $L
+        if ($desc) { Write-Host ('    ' + $desc) -ForegroundColor DarkGray }
+        Write-Host (('    ' + [string]$L.HealthStepSummary) -f ([int]$rep.Count), ([double]$rep.SizeMB), ([int]$rep.Removable))
+        foreach ($it in @($rep.Items)) {
+            Write-Host ('      - [' + [string]$it.Category + '] ' + [string]$it.Name + ' -> ' + [string]$it.Target)
+        }
+    }
+    Write-Host ''
+    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; return }
+    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; return }
+    foreach ($rep in $report) {
+        if (-not [bool]$rep.Cleanable) { continue }
+        $targets = @(@($rep.Items) | Where-Object { [string]$_.RemoveKind -ne 'None' })
+        if ($targets.Count -eq 0) { continue }
+        $ans = Read-Host (([string]$L.HealthCleanStep) -f $targets.Count)
+        if ($ans -notmatch '^[yY]') { continue }
+        Remove-SelectedFindings -Selected $targets -L $L
+    }
+    Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
+}
+
+function Invoke-FlowSnapshot {
+    param([hashtable]$L)
+    # [C4] 快照对比与回滚中心（CLI 等价入口，GUI 为主）
+    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    $snaps = @(Get-SnapshotList -Root $snapRoot)
+    Write-Host ''
+    Write-Host $L.SnapshotTitle -ForegroundColor Cyan
+    Write-Host ('  ' + [string]$L.SnapshotIntro) -ForegroundColor DarkGray
+    if ($snaps.Count -eq 0) {
+        Write-Host $L.SnapshotEmpty -ForegroundColor Yellow
+    } else {
+        Write-Host ('  ' + [string]$L.SnapshotDiffTitle) -ForegroundColor Cyan
+        if ($snaps.Count -lt 2) {
+            Write-Host ('    ' + [string]$L.SnapshotNoDiff) -ForegroundColor DarkGray
+        } else {
+            $oldSnap = Get-SnapshotDetail -Path $snaps[1].Path
+            $newSnap = Get-SnapshotDetail -Path $snaps[0].Path
+            if ($null -ne $oldSnap -and $null -ne $newSnap) {
+                $cmp = Compare-SnapshotState -Old $oldSnap -New $newSnap
+                Write-Host ('    ' + (([string]$L.SnapshotAdded) -f @($cmp.Added).Count)) -ForegroundColor Green
+                Write-Host ('    ' + (([string]$L.SnapshotRemoved) -f @($cmp.Removed).Count)) -ForegroundColor Yellow
+                Write-Host ('    ' + (([string]$L.SnapshotKept) -f [int]$cmp.Kept)) -ForegroundColor DarkGray
+                Write-Host ('    ' + (([string]$L.SnapshotSysChanged) -f @($cmp.SystemChanges).Count)) -ForegroundColor DarkGray
+                foreach ($sc in @($cmp.SystemChanges)) {
+                    Write-Host ('      - ' + [string]$sc.Name + ': ' + [string]$sc.Old + ' -> ' + [string]$sc.New) -ForegroundColor DarkGray
+                }
+            }
+        }
+        foreach ($s in $snaps) {
+            Write-Host ('    ' + [string]$s.Name + '  ' + [string]$s.Date + '  ' + [string]$s.Label + '  ' + [string]$s.Total + ' items') -ForegroundColor Gray
+        }
+    }
+
+    Write-Host ''
+    Write-Host ('  ' + [string]$L.SnapshotBatchTitle) -ForegroundColor Cyan
+    $batches = @(Get-BackupBatchInfo -Root (Join-Path $PSScriptRoot 'WinTrashBackups'))
+    if ($batches.Count -eq 0) {
+        Write-Host ('    ' + [string]$L.SnapshotBatchEmpty) -ForegroundColor Yellow
+        return
+    }
+    for ($bi = 0; $bi -lt [Math]::Min($batches.Count, 15); $bi++) {
+        $b = $batches[$bi]
+        Write-Host ('    {0}. {1}  ({2} items, {3} reg, {4} task)' -f ($bi + 1), [string]$b.Name, [int]$b.Items, [int]$b.Reg, [int]$b.Tasks) -ForegroundColor Gray
+    }
+    if (-not (Test-Interactive)) { Write-Host $L.NoInteract -ForegroundColor Yellow; return }
+    Write-Host ('  ' + (([string]$L.SnapshotRollbackAsk) -f [string]$batches[0].Name)) -ForegroundColor Yellow
+    $choice = Read-Host '>'
+    $sel = 0
+    if (-not [int]::TryParse($choice, [ref]$sel) -or $sel -lt 1 -or $sel -gt $batches.Count) { return }
+    $dir = [string]$batches[$sel - 1].Dir
+    $r = Invoke-BatchRollback -Dir $dir
+    Write-Host ''
+    Write-Host (([string]$L.SnapshotRollbackDone) -f [int]$r.Ok, [int]$r.Fail) -ForegroundColor $(if ([int]$r.Fail) { 'Yellow' } else { 'Green' })
+}
+
 function Invoke-FlowRestore {
     param([hashtable]$L)
     $backupRoot = Join-Path $PSScriptRoot 'WinTrashBackups'
@@ -4026,40 +4838,7 @@ function Invoke-FlowTemp {
     Write-Host ($L.TempDone -f [math]::Round($freedBytes / 1MB, 0), $deleted) -ForegroundColor Green
 }
 
-function Invoke-FlowSchedule {
-    param([hashtable]$L)
-    $taskName = 'WinTrash Monthly Scan'
-    $exists = $null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)
-    if ($exists) {
-        if (Test-Interactive) {
-            $answer = Read-Host $L.SchedAskRemove
-            if ($answer -match '^[yY]') {
-                & schtasks.exe /Delete /TN $taskName /F 2>$null | Out-Null
-                Write-Host $L.SchedRemoved -ForegroundColor Green
-            }
-        } else {
-            Write-Host $L.SchedAskRemove -ForegroundColor Yellow
-        }
-        return
-    }
-    # $PSCommandPath (không hardcode tên file): user đổi tên script (vd "WinTrash (1).ps1")
-    # thì task vẫn trỏ đúng file đang chạy; schtasks không validate /TR nên trỏ sai
-    # là fail im lặng vĩnh viễn dù báo tạo thành công
-    $scriptPath = $PSCommandPath
-    $tr = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{0}\" -Language {1} -Role User -Action scan' -f $scriptPath, $script:Language
-    # PS 7.3+ mặc định PSNativeCommandArgumentPassing='Windows' sẽ escape LẠI chuỗi \"
-    # thành \\\" -> task lưu literal \" quanh đường dẫn và không bao giờ chạy được.
-    # Ép 'Legacy' trong scope con để giữ đúng hành vi PS 5.1 (trên 5.1 gán biến này vô hại).
-    & {
-        $PSNativeCommandArgumentPassing = 'Legacy'
-        schtasks.exe /Create /SC MONTHLY /D 1 /ST 09:03 /TN $taskName /TR $tr /F 2>$null
-    } | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host ($L.SchedCreated -f $taskName) -ForegroundColor Green
-    } else {
-        Write-Host ("× schtasks exit code {0}" -f $LASTEXITCODE) -ForegroundColor Red
-    }
-}
+# [B3] Invoke-FlowSchedule chuyển sang src/70-extras/schedule.ps1 (cấu hình được)
 
 function Invoke-FlowDownloads {
     param([hashtable]$L)
@@ -4999,9 +5778,9 @@ function Export-FindingsCsv {
     return $list.Count
 }
 
-function Export-FindingsJson {
-    # [A2] 导出为结构化 JSON（供脚本消费：CI / 自建看板 / 二次统计）
-    param([string]$Path, $Findings = $null)
+function Get-FindingsJsonDocument {
+    # [B6] 构造 JSON 文档（Export-FindingsJson 与静默模式共用同一 schema）
+    param($Findings = $null)
     if ($null -eq $Findings) { $Findings = $script:findings }
     $list = @($Findings)
     $items = @(foreach ($f in $list) {
@@ -5027,7 +5806,7 @@ function Export-FindingsJson {
             sizeMB = [math]::Round((($g.Group | Measure-Object SizeMB -Sum).Sum), 2)
         }
     })
-    $doc = [ordered]@{
+    return [ordered]@{
         tool        = "WinTrash-CN"
         version     = [string]$script:WinTrashVersion
         generatedAt = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
@@ -5037,8 +5816,14 @@ function Export-FindingsJson {
         categories  = $cats
         findings    = $items
     }
+}
+
+function Export-FindingsJson {
+    # [A2] 导出为结构化 JSON（供脚本消费：CI / 自建看板 / 二次统计）
+    param([string]$Path, $Findings = $null)
+    $doc = Get-FindingsJsonDocument -Findings $Findings
     [System.IO.File]::WriteAllText($Path, ($doc | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($true)))
-    return $items.Count
+    return @($doc.findings).Count
 }
 
 function Invoke-FlowExport {
@@ -5285,6 +6070,77 @@ $script:GuiText = @{
         ExportJsonBtn = '导出 JSON'
         ExportDone = '已导出：{0}'
         ExportNoData = '还没有扫描结果，请先扫描。'
+        NavSchedule = '自动扫描'
+        NavTasks = '清理任务'
+        SideFoot2 = '自动扫描只跑只读扫描`n删除前强制备份'
+        G_Schedule = '[B3]'
+        SchedTitle = '自动扫描计划'
+        SchedIntro = '定时执行「只读扫描」并在脚本目录生成 HTML 报告。任务动作固定为 -Action scan，绝不会自动删除任何东西。'
+        TaskState = '任务状态'
+        TaskKind = '任务类型'
+        TaskReadOnly = '仅扫描'
+        SchedFreq = '频率'
+        SchedDay = '每月第几日'
+        SchedWeek = '星期几'
+        SchedTime = '时间（HH:MM）'
+        SchedTaskName = '任务名称'
+        SchedOtherUsers = '同时扫描其他用户'
+        SaveCfg = '保存配置'
+        ApplyTask = '创建 / 更新任务'
+        DeleteTask = '删除任务'
+        SchedSaved = '配置已保存：{0}'
+        SchedDeleted = '计划任务已删除'
+        SchedFail = '操作失败：{0}'
+        SchedFolder = '打开配置目录'
+        G_Tasks = '[C4]'
+        TaskSub = '清理与恢复会在后台执行，完成后自动回到扫描结果'
+        TaskEmpty = '当前没有正在执行的任务。'
+        Snapshots = '备份快照'
+        TaskDoneToast = '任务完成：{0}'
+        QuietOnlyScan = '静默输出（-Quiet）只支持扫描，界面里的扫描同样是只读的'
+        TasksTitle = '清理任务'
+        SchedCfgTitle = '计划配置'
+        SettingsSchedLabel = '自动扫描计划'
+        SettingsSchedDesc = '设置每月 / 每周 / 每天自动只读扫描，报告生成在脚本目录；任务动作固定为 -Action scan。'
+        SettingsSchedBtn = '打开计划设置'
+        NavHealth = '一键体检'
+        HealthIntro = '分三步体检：基础清理 → 深度清理 → 安全审计。先扫描，再按步处理。'
+        HealthEmpty = '尚未扫描，先点「开始体检」。'
+        HealthRunBtn = '开始体检'
+        HealthRescanBtn = '重新扫描并体检'
+        HealthCleanBtn = '清理本步'
+        HealthStepSummary = '{0} 项 · 约 {1} MB · {2}'
+        HealthRiskLow = '低风险'
+        HealthRiskMedium = '中风险'
+        HealthRiskHigh = '高风险'
+        HealthCleanable = '可清理 {0} 项'
+        HealthAuditOnly = '仅审计，不自动清理'
+        HealthTitle = '一键体检报告'
+        HealthBasic = '第 1 步 · 基础清理'
+        HealthDeep = '第 2 步 · 深度清理'
+        HealthAudit = '第 3 步 · 安全审计'
+        HealthBasicDesc = '低风险：空目录、失效的防火墙规则 / 启动项 / 快捷方式、App Paths 残留。'
+        HealthDeepDesc = '中风险：卸载残留、厂商注册表、浏览器扩展残留、无效 PATH / 环境变量、Docker / WSL 残留。'
+        HealthAuditDesc = '高风险：映像劫持、Defender 排除项、原生消息、URL 协议、计划任务、服务、根证书。只审计，不自动清理。'
+        HealthCleanSelected = '已选中 {0} 项待清理，请在确认面板里确认后再执行'
+        HealthNothing = '这一步没有可清理的项目。'
+        NavSnapshots = '快照回滚'
+        G_Snapshots = '[C4]'
+        SnapTitle = '快照对比与回滚'
+        SnapIntro = '对比清理前后的系统状态快照，或把一次清理整批回滚。'
+        SnapEmpty = '还没有快照。清理一次后会自动生成。'
+        SnapDiffTitle = '最近两次快照对比'
+        SnapAdded = '新增 {0} 项'
+        SnapRemoved = '消失 {0} 项'
+        SnapKept = '保留 {0} 项'
+        SnapSysChanged = '系统状态变化 {0} 处'
+        SnapListTitle = '全部快照'
+        SnapBatchTitle = '可回滚的清理批次'
+        SnapBatchEmpty = '没有可回滚的批次。'
+        SnapRollback = '整批回滚'
+        SnapDelete = '删除'
+        SnapRollbackAsk = '确定整批回滚 {0}？注册表 / 计划任务 / PATH 会被还原。'
+        SnapRollbackDone = '回滚完成：成功 {0} 项，失败 {1} 项。'
         SettingsTitle = '设置'
         SettingsSub = 'WinTrash-CN v{0} · 上游 hasoftware/WinTrash（MIT）'
         LangLabel = '界面语言'
@@ -5397,6 +6253,77 @@ the impact will be summarized here."
         ExportJsonBtn = 'Export JSON'
         ExportDone = 'Exported: {0}'
         ExportNoData = 'No scan results yet. Scan first.'
+        NavSchedule = 'Schedule'
+        NavTasks = 'Tasks'
+        SideFoot2 = 'Scheduled = read-only scan only`nForced backup before deletion'
+        G_Schedule = '[B3]'
+        SchedTitle = 'Scheduled scan'
+        SchedIntro = 'Runs a read-only scan on a timer and writes an HTML report next to the script. The task action is always -Action scan; it never removes anything.'
+        TaskState = 'Task state'
+        TaskKind = 'Action'
+        TaskReadOnly = 'scan only'
+        SchedFreq = 'Frequency'
+        SchedDay = 'Day of month'
+        SchedWeek = 'Day of week'
+        SchedTime = 'Time (HH:MM)'
+        SchedTaskName = 'Task name'
+        SchedOtherUsers = 'Also scan other users'
+        SaveCfg = 'Save settings'
+        ApplyTask = 'Create / update task'
+        DeleteTask = 'Delete task'
+        SchedSaved = 'Settings saved: {0}'
+        SchedDeleted = 'Scheduled task deleted'
+        SchedFail = 'Operation failed: {0}'
+        SchedFolder = 'Open settings folder'
+        G_Tasks = '[C4]'
+        TaskSub = 'Cleaning and restoring run in the background; the view returns when they finish'
+        TaskEmpty = 'Nothing is running right now.'
+        Snapshots = 'Backup snapshots'
+        TaskDoneToast = 'Task finished: {0}'
+        QuietOnlyScan = '-Quiet output only applies to scans; scanning in this window is read-only too'
+        TasksTitle = 'Tasks'
+        SchedCfgTitle = 'Schedule settings'
+        SettingsSchedLabel = 'Automatic scan schedule'
+        SettingsSchedDesc = 'Run a read-only scan monthly / weekly / daily; the report is written next to the script. The task action is always -Action scan.'
+        SettingsSchedBtn = 'Open schedule settings'
+        NavHealth = 'Health check'
+        HealthIntro = 'Three steps: basic cleanup → deep cleanup → security audit. Scan first, then handle step by step.'
+        HealthEmpty = 'Not scanned yet — click “Start health check”.'
+        HealthRunBtn = 'Start health check'
+        HealthRescanBtn = 'Re-scan and check'
+        HealthCleanBtn = 'Clean this step'
+        HealthStepSummary = '{0} items · about {1} MB · {2}'
+        HealthRiskLow = 'Low risk'
+        HealthRiskMedium = 'Medium risk'
+        HealthRiskHigh = 'High risk'
+        HealthCleanable = '{0} cleanable'
+        HealthAuditOnly = 'Audit only — never auto-cleaned'
+        HealthTitle = 'One-click health check'
+        HealthBasic = 'Step 1 · Basic cleanup'
+        HealthDeep = 'Step 2 · Deep cleanup'
+        HealthAudit = 'Step 3 · Security audit'
+        HealthBasicDesc = 'Low risk: empty folders, broken firewall rules / startup items / shortcuts, App Paths leftovers.'
+        HealthDeepDesc = 'Medium risk: uninstall leftovers, vendor registry, browser extension leftovers, invalid PATH / env vars, Docker / WSL leftovers.'
+        HealthAuditDesc = 'High risk: IFEO, Defender exclusions, native messages, URL protocols, scheduled tasks, services, root certificates. Audit only — never auto-cleaned.'
+        HealthCleanSelected = '{0} items selected — confirm in the dialog before running'
+        HealthNothing = 'Nothing to clean in this step.'
+        NavSnapshots = 'Snapshots'
+        G_Snapshots = '[C4]'
+        SnapTitle = 'Snapshot compare & rollback'
+        SnapIntro = 'Compare system state snapshots before and after a clean, or roll back an entire clean batch.'
+        SnapEmpty = 'No snapshot yet. A clean writes one automatically.'
+        SnapDiffTitle = 'Compare the two latest snapshots'
+        SnapAdded = '{0} items added'
+        SnapRemoved = '{0} items gone'
+        SnapKept = '{0} items kept'
+        SnapSysChanged = '{0} system state changes'
+        SnapListTitle = 'All snapshots'
+        SnapBatchTitle = 'Clean batches that can be rolled back'
+        SnapBatchEmpty = 'No batch to roll back.'
+        SnapRollback = 'Roll back'
+        SnapDelete = 'Delete'
+        SnapRollbackAsk = 'Roll back the whole batch {0}? Registry / scheduled tasks / PATH will be restored.'
+        SnapRollbackDone = 'Rollback done: {0} OK, {1} failed.'
         SettingsTitle = 'Settings'
         SettingsSub = 'WinTrash-CN v{0} · upstream hasoftware/WinTrash (MIT)'
         LangLabel = 'Interface language'
@@ -5512,6 +6439,77 @@ $script:GuiText['ja'] = @{
     ExportJsonBtn = 'JSON をエクスポート'
     ExportDone = 'エクスポートしました: {0}'
     ExportNoData = 'スキャン結果がありません。先にスキャンしてください。'
+        NavSchedule = '自動スキャン'
+        NavTasks = 'タスク'
+        SideFoot2 = '自動スキャンは読み取り専用のみ`n削除前に必ずバックアップ'
+        G_Schedule = '[B3]'
+        SchedTitle = '自動スキャンのスケジュール'
+        SchedIntro = '読み取り専用スキャンを定期的に実行し、スクリプトと同じフォルダーに HTML レポートを書き出します。タスクの動作は常に -Action scan で、何も削除しません。'
+        TaskState = 'タスクの状態'
+        TaskKind = '動作'
+        TaskReadOnly = 'スキャンのみ'
+        SchedFreq = '頻度'
+        SchedDay = '毎月の日'
+        SchedWeek = '曜日'
+        SchedTime = '時刻（HH:MM）'
+        SchedTaskName = 'タスク名'
+        SchedOtherUsers = '他のユーザーもスキャン'
+        SaveCfg = '設定を保存'
+        ApplyTask = 'タスクを作成 / 更新'
+        DeleteTask = 'タスクを削除'
+        SchedSaved = '設定を保存しました：{0}'
+        SchedDeleted = 'タスクを削除しました'
+        SchedFail = '操作に失敗しました：{0}'
+        SchedFolder = '設定フォルダーを開く'
+        G_Tasks = '[C4]'
+        TaskSub = 'クリーニングと復元はバックグラウンドで実行され、完了するとスキャン結果に戻ります'
+        TaskEmpty = '実行中のタスクはありません。'
+        Snapshots = 'バックアップのスナップショット'
+        TaskDoneToast = 'タスク完了：{0}'
+        QuietOnlyScan = '-Quiet はスキャンのみです。この画面のスキャンも読み取り専用です'
+        TasksTitle = 'タスク'
+        SchedCfgTitle = 'スケジュール設定'
+        SettingsSchedLabel = '自動スキャンスケジュール'
+        SettingsSchedDesc = '月 / 週 / 日の読み取り専用スキャンを設定します。レポートはスクリプトの隣に生成されます。タスクの動作は常に -Action scan です。'
+        SettingsSchedBtn = 'スケジュール設定を開く'
+        NavHealth = '健全性チェック'
+        HealthIntro = '3 ステップ: 基本クリーン → 詳細クリーン → セキュリティ監査。まずスキャンし、段階ごとに対応します。'
+        HealthEmpty = '未スキャンです。「健全性チェックを開始」を押してください。'
+        HealthRunBtn = '健全性チェックを開始'
+        HealthRescanBtn = '再スキャンしてチェック'
+        HealthCleanBtn = 'このステップを削除'
+        HealthStepSummary = '{0} 件 · 約 {1} MB · {2}'
+        HealthRiskLow = '低リスク'
+        HealthRiskMedium = '中リスク'
+        HealthRiskHigh = '高リスク'
+        HealthCleanable = '削除可能 {0} 件'
+        HealthAuditOnly = '監査のみ（自動削除なし）'
+        HealthTitle = 'ワンクリック健全性チェック'
+        HealthBasic = 'ステップ 1 · 基本クリーン'
+        HealthDeep = 'ステップ 2 · 詳細クリーン'
+        HealthAudit = 'ステップ 3 · セキュリティ監査'
+        HealthBasicDesc = '低リスク: 空のフォルダ、無効なファイアウォール規則 / スタートアップ / ショートカット、App Paths の残留。'
+        HealthDeepDesc = '中リスク: アンインストール残留、ベンダーのレジストリ、ブラウザ拡張の残留、不正な PATH / 環境変数、Docker / WSL の残留。'
+        HealthAuditDesc = '高リスク: IFEO、Defender の除外項目、ネイティブメッセージ、URL プロトコル、タスクスケジューラ、サービス、ルート証明書。監査のみ（自動削除なし）。'
+        HealthCleanSelected = '{0} 件を選択しました。実行前にダイアログで確認してください'
+        HealthNothing = 'このステップに削除できる項目はありません。'
+        NavSnapshots = 'スナップショット'
+        G_Snapshots = '[C4]'
+        SnapTitle = 'スナップショット比較とロールバック'
+        SnapIntro = 'クリーン前後のシステム状態を比較、またはクリーン全体をロールバックします。'
+        SnapEmpty = 'スナップショットはまだありません。クリーン時に自動生成されます。'
+        SnapDiffTitle = '直近 2 件のスナップショット比較'
+        SnapAdded = '{0} 件追加'
+        SnapRemoved = '{0} 件消失'
+        SnapKept = '{0} 件保持'
+        SnapSysChanged = 'システム状態の変化 {0} 件'
+        SnapListTitle = 'すべてのスナップショット'
+        SnapBatchTitle = 'ロールバックできるクリーン履歴'
+        SnapBatchEmpty = 'ロールバックできる履歴はありません。'
+        SnapRollback = 'まとめてロールバック'
+        SnapDelete = '削除'
+        SnapRollbackAsk = '{0} をまとめてロールバックしますか？レジストリ / タスク / PATH を復元します。'
+        SnapRollbackDone = 'ロールバック完了: 成功 {0}、失敗 {1}。'
     SettingsTitle = '設定'
     SettingsSub = 'WinTrash-CN v{0} · 上流 hasoftware/WinTrash (MIT)'
     LangLabel = '表示言語'
@@ -5625,6 +6623,77 @@ $script:GuiText['ko'] = @{
     ExportJsonBtn = 'JSON 내보내기'
     ExportDone = '내보냈습니다: {0}'
     ExportNoData = '아직 검사 결과가 없습니다. 먼저 검사하세요.'
+        NavSchedule = '자동 검사'
+        NavTasks = '작업'
+        SideFoot2 = '자동 검사는 읽기 전용만`n삭제 전 강제 백업'
+        G_Schedule = '[B3]'
+        SchedTitle = '자동 검사 일정'
+        SchedIntro = '읽기 전용 검사를 정기적으로 실행하고 스크립트 폴더에 HTML 보고서를 만듭니다. 작업 동작은 항상 -Action scan 이며 아무것도 삭제하지 않습니다.'
+        TaskState = '작업 상태'
+        TaskKind = '동작'
+        TaskReadOnly = '검사만'
+        SchedFreq = '주기'
+        SchedDay = '매월 일자'
+        SchedWeek = '요일'
+        SchedTime = '시간 (HH:MM)'
+        SchedTaskName = '작업 이름'
+        SchedOtherUsers = '다른 사용자도 검사'
+        SaveCfg = '설정 저장'
+        ApplyTask = '작업 만들기 / 갱신'
+        DeleteTask = '작업 삭제'
+        SchedSaved = '설정을 저장했습니다: {0}'
+        SchedDeleted = '작업을 삭제했습니다'
+        SchedFail = '작업 실패: {0}'
+        SchedFolder = '설정 폴더 열기'
+        G_Tasks = '[C4]'
+        TaskSub = '정리와 복원은 백그라운드에서 실행되며 완료되면 검사 결과로 돌아옵니다'
+        TaskEmpty = '실행 중인 작업이 없습니다.'
+        Snapshots = '백업 스냅샷'
+        TaskDoneToast = '작업 완료: {0}'
+        QuietOnlyScan = '-Quiet 출력은 검사에만 적용됩니다. 이 창의 검사도 읽기 전용입니다'
+        TasksTitle = '작업'
+        SchedCfgTitle = '예약 설정'
+        SettingsSchedLabel = '자동 검사 일정'
+        SettingsSchedDesc = '월 / 주 / 일 단위로 읽기 전용 검사를 예약합니다. 보고서는 스크립트 옆에 생성됩니다. 작업 동작은 항상 -Action scan 입니다.'
+        SettingsSchedBtn = '일정 설정 열기'
+        NavHealth = '상태 점검'
+        HealthIntro = '3단계: 기본 정리 → 심화 정리 → 보안 감사. 먼저 스캔한 뒤 단계별로 처리합니다.'
+        HealthEmpty = '아직 스캔하지 않았습니다 — “상태 점검 시작”을 누르세요.'
+        HealthRunBtn = '상태 점검 시작'
+        HealthRescanBtn = '다시 스캔하고 점검'
+        HealthCleanBtn = '이 단계 정리'
+        HealthStepSummary = '{0}개 · 약 {1} MB · {2}'
+        HealthRiskLow = '낮은 위험'
+        HealthRiskMedium = '중간 위험'
+        HealthRiskHigh = '높은 위험'
+        HealthCleanable = '정리 가능 {0}개'
+        HealthAuditOnly = '감사만 수행(자동 정리 안 함)'
+        HealthTitle = '원클릭 상태 점검'
+        HealthBasic = '1단계 · 기본 정리'
+        HealthDeep = '2단계 · 심화 정리'
+        HealthAudit = '3단계 · 보안 감사'
+        HealthBasicDesc = '낮은 위험: 빈 폴더, 끊어진 방화벽 규칙 / 시작 항목 / 바로 가기, App Paths 잔여물.'
+        HealthDeepDesc = '중간 위험: 삭제 후 잔여물, 벤더 레지스트리, 브라우저 확장 잔여물, 잘못된 PATH / 환경 변수, Docker / WSL 잔여물.'
+        HealthAuditDesc = '높은 위험: IFEO, Defender 제외 항목, 네이티브 메시지, URL 프로토콜, 예약 작업, 서비스, 루트 인증서. 감사만 수행(자동 정리 안 함).'
+        HealthCleanSelected = '{0}개를 선택했습니다. 실행 전에 대화상자에서 확인하세요'
+        HealthNothing = '이 단계에 정리할 항목이 없습니다.'
+        NavSnapshots = '스냅샷'
+        G_Snapshots = '[C4]'
+        SnapTitle = '스냅샷 비교 및 롤백'
+        SnapIntro = '정리 전후의 시스템 상태를 비교하거나 정리 전체를 롤백합니다.'
+        SnapEmpty = '아직 스냅샷이 없습니다. 정리를 하면 자동 생성됩니다.'
+        SnapDiffTitle = '최근 스냅샷 2개 비교'
+        SnapAdded = '{0}개 추가'
+        SnapRemoved = '{0}개 사라짐'
+        SnapKept = '{0}개 유지'
+        SnapSysChanged = '시스템 상태 변경 {0}건'
+        SnapListTitle = '전체 스냅샷'
+        SnapBatchTitle = '롤백 가능한 정리 기록'
+        SnapBatchEmpty = '롤백할 정리 기록이 없습니다.'
+        SnapRollback = '전체 롤백'
+        SnapDelete = '삭제'
+        SnapRollbackAsk = '{0} 기록을 전체 롤백할까요? 레지스트리 / 작업 / PATH가 복원됩니다.'
+        SnapRollbackDone = '롤백 완료: 성공 {0}, 실패 {1}.'
     SettingsTitle = '설정'
     SettingsSub = 'WinTrash-CN v{0} · 상류 hasoftware/WinTrash (MIT)'
     LangLabel = '인터페이스 언어'
@@ -5738,6 +6807,77 @@ $script:GuiText['zh-TW'] = @{
     ExportJsonBtn = '匯出 JSON'
     ExportDone = '已匯出：{0}'
     ExportNoData = '還沒有掃描結果，請先掃描。'
+        NavSchedule = '自動掃描'
+        NavTasks = '清理任務'
+        SideFoot2 = '自動掃描只跑唯讀掃描`n刪除前強制備份'
+        G_Schedule = '[B3]'
+        SchedTitle = '自動掃描排程'
+        SchedIntro = '定時執行「唯讀掃描」並在腳本目錄產生 HTML 報告。任務動作固定為 -Action scan，絕不會自動刪除任何東西。'
+        TaskState = '任務狀態'
+        TaskKind = '任務類型'
+        TaskReadOnly = '僅掃描'
+        SchedFreq = '頻率'
+        SchedDay = '每月第幾日'
+        SchedWeek = '星期幾'
+        SchedTime = '時間（HH:MM）'
+        SchedTaskName = '任務名稱'
+        SchedOtherUsers = '同時掃描其他使用者'
+        SaveCfg = '儲存設定'
+        ApplyTask = '建立 / 更新任務'
+        DeleteTask = '刪除任務'
+        SchedSaved = '設定已儲存：{0}'
+        SchedDeleted = '排程任務已刪除'
+        SchedFail = '操作失敗：{0}'
+        SchedFolder = '開啟設定目錄'
+        G_Tasks = '[C4]'
+        TaskSub = '清理與還原會在背景執行，完成後自動回到掃描結果'
+        TaskEmpty = '目前沒有正在執行的任務。'
+        Snapshots = '備份快照'
+        TaskDoneToast = '任務完成：{0}'
+        QuietOnlyScan = '靜默輸出（-Quiet）只支援掃描，介面裡的掃描同樣是唯讀的'
+        TasksTitle = '清理任務'
+        SchedCfgTitle = '排程設定'
+        SettingsSchedLabel = '自動掃描排程'
+        SettingsSchedDesc = '設定每月 / 每週 / 每天自動唯讀掃描，報告產生在腳本目錄；任務動作固定為 -Action scan。'
+        SettingsSchedBtn = '開啟排程設定'
+        NavHealth = '一鍵體檢'
+        HealthIntro = '分三步：基礎清理 → 深度清理 → 安全稽核。先掃描，再逐步處理。'
+        HealthEmpty = '尚未掃描，請先按「開始體檢」。'
+        HealthRunBtn = '開始體檢'
+        HealthRescanBtn = '重新掃描並體檢'
+        HealthCleanBtn = '清理本步'
+        HealthStepSummary = '{0} 項 · 約 {1} MB · {2}'
+        HealthRiskLow = '低風險'
+        HealthRiskMedium = '中風險'
+        HealthRiskHigh = '高風險'
+        HealthCleanable = '可清理 {0} 項'
+        HealthAuditOnly = '僅稽核，不自動清理'
+        HealthTitle = '一鍵體檢報告'
+        HealthBasic = '步驟 1 · 基礎清理'
+        HealthDeep = '步驟 2 · 深度清理'
+        HealthAudit = '步驟 3 · 安全稽核'
+        HealthBasicDesc = '低風險：空目錄、無效的防火牆規則 / 開機啟動項 / 捷徑、App Paths 殘留。'
+        HealthDeepDesc = '中風險：解除安裝殘留、廠商登錄、瀏覽器擴充功能殘留、無效 PATH / 環境變數、Docker / WSL 殘留。'
+        HealthAuditDesc = '高風險：映像劫持、Defender 排除項、原生訊息、URL 通訊協定、排程工作、服務、根憑證。僅稽核，不自動清理。'
+        HealthCleanSelected = '已選取 {0} 項待清理，請在確認面板確認後再執行'
+        HealthNothing = '這一步沒有可清理的項目。'
+        NavSnapshots = '快照回滾'
+        G_Snapshots = '[C4]'
+        SnapTitle = '快照對比與回滾'
+        SnapIntro = '對比清理前後的系統狀態快照，或把一次清理整批回滾。'
+        SnapEmpty = '還沒有快照。清理一次後會自動生成。'
+        SnapDiffTitle = '最近兩次快照對比'
+        SnapAdded = '新增 {0} 項'
+        SnapRemoved = '消失 {0} 項'
+        SnapKept = '保留 {0} 項'
+        SnapSysChanged = '系統狀態變化 {0} 處'
+        SnapListTitle = '全部快照'
+        SnapBatchTitle = '可回滾的清理批次'
+        SnapBatchEmpty = '沒有可回滾的批次。'
+        SnapRollback = '整批回滾'
+        SnapDelete = '刪除'
+        SnapRollbackAsk = '確定整批回滾 {0}？註冊表 / 工作排程 / PATH 會被還原。'
+        SnapRollbackDone = '回滾完成：成功 {0} 項，失敗 {1} 項。'
     SettingsTitle = '設定'
     SettingsSub = 'WinTrash-CN v{0} · 上游 hasoftware/WinTrash（MIT）'
     LangLabel = '介面語言'
@@ -5973,6 +7113,77 @@ $script:GuiText['vi'] = @{
     ExportJsonBtn = 'Xuất JSON'
     ExportDone = 'Đã xuất: {0}'
     ExportNoData = 'Chưa có kết quả quét. Hãy quét trước.'
+        NavSchedule = 'Quét tự động'
+        NavTasks = 'Tác vụ'
+        SideFoot2 = 'Quét tự động chỉ đọc`nSao lưu trước khi xóa'
+        G_Schedule = '[B3]'
+        SchedTitle = 'Lịch quét tự động'
+        SchedIntro = 'Chạy quét chỉ-đọc theo lịch và ghi báo cáo HTML cạnh script. Thao tác của tác vụ luôn là -Action scan, không bao giờ tự xóa gì.'
+        TaskState = 'Trạng thái tác vụ'
+        TaskKind = 'Thao tác'
+        TaskReadOnly = 'chỉ quét'
+        SchedFreq = 'Tần suất'
+        SchedDay = 'Ngày trong tháng'
+        SchedWeek = 'Thứ trong tuần'
+        SchedTime = 'Giờ (HH:MM)'
+        SchedTaskName = 'Tên tác vụ'
+        SchedOtherUsers = 'Quét cả người dùng khác'
+        SaveCfg = 'Lưu cấu hình'
+        ApplyTask = 'Tạo / cập nhật tác vụ'
+        DeleteTask = 'Xóa tác vụ'
+        SchedSaved = 'Đã lưu cấu hình: {0}'
+        SchedDeleted = 'Đã xóa tác vụ'
+        SchedFail = 'Thao tác thất bại: {0}'
+        SchedFolder = 'Mở thư mục cấu hình'
+        G_Tasks = '[C4]'
+        TaskSub = 'Dọn và khôi phục chạy nền; xong sẽ tự quay lại kết quả quét'
+        TaskEmpty = 'Hiện không có tác vụ nào đang chạy.'
+        Snapshots = 'Bản sao lưu'
+        TaskDoneToast = 'Tác vụ xong: {0}'
+        QuietOnlyScan = 'Đầu ra -Quiet chỉ dành cho quét; quét trong cửa sổ này cũng chỉ đọc'
+        TasksTitle = 'Tác vụ'
+        SchedCfgTitle = 'Cấu hình lịch quét'
+        SettingsSchedLabel = 'Lịch quét tự động'
+        SettingsSchedDesc = 'Đặt quét chỉ đọc theo tháng / tuần / ngày; báo cáo nằm cạnh script. Hành động tác vụ luôn là -Action scan.'
+        SettingsSchedBtn = 'Mở cấu hình lịch'
+        NavHealth = 'Kiểm tra sức khoẻ'
+        HealthIntro = 'Ba bước: dọn cơ bản → dọn sâu → kiểm tra bảo mật. Quét trước, rồi xử lý từng bước.'
+        HealthEmpty = 'Chưa quét — bấm “Bắt đầu kiểm tra”.'
+        HealthRunBtn = 'Bắt đầu kiểm tra'
+        HealthRescanBtn = 'Quét lại và kiểm tra'
+        HealthCleanBtn = 'Dọn bước này'
+        HealthStepSummary = '{0} mục · khoảng {1} MB · {2}'
+        HealthRiskLow = 'Rủi ro thấp'
+        HealthRiskMedium = 'Rủi ro trung bình'
+        HealthRiskHigh = 'Rủi ro cao'
+        HealthCleanable = 'dọn được {0} mục'
+        HealthAuditOnly = 'chỉ kiểm tra, không tự dọn'
+        HealthTitle = 'Báo cáo kiểm tra sức khoẻ'
+        HealthBasic = 'Bước 1 · Dọn cơ bản'
+        HealthDeep = 'Bước 2 · Dọn sâu'
+        HealthAudit = 'Bước 3 · Kiểm tra bảo mật'
+        HealthBasicDesc = 'Rủi ro thấp: thư mục rỗng, quy tắc tường lửa / mục tự khởi động / lối tắt hỏng, App Paths còn sót.'
+        HealthDeepDesc = 'Rủi ro trung bình: sót lại sau gỡ cài đặt, registry của hãng, tiện ích trình duyệt, PATH / biến môi trường hỏng, sót lại Docker / WSL.'
+        HealthAuditDesc = 'Rủi ro cao: IFEO, ngoại lệ Defender, native message, giao thức URL, scheduled task, dịch vụ, chứng thư root. Chỉ kiểm tra, không tự dọn.'
+        HealthCleanSelected = 'Đã chọn {0} mục — xác nhận trong hộp thoại trước khi chạy'
+        HealthNothing = 'Không có mục nào để dọn ở bước này.'
+        NavSnapshots = 'Ảnh chụp'
+        G_Snapshots = '[C4]'
+        SnapTitle = 'So sánh ảnh chụp & hoàn tác'
+        SnapIntro = 'So sánh trạng thái hệ thống trước/sau khi dọn, hoặc hoàn tác toàn bộ một lần dọn.'
+        SnapEmpty = 'Chưa có ảnh chụp. Mỗi lần dọn sẽ tự tạo.'
+        SnapDiffTitle = 'So sánh hai ảnh chụp gần nhất'
+        SnapAdded = 'thêm {0} mục'
+        SnapRemoved = 'mất {0} mục'
+        SnapKept = 'giữ {0} mục'
+        SnapSysChanged = 'trạng thái hệ thống đổi {0} mục'
+        SnapListTitle = 'Tất cả ảnh chụp'
+        SnapBatchTitle = 'Các lần dọn có thể hoàn tác'
+        SnapBatchEmpty = 'Không có lần dọn nào để hoàn tác.'
+        SnapRollback = 'Hoàn tác toàn bộ'
+        SnapDelete = 'Xóa'
+        SnapRollbackAsk = 'Hoàn tác toàn bộ {0}? Registry / scheduled task / PATH sẽ được khôi phục.'
+        SnapRollbackDone = 'Hoàn tác xong: {0} thành công, {1} thất bại.'
     SettingsTitle = 'Cài đặt'
     SettingsSub = 'WinTrash-CN v{0} · nguồn gốc hasoftware/WinTrash (MIT)'
     LangLabel = 'Ngôn ngữ giao diện'
@@ -6108,6 +7319,77 @@ $script:GuiText['ru'] = @{
     ExportJsonBtn = 'Экспорт JSON'
     ExportDone = 'Экспортировано: {0}'
     ExportNoData = 'Результатов сканирования пока нет. Сначала выполните сканирование.'
+        NavSchedule = 'Расписание'
+        NavTasks = 'Задачи'
+        SideFoot2 = 'Планировщик — только чтение`nБэкап перед удалением'
+        G_Schedule = '[B3]'
+        SchedTitle = 'Расписание сканирования'
+        SchedIntro = 'Запускает сканирование только-для-чтения по расписанию и пишет HTML-отчёт рядом со скриптом. Действие задачи всегда -Action scan, ничего не удаляется.'
+        TaskState = 'Состояние задачи'
+        TaskKind = 'Действие'
+        TaskReadOnly = 'только сканирование'
+        SchedFreq = 'Частота'
+        SchedDay = 'День месяца'
+        SchedWeek = 'День недели'
+        SchedTime = 'Время (HH:MM)'
+        SchedTaskName = 'Имя задачи'
+        SchedOtherUsers = 'Сканировать других пользователей'
+        SaveCfg = 'Сохранить настройки'
+        ApplyTask = 'Создать / обновить задачу'
+        DeleteTask = 'Удалить задачу'
+        SchedSaved = 'Настройки сохранены: {0}'
+        SchedDeleted = 'Задача удалена'
+        SchedFail = 'Ошибка: {0}'
+        SchedFolder = 'Открыть папку настроек'
+        G_Tasks = '[C4]'
+        TaskSub = 'Очистка и восстановление идут в фоне; по завершении окно вернётся к результатам'
+        TaskEmpty = 'Сейчас ничего не выполняется.'
+        Snapshots = 'Снимки бэкапа'
+        TaskDoneToast = 'Задача завершена: {0}'
+        QuietOnlyScan = 'Вывод -Quiet относится только к сканированию; сканирование здесь тоже только чтение'
+        TasksTitle = 'Задачи'
+        SchedCfgTitle = 'Настройки расписания'
+        SettingsSchedLabel = 'Расписание автосканирования'
+        SettingsSchedDesc = 'Сканирование только для чтения: ежемесячно / еженедельно / ежедневно; отчёт создаётся рядом со скриптом. Действие задачи всегда -Action scan.'
+        SettingsSchedBtn = 'Открыть настройки расписания'
+        NavHealth = 'Проверка состояния'
+        HealthIntro = 'Три шага: базовая очистка → глубокая очистка → аудит безопасности. Сначала сканирование, затем шаг за шагом.'
+        HealthEmpty = 'Ещё не сканировано — нажмите «Начать проверку».'
+        HealthRunBtn = 'Начать проверку'
+        HealthRescanBtn = 'Сканировать и проверить'
+        HealthCleanBtn = 'Очистить этот шаг'
+        HealthStepSummary = '{0} элементов · около {1} MB · {2}'
+        HealthRiskLow = 'Низкий риск'
+        HealthRiskMedium = 'Средний риск'
+        HealthRiskHigh = 'Высокий риск'
+        HealthCleanable = 'очищается {0}'
+        HealthAuditOnly = 'только аудит, автоматически не удаляется'
+        HealthTitle = 'Отчёт проверки состояния'
+        HealthBasic = 'Шаг 1 · Базовая очистка'
+        HealthDeep = 'Шаг 2 · Глубокая очистка'
+        HealthAudit = 'Шаг 3 · Аудит безопасности'
+        HealthBasicDesc = 'Низкий риск: пустые папки, битые правила брандмауэра / автозагрузки / ярлыки, остатки App Paths.'
+        HealthDeepDesc = 'Средний риск: остатки после удаления программ, реестр вендоров, расширения браузеров, неверные PATH / переменные среды, остатки Docker / WSL.'
+        HealthAuditDesc = 'Высокий риск: IFEO, исключения Defender, native-сообщения, URL-протоколы, задачи планировщика, службы, корневые сертификаты. Только аудит, автоматически не удаляется.'
+        HealthCleanSelected = 'Выбрано {0} элементов — подтвердите в диалоге перед запуском'
+        HealthNothing = 'В этом шаге нечего очищать.'
+        NavSnapshots = 'Снимки'
+        G_Snapshots = '[C4]'
+        SnapTitle = 'Сравнение снимков и откат'
+        SnapIntro = 'Сравните состояние системы до и после очистки или откатите очистку целиком.'
+        SnapEmpty = 'Снимков пока нет. Они создаются при очистке.'
+        SnapDiffTitle = 'Сравнение двух последних снимков'
+        SnapAdded = 'добавлено {0}'
+        SnapRemoved = 'пропало {0}'
+        SnapKept = 'сохранено {0}'
+        SnapSysChanged = 'изменений состояния системы {0}'
+        SnapListTitle = 'Все снимки'
+        SnapBatchTitle = 'Очистки, которые можно откатить'
+        SnapBatchEmpty = 'Нет очисток для отката.'
+        SnapRollback = 'Откатить всё'
+        SnapDelete = 'Удалить'
+        SnapRollbackAsk = 'Откатить очистку {0} целиком? Реестр / задачи / PATH будут восстановлены.'
+        SnapRollbackDone = 'Откат завершён: {0} успешно, {1} с ошибкой.'
     SettingsTitle = 'Настройки'
     SettingsSub = 'WinTrash-CN v{0} · исходный проект hasoftware/WinTrash (MIT)'
     LangLabel = 'Язык интерфейса'
@@ -6219,6 +7501,21 @@ try {
         $Queue.Enqueue($ev)
     }
     Invoke-GuiRestoreBackup -Dir $Dir -Progress $Progress
+} catch {
+    $Queue.Enqueue(@{ Type = 'error'; Message = [string]$_.Exception.Message })
+}
+'@
+
+$script:GuiSnapshotRunspaceScript = @'
+param($ScriptPath, $Lang, $Queue, $Dir)
+try {
+    . $ScriptPath
+    $Progress = {
+        param($ev)
+        $Queue.Enqueue($ev)
+    }
+    $r = Invoke-BatchRollback -Dir $Dir -Progress $Progress
+    $Queue.Enqueue(@{ Type = 'rollback-done'; Ok = [int]$r.Ok; Fail = [int]$r.Fail })
 } catch {
     $Queue.Enqueue(@{ Type = 'error'; Message = [string]$_.Exception.Message })
 }
@@ -6440,9 +7737,13 @@ $script:GuiXaml = @'
           <TextBlock x:Name="TxtSideFoot" DockPanel.Dock="Bottom" Foreground="#69727D" FontSize="11" Margin="12,0,10,12" TextWrapping="Wrap"/>
           <StackPanel Margin="8,12,8,8">
             <Button x:Name="NavScan" Tag="scan" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
+            <Button x:Name="NavTasks" Tag="tasks" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
+            <Button x:Name="NavHealth" Tag="health" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavBackup" Tag="backup" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavIgnore" Tag="ignore" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavExport" Tag="export" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
+            <Button x:Name="NavSchedule" Tag="schedule" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
+            <Button x:Name="NavSnapshots" Tag="snapshots" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavSettings" Tag="settings" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
           </StackPanel>
         </DockPanel>
@@ -6586,6 +7887,144 @@ $script:GuiXaml = @'
             </Border>
           </StackPanel>
         </Grid>
+        <Grid x:Name="ViewTasks" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="18,16,18,10">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="TxtTasksTitle" FontSize="19" FontWeight="SemiBold"/>
+              <Border Background="#E2F2F3" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtTasksTag" FontSize="10.5" FontWeight="SemiBold" Foreground="#0A5D63"/>
+              </Border>
+            </StackPanel>
+            <TextBlock x:Name="TxtTasksSub" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="TaskList"/>
+          </ScrollViewer>
+        </Grid>
+        <Grid x:Name="ViewSchedule" Visibility="Collapsed">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="18,16,18,16">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="TxtSchedTitle" FontSize="19" FontWeight="SemiBold"/>
+                <Border Background="#E2F2F3" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtSchedTag" FontSize="10.5" FontWeight="SemiBold" Foreground="#0A5D63"/>
+                </Border>
+              </StackPanel>
+              <TextBlock x:Name="TxtSchedIntro" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"/>
+
+              <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,14,0,0">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock x:Name="TxtSchedStateLabel" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TxtSchedState" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Background="#EEF1F4" CornerRadius="6" Padding="9,3" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtSchedKind" FontSize="12" Foreground="#69727D"/>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,10,0,0">
+                <StackPanel>
+                  <TextBlock x:Name="TxtSchedCfgTitle" FontSize="14" FontWeight="SemiBold"/>
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="150"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="TxtFreqLabel" Grid.Row="0" Margin="0,0,12,8" VerticalAlignment="Center" FontSize="12.5"/>
+                    <ComboBox x:Name="CmbFreq" Grid.Row="0" Grid.Column="1" Width="200" Height="30" FontSize="12.5" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
+                    <TextBlock x:Name="TxtDayLabel" Grid.Row="1" Margin="0,0,12,8" VerticalAlignment="Center" FontSize="12.5"/>
+                    <ComboBox x:Name="CmbDay" Grid.Row="1" Grid.Column="1" Width="200" Height="30" FontSize="12.5" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
+                    <TextBlock x:Name="TxtWeekLabel" Grid.Row="2" Margin="0,0,12,8" VerticalAlignment="Center" FontSize="12.5"/>
+                    <ComboBox x:Name="CmbWeekday" Grid.Row="2" Grid.Column="1" Width="200" Height="30" FontSize="12.5" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
+                    <TextBlock x:Name="TxtTimeLabel" Grid.Row="3" Margin="0,0,12,8" VerticalAlignment="Center" FontSize="12.5"/>
+                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
+                      <TextBox x:Name="TxtSchedTime" Width="90" Height="30" FontSize="12.5" VerticalContentAlignment="Center"/>
+                      <TextBlock x:Name="TxtTaskNameLabel" Margin="18,0,12,0" VerticalAlignment="Center" FontSize="12.5"/>
+                      <TextBox x:Name="TxtSchedName" Width="220" Height="30" FontSize="12.5" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtOtherLabel" Grid.Row="4" Margin="0,0,12,0" VerticalAlignment="Center" FontSize="12.5"/>
+                    <CheckBox x:Name="ChkOtherUsers" Grid.Row="4" Grid.Column="1" VerticalAlignment="Center"/>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <Button x:Name="BtnSchedSave" Style="{StaticResource BtnPrimaryStyle}"/>
+                    <Button x:Name="BtnSchedApply" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+                    <Button x:Name="BtnSchedDelete" Style="{StaticResource BtnSmallStyle}" Margin="8,0,0,0"/>
+                    <Button x:Name="BtnSchedFolder" Style="{StaticResource BtnSmallStyle}" Margin="8,0,0,0"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+        <Grid x:Name="ViewHealth" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="18,16,18,10">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="TxtHealthTitle" FontSize="19" FontWeight="SemiBold"/>
+              <Border Background="#E2F2F3" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtHealthTag" FontSize="10.5" FontWeight="SemiBold" Foreground="#0A5D63"/>
+              </Border>
+            </StackPanel>
+            <TextBlock x:Name="TxtHealthIntro" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="18,0,18,8">
+            <Button x:Name="BtnHealthRun" Style="{StaticResource BtnPrimaryStyle}"/>
+            <Button x:Name="BtnHealthRescan" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="2" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="HealthList"/>
+          </ScrollViewer>
+        </Grid>
+        <Grid x:Name="ViewSnapshot" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="18,16,18,10">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="TxtSnapTitle" FontSize="19" FontWeight="SemiBold"/>
+              <Border Background="#E2F2F3" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtSnapTag" FontSize="10.5" FontWeight="SemiBold" Foreground="#0A5D63"/>
+              </Border>
+            </StackPanel>
+            <TextBlock x:Name="TxtSnapIntro" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"/>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,13" Margin="0,0,0,10">
+                <StackPanel>
+                  <TextBlock x:Name="TxtSnapDiffTitle" FontSize="14" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtSnapDiff" Foreground="#69727D" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <TextBlock x:Name="TxtSnapListTitle" FontSize="13.5" FontWeight="SemiBold" Margin="0,2,0,6"/>
+              <StackPanel x:Name="SnapList"/>
+              <TextBlock x:Name="TxtSnapBatchTitle" FontSize="13.5" FontWeight="SemiBold" Margin="0,14,0,6"/>
+              <StackPanel x:Name="SnapBatchList"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
         <Grid x:Name="ViewSettings" Visibility="Collapsed">
           <StackPanel Margin="18,16,18,14">
             <TextBlock x:Name="TxtSettingsTitle" FontSize="19" FontWeight="SemiBold"/>
@@ -6599,6 +8038,19 @@ $script:GuiXaml = @'
                   <Button x:Name="BtnApplyLang" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
                 </StackPanel>
               </StackPanel>
+            </Border>
+            <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,10,0,0">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock x:Name="TxtSettingsSchedLabel" FontSize="14" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtSettingsSchedDesc" Foreground="#69727D" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button x:Name="BtnSettingsSched" Grid.Column="1" Style="{StaticResource BtnStyle}" VerticalAlignment="Center"/>
+              </Grid>
             </Border>
             <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,14" Margin="0,10,0,0">
               <Grid>
@@ -7201,11 +8653,19 @@ function Update-GuiView {
     if ($null -eq $refs) { return }
     $v = [string]$script:GuiView
     Set-GuiVisible $refs['ViewScan'] ($v -eq 'scan')
+    Set-GuiVisible $refs['ViewTasks'] ($v -eq 'tasks')
     Set-GuiVisible $refs['ViewBackup'] ($v -eq 'backup')
     Set-GuiVisible $refs['ViewIgnore'] ($v -eq 'ignore')
     Set-GuiVisible $refs['ViewExport'] ($v -eq 'export')
+    Set-GuiVisible $refs['ViewSchedule'] ($v -eq 'schedule')
+    Set-GuiVisible $refs['ViewHealth'] ($v -eq 'health')
+    Set-GuiVisible $refs['ViewSnapshot'] ($v -eq 'snapshots')
     Set-GuiVisible $refs['ViewSettings'] ($v -eq 'settings')
-    foreach ($pair in @(@('NavScan', 'scan'), @('NavBackup', 'backup'), @('NavIgnore', 'ignore'), @('NavExport', 'export'), @('NavSettings', 'settings'))) {
+    if ($v -eq 'tasks') { Update-GuiTasks }
+    if ($v -eq 'schedule') { Update-GuiSchedule }
+    if ($v -eq 'health') { Update-GuiHealth }
+    if ($v -eq 'snapshots') { Update-GuiSnapshots }
+    foreach ($pair in @(@('NavScan', 'scan'), @('NavTasks', 'tasks'), @('NavHealth', 'health'), @('NavSnapshots', 'snapshots'), @('NavBackup', 'backup'), @('NavIgnore', 'ignore'), @('NavExport', 'export'), @('NavSchedule', 'schedule'), @('NavSettings', 'settings'))) {
         $b = $refs[$pair[0]]
         if ($null -ne $b) {
             if ($v -eq $pair[1]) {
@@ -7222,6 +8682,482 @@ function Update-GuiView {
     if ($v -eq 'backup') { Update-GuiBackupList }
     elseif ($v -eq 'ignore') { Update-GuiIgnoreList }
     elseif ($v -eq 'export') { Update-GuiExportInfo }
+}
+
+function Get-GuiScheduleConfigFromUi {
+    # 从界面控件读出计划配置（GUI 与 CLI 共用 wintrash.schedule.json）
+    $refs = $script:GuiRefs
+    $cfg = Get-ScheduleConfig
+    if ($null -eq $refs) { return $cfg }
+    $fi = $refs['CmbFreq'].SelectedItem
+    if ($null -ne $fi -and $null -ne $fi.Tag) { $cfg.frequency = [string]$fi.Tag }
+    $di = $refs['CmbDay'].SelectedItem
+    if ($null -ne $di -and $null -ne $di.Tag) { $cfg.day = [int]$di.Tag }
+    $wi = $refs['CmbWeekday'].SelectedItem
+    if ($null -ne $wi -and $null -ne $wi.Tag) { $cfg.weekday = [int]$wi.Tag }
+    $tm = [string]$refs['TxtSchedTime'].Text
+    if ($tm.Trim()) { $cfg.time = $tm.Trim() }
+    $nm = [string]$refs['TxtSchedName'].Text
+    if ($nm.Trim()) { $cfg.taskName = $nm.Trim() }
+    $cfg.scanOtherUsers = ($refs['ChkOtherUsers'].IsChecked -eq $true)
+    $cfg.enabled = $true
+    return $cfg
+}
+
+function Update-GuiSchedule {
+    # [B3] 计划任务视图：读配置 -> 填控件 + 显示任务状态
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $L = $script:GuiLangTable
+    $cfg = Get-ScheduleConfig
+
+    $cmbF = $refs['CmbFreq']
+    $cmbF.Items.Clear()
+    $idxF = 0
+    $fi = 0
+    foreach ($k in @('monthly', 'weekly', 'daily')) {
+        $it = New-Object System.Windows.Controls.ComboBoxItem
+        $label = [string]$k
+        if ($null -ne $L -and $null -ne $L.SchedFreqs -and $L.SchedFreqs.ContainsKey($k)) { $label = [string]$L.SchedFreqs[$k] }
+        $it.Content = $label
+        $it.Tag = $k
+        [void]$cmbF.Items.Add($it)
+        if ($k -eq [string]$cfg.frequency) { $idxF = $fi }
+        $fi++
+    }
+    $cmbF.SelectedIndex = $idxF
+
+    $cmbD = $refs['CmbDay']
+    $cmbD.Items.Clear()
+    $idxD = 0
+    for ($d = 1; $d -le 31; $d++) {
+        $it = New-Object System.Windows.Controls.ComboBoxItem
+        $it.Content = [string]$d
+        $it.Tag = $d
+        [void]$cmbD.Items.Add($it)
+        if ($d -eq [int]$cfg.day) { $idxD = $d - 1 }
+    }
+    $cmbD.SelectedIndex = $idxD
+
+    $cmbW = $refs['CmbWeekday']
+    $cmbW.Items.Clear()
+    $idxW = 0
+    for ($w = 0; $w -le 6; $w++) {
+        $it = New-Object System.Windows.Controls.ComboBoxItem
+        $label = [string]$w
+        if ($null -ne $L -and $null -ne $L.SchedWeekdays) {
+            $lk = [string]$L.SchedWeekdays[[string]$w]
+            if ($lk) { $label = $lk }
+        }
+        $it.Content = $label
+        $it.Tag = $w
+        [void]$cmbW.Items.Add($it)
+        if ($w -eq [int]$cfg.weekday) { $idxW = $w }
+    }
+    $cmbW.SelectedIndex = $idxW
+
+    $refs['TxtSchedTime'].Text = [string]$cfg.time
+    $refs['TxtSchedName'].Text = [string]$cfg.taskName
+    $refs['ChkOtherUsers'].IsChecked = ([bool]$cfg.scanOtherUsers)
+
+    $task = $null
+    try { $task = Get-ScheduleTask -TaskName ([string]$cfg.taskName) } catch { $task = $null }
+    $state = $L.SchedNotExists
+    if ($null -ne $task) { $state = $L.SchedExists }
+    $summary = ''
+    try { $summary = Get-ScheduleSummary -Config $cfg -L $L } catch { $summary = '' }
+    $refs['TxtSchedState'].Text = ([string]$cfg.taskName + ' - ' + [string]$state + ' - ' + $summary)
+    $refs['TxtSchedKind'].Text = [string]$T.TaskReadOnly
+}
+
+function Invoke-GuiScheduleSave {
+    # [B3] 保存 wintrash.schedule.json
+    $T = $script:GuiTextCur
+    try {
+        $cfg = Get-GuiScheduleConfigFromUi
+        Save-ScheduleConfig -Config $cfg
+        Show-GuiToast ($T.SchedSaved -f [string]$script:scheduleFile) 3.5
+        Update-GuiSchedule
+    } catch {
+        Show-GuiToast ($T.SchedFail -f $_.Exception.Message) 5
+    }
+}
+
+function Invoke-GuiScheduleApply {
+    # [B3] 创建 / 更新计划任务（动作永远是 -Action scan）
+    $T = $script:GuiTextCur
+    $L = $script:GuiLangTable
+    try {
+        $cfg = Get-GuiScheduleConfigFromUi
+        Save-ScheduleConfig -Config $cfg
+        $r = Invoke-ScheduleTaskApply -Config $cfg -ScriptPath $script:GuiSelfPath
+        if ($r.Ok) {
+            $summary = ''
+            try { $summary = Get-ScheduleSummary -Config $cfg -L $L } catch { $summary = '' }
+            Show-GuiToast ($L.SchedCreated -f [string]$cfg.taskName, $summary) 4.5
+        } else {
+            Show-GuiToast ($T.SchedFail -f [string]$r.Code) 5
+        }
+        Update-GuiSchedule
+    } catch {
+        Show-GuiToast ($T.SchedFail -f $_.Exception.Message) 5
+    }
+}
+
+function Invoke-GuiScheduleDelete {
+    # [B3] 删除计划任务
+    $T = $script:GuiTextCur
+    $L = $script:GuiLangTable
+    try {
+        $cfg = Get-GuiScheduleConfigFromUi
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.DeleteTask + '? ' + [string]$cfg.taskName), $T.SchedTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+        $r = Invoke-ScheduleTaskDelete -Config $cfg
+        if ($r.Ok) { Show-GuiToast $T.SchedDeleted 4 }
+        else { Show-GuiToast ($T.SchedFail -f [string]$r.Code) 5 }
+        Update-GuiSchedule
+    } catch {
+        Show-GuiToast ($T.SchedFail -f $_.Exception.Message) 5
+    }
+}
+
+function Invoke-GuiScheduleOpenFolder {
+    # 打开配置文件所在目录
+    try {
+        $dir = Split-Path -Parent ([string]$script:scheduleFile)
+        if ($dir -and (Test-Path -LiteralPath $dir)) {
+            Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $dir + '"') | Out-Null
+        }
+    } catch { }
+}
+
+function Update-GuiTasks {
+    # 任务视图：当前后台任务 + 备份快照
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $panel = $refs['TaskList']
+    $panel.Children.Clear()
+    $T = $script:GuiTextCur
+
+    $row = New-Object System.Windows.Controls.Border
+    $row.Background = New-GuiBrush '#FFFFFF'
+    $row.BorderBrush = New-GuiBrush '#E3E7EC'
+    $row.BorderThickness = [System.Windows.Thickness]::new(1)
+    $row.CornerRadius = [System.Windows.CornerRadius]::new(9)
+    $row.Padding = [System.Windows.Thickness]::new(14, 10, 14, 10)
+    $row.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+    $sp = New-Object System.Windows.Controls.StackPanel
+    [void]$sp.Children.Add((New-GuiText -Text ([string]$T.TaskState) -Size 13 -Weight 'SemiBold'))
+    $state = '-'
+    if ($null -ne $script:GuiJob) { $state = [string]$script:GuiJob.Type }
+    [void]$sp.Children.Add((New-GuiText -Text $state -Size 12 -Color '#69727D'))
+    [void]$sp.Children.Add((New-GuiText -Text ([string]$T.TaskKind + ': ' + [string]$T.TaskReadOnly) -Size 12 -Color '#69727D' -Top 3))
+    $row.Child = $sp
+    [void]$panel.Children.Add($row)
+
+    $root = Join-Path $script:GuiRoot 'WinTrashBackups'
+    $dirs = @()
+    if (Test-Path -LiteralPath $root) {
+        $dirs = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+    }
+    if ($dirs.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.TaskEmpty) -Size 13 -Color '#69727D'))
+        return
+    }
+    foreach ($d in $dirs) {
+        $files = @(Get-ChildItem -LiteralPath $d.FullName -File -Recurse -ErrorAction SilentlyContinue)
+        $bytes = 0.0
+        foreach ($f in $files) { $bytes += [double]$f.Length }
+        $mb = [math]::Round($bytes / 1MB, 1)
+        $r2 = New-Object System.Windows.Controls.Border
+        $r2.Background = New-GuiBrush '#FFFFFF'
+        $r2.BorderBrush = New-GuiBrush '#E3E7EC'
+        $r2.BorderThickness = [System.Windows.Thickness]::new(1)
+        $r2.CornerRadius = [System.Windows.CornerRadius]::new(9)
+        $r2.Padding = [System.Windows.Thickness]::new(14, 10, 14, 10)
+        $r2.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+        $g = New-Object System.Windows.Controls.Grid
+        $c1 = New-Object System.Windows.Controls.ColumnDefinition
+        $c2 = New-Object System.Windows.Controls.ColumnDefinition
+        $c2.Width = [System.Windows.GridLength]::new(0, [System.Windows.GridUnitType]::Auto)
+        $g.ColumnDefinitions.Add($c1)
+        $g.ColumnDefinitions.Add($c2)
+        $sp2 = New-Object System.Windows.Controls.StackPanel
+        [void]$sp2.Children.Add((New-GuiText -Text ([string]$T.Snapshots) -Size 12 -Weight 'SemiBold'))
+        [void]$sp2.Children.Add((New-GuiText -Text ([string]$d.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Top 2))
+        [void]$sp2.Children.Add((New-GuiText -Text ($T.BackupSubRow -f $files.Count, $mb) -Size 12 -Color '#69727D' -Wrap $false))
+        [void]$g.Children.Add($sp2)
+        $btns = New-Object System.Windows.Controls.StackPanel
+        $btns.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+        $btns.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+        $bRestore = New-Object System.Windows.Controls.Button
+        $bRestore.Style = $script:GuiWindow.FindResource('BtnPrimaryStyle')
+        $bRestore.Content = $T.Restore
+        $bRestore.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5)
+        $bRestore.Tag = $d.FullName
+        $bRestore.Add_Click({
+            param($s, $e)
+            $dir = [string]$s.Tag
+            $T2 = $script:GuiTextCur
+            $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, ($T2.RestoreAsk -f $dir), $T2.RestoreTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+            if ($ans -eq [System.Windows.MessageBoxResult]::OK) { Start-GuiRestoreJob -Dir $dir }
+        })
+        [void]$btns.Children.Add($bRestore)
+        [System.Windows.Controls.Grid]::SetColumn($btns, 1)
+        [void]$g.Children.Add($btns)
+        $r2.Child = $g
+        [void]$panel.Children.Add($r2)
+    }
+}
+
+function Update-GuiHealth {
+    # [C2] 一键体检：把扫描结果分成三步（基础清理 / 深度清理 / 安全审计）
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $panel = $refs['HealthList']
+    $panel.Children.Clear()
+    $T = $script:GuiTextCur
+    $busy = ($null -ne $script:GuiJob)
+    $refs['BtnHealthRun'].IsEnabled = (-not $busy)
+    $refs['BtnHealthRescan'].IsEnabled = (-not $busy)
+    if (-not $script:GuiScanned -or $script:GuiItems.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.HealthEmpty) -Size 13 -Color '#69727D'))
+        return
+    }
+    foreach ($rep in @(Get-HealthReport -Items $script:GuiItems)) {
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = New-GuiBrush '#FFFFFF'
+        $card.BorderBrush = New-GuiBrush '#E3E7EC'
+        $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.CornerRadius = [System.Windows.CornerRadius]::new(9)
+        $card.Padding = [System.Windows.Thickness]::new(16, 13, 16, 13)
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 10)
+        $sp = New-Object System.Windows.Controls.StackPanel
+
+        $head = New-Object System.Windows.Controls.StackPanel
+        $head.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+        [void]$head.Children.Add((New-GuiText -Text (Get-HealthStepTitle -Step $rep -L $T) -Size 14.5 -Weight 'SemiBold'))
+        $riskLabel = Get-HealthRiskLabel -Risk ([string]$rep.Risk) -L $T
+        $riskBg = '#EEF2F6'; $riskFg = '#3D4854'
+        if ([string]$rep.Risk -eq 'High') { $riskBg = '#FDE8EC'; $riskFg = '#A3243D' }
+        elseif ([string]$rep.Risk -eq 'Medium') { $riskBg = '#FDF1DF'; $riskFg = '#8A5308' }
+        [void]$head.Children.Add((New-GuiPill -Text $riskLabel -Bg $riskBg -Fg $riskFg))
+        [void]$sp.Children.Add($head)
+
+        $desc = Get-HealthStepDesc -Step $rep -L $T
+        if ($desc) { [void]$sp.Children.Add((New-GuiText -Text $desc -Size 12 -Color '#69727D' -Top 4)) }
+
+        $sumText = ([string]$T.HealthStepSummary) -f ([int]$rep.Count), ([double]$rep.SizeMB), ([string]$riskLabel)
+        [void]$sp.Children.Add((New-GuiText -Text $sumText -Size 12.5 -Color '#4B5763' -Top 6))
+        if ($rep.Cleanable) {
+            $cleanText = ([string]$T.HealthCleanable) -f ([int]$rep.Removable)
+            [void]$sp.Children.Add((New-GuiText -Text $cleanText -Size 12 -Color '#0A5D63' -Top 2))
+        } else {
+            [void]$sp.Children.Add((New-GuiText -Text ([string]$T.HealthAuditOnly) -Size 12 -Color '#8A5308' -Top 2))
+        }
+
+        $shown = 0
+        foreach ($it in @($rep.Items)) {
+            if ($shown -ge 6) { break }
+            if ($it.Ignored) { continue }
+            [void]$sp.Children.Add((New-GuiText -Text ('• [' + [string]$it.CatLabel + '] ' + [string]$it.Name) -Size 12 -Color '#69727D' -Top 3 -Font (Get-GuiFontStack -Kind 'mono')))
+            $shown++
+        }
+
+        if ($rep.Cleanable -and [int]$rep.Removable -gt 0) {
+            $row = New-Object System.Windows.Controls.StackPanel
+            $row.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+            $row.Margin = [System.Windows.Thickness]::new(0, 10, 0, 0)
+            $btn = New-Object System.Windows.Controls.Button
+            $btn.Style = $script:GuiWindow.FindResource('BtnPrimaryStyle')
+            $btn.Content = [string]$T.HealthCleanBtn
+            $btn.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5)
+            $btn.Tag = [string]$rep.Id
+            $btn.Add_Click({ param($s, $e) Invoke-GuiHealthClean -Step ([string]$s.Tag) })
+            [void]$row.Children.Add($btn)
+            [void]$sp.Children.Add($row)
+        }
+
+        $card.Child = $sp
+        [void]$panel.Children.Add($card)
+    }
+}
+
+function Invoke-GuiHealthRun {
+    # [C2] 开始体检：还没扫过就先扫一次，扫过就直接出报告
+    if ($null -ne $script:GuiJob) { return }
+    $script:GuiView = 'health'
+    Update-GuiView
+    if (-not $script:GuiScanned -or $script:GuiItems.Count -eq 0) {
+        Start-GuiScan
+        return
+    }
+    Update-GuiHealth
+}
+
+function Invoke-GuiHealthRescan {
+    # [C2] 重新扫描后再体检
+    if ($null -ne $script:GuiJob) { return }
+    $script:GuiView = 'health'
+    Update-GuiView
+    Start-GuiScan
+}
+
+function Invoke-GuiHealthClean {
+    # [C2] 清理某一步：勾选该步可清理项 -> 复用既有确认/备份/提权流程
+    param([string]$Step)
+    if ($null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $rep = $null
+    foreach ($r in @(Get-HealthReport -Items $script:GuiItems)) {
+        if ([string]$r.Id -eq $Step) { $rep = $r; break }
+    }
+    if ($null -eq $rep -or -not [bool]$rep.Cleanable) { return }
+    $targets = New-Object System.Collections.Generic.List[object]
+    foreach ($it in $script:GuiItems) {
+        $hit = $false
+        foreach ($cat in @($rep.Categories)) {
+            if ([string]$it.Category -eq [string]$cat) { $hit = $true; break }
+        }
+        if ($hit -and [string]$it.RemoveKind -ne 'None' -and -not $it.Ignored) { [void]$targets.Add($it) }
+    }
+    if ($targets.Count -eq 0) {
+        Show-GuiToast ([string]$T.HealthNothing) 4
+        return
+    }
+    foreach ($it in $script:GuiItems) { $it.IsSelected = $false }
+    foreach ($it in $targets) { $it.IsSelected = $true }
+    Update-GuiSelection
+    $script:GuiView = 'scan'
+    Update-GuiView
+    Show-GuiToast (([string]$T.HealthCleanSelected) -f $targets.Count) 4
+    Show-GuiConfirm
+}
+
+function Update-GuiSnapshots {
+    # [C4] 快照对比与回滚中心：快照列表 + 最近两次差异 + 可回滚批次
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $panel = $refs['SnapList']
+    $bpanel = $refs['SnapBatchList']
+    if ($null -eq $panel -or $null -eq $bpanel) { return }
+    $panel.Children.Clear()
+    $bpanel.Children.Clear()
+    $T = $script:GuiTextCur
+
+    $snapRoot = Join-Path $script:GuiRoot 'WinTrashSnapshots'
+    $snaps = @(Get-SnapshotList -Root $snapRoot)
+    if ($snaps.Count -ge 2) {
+        $oldSnap = Get-SnapshotDetail -Path $snaps[1].Path
+        $newSnap = Get-SnapshotDetail -Path $snaps[0].Path
+        if ($null -ne $oldSnap -and $null -ne $newSnap) {
+            $cmp = Compare-SnapshotState -Old $oldSnap -New $newSnap
+            $parts = @(
+                ([string]$T.SnapAdded -f @($cmp.Added).Count),
+                ([string]$T.SnapRemoved -f @($cmp.Removed).Count),
+                ([string]$T.SnapKept -f [int]$cmp.Kept),
+                ([string]$T.SnapSysChanged -f @($cmp.SystemChanges).Count)
+            )
+            $refs['TxtSnapDiff'].Text = [string]::Join('   |   ', $parts)
+        } else {
+            $refs['TxtSnapDiff'].Text = [string]$T.SnapEmpty
+        }
+    } else {
+        $refs['TxtSnapDiff'].Text = [string]$T.SnapEmpty
+    }
+
+    if ($snaps.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.SnapEmpty) -Size 13 -Color '#69727D'))
+    } else {
+        foreach ($s in $snaps) {
+            $row = New-Object System.Windows.Controls.Border
+            $row.Background = New-GuiBrush '#FFFFFF'
+            $row.BorderBrush = New-GuiBrush '#E3E7EC'
+            $row.BorderThickness = [System.Windows.Thickness]::new(1)
+            $row.CornerRadius = [System.Windows.CornerRadius]::new(9)
+            $row.Padding = [System.Windows.Thickness]::new(14, 10, 14, 10)
+            $row.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+            $g = New-Object System.Windows.Controls.Grid
+            $c1 = New-Object System.Windows.Controls.ColumnDefinition
+            $c2 = New-Object System.Windows.Controls.ColumnDefinition
+            $c2.Width = [System.Windows.GridLength]::new(0, [System.Windows.GridUnitType]::Auto)
+            $g.ColumnDefinitions.Add($c1)
+            $g.ColumnDefinitions.Add($c2)
+            $sp = New-Object System.Windows.Controls.StackPanel
+            [void]$sp.Children.Add((New-GuiText -Text ([string]$s.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Bottom 2))
+            $sub = ([string]$s.Date + ' · ' + [string]$s.Label + ' · ' + [string]$s.Total + ' items · ' + [string]$s.SizeMB + ' MB')
+            [void]$sp.Children.Add((New-GuiText -Text $sub -Size 12 -Color '#69727D' -Wrap $false))
+            [void]$g.Children.Add($sp)
+            $bDel = New-Object System.Windows.Controls.Button
+            $bDel.Style = $script:GuiWindow.FindResource('BtnStyle')
+            $bDel.Content = $T.SnapDelete
+            $bDel.Padding = [System.Windows.Thickness]::new(10, 5, 10, 5)
+            $bDel.Tag = [string]$s.Path
+            $bDel.Add_Click({
+                param($s2, $e)
+                [void](Remove-SnapshotState -Path ([string]$s2.Tag))
+                Update-GuiSnapshots
+            })
+            [System.Windows.Controls.Grid]::SetColumn($bDel, 1)
+            [void]$g.Children.Add($bDel)
+            $row.Child = $g
+            [void]$panel.Children.Add($row)
+        }
+    }
+
+    $batches = @(Get-BackupBatchInfo -Root (Join-Path $script:GuiRoot 'WinTrashBackups'))
+    if ($batches.Count -eq 0) {
+        [void]$bpanel.Children.Add((New-GuiText -Text ([string]$T.SnapBatchEmpty) -Size 13 -Color '#69727D'))
+        return
+    }
+    foreach ($b in $batches) {
+        $row = New-Object System.Windows.Controls.Border
+        $row.Background = New-GuiBrush '#FFFFFF'
+        $row.BorderBrush = New-GuiBrush '#E3E7EC'
+        $row.BorderThickness = [System.Windows.Thickness]::new(1)
+        $row.CornerRadius = [System.Windows.CornerRadius]::new(9)
+        $row.Padding = [System.Windows.Thickness]::new(14, 10, 14, 10)
+        $row.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+        $g = New-Object System.Windows.Controls.Grid
+        $c1 = New-Object System.Windows.Controls.ColumnDefinition
+        $c2 = New-Object System.Windows.Controls.ColumnDefinition
+        $c2.Width = [System.Windows.GridLength]::new(0, [System.Windows.GridUnitType]::Auto)
+        $g.ColumnDefinitions.Add($c1)
+        $g.ColumnDefinitions.Add($c2)
+        $sp = New-Object System.Windows.Controls.StackPanel
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$b.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Bottom 2))
+        $sub = ([string]$b.Items + ' items · ' + [string]$b.Reg + ' reg · ' + [string]$b.Tasks + ' task · ' + [string]$b.SizeMB + ' MB')
+        [void]$sp.Children.Add((New-GuiText -Text $sub -Size 12 -Color '#69727D' -Wrap $false))
+        [void]$g.Children.Add($sp)
+        $bRb = New-Object System.Windows.Controls.Button
+        $bRb.Style = $script:GuiWindow.FindResource('BtnPrimaryStyle')
+        $bRb.Content = $T.SnapRollback
+        $bRb.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5)
+        $bRb.Tag = [string]$b.Dir
+        $bRb.Add_Click({
+            param($s3, $e)
+            $dir = [string]$s3.Tag
+            $T2 = $script:GuiTextCur
+            $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, ($T2.SnapRollbackAsk -f $dir), $T2.SnapTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Warning)
+            if ($ans -eq [System.Windows.MessageBoxResult]::OK) { Start-GuiSnapshotRollbackJob -Dir $dir }
+        })
+        [System.Windows.Controls.Grid]::SetColumn($bRb, 1)
+        [void]$g.Children.Add($bRb)
+        $row.Child = $g
+        [void]$bpanel.Children.Add($row)
+    }
+}
+
+function Start-GuiSnapshotRollbackJob {
+    # [C4] 整批回滚（后台 runspace，避免界面卡住）
+    param([string]$Dir)
+    if ($null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    Set-GuiBusy -Visible $true -Title $T.SnapTitle -Log $T.SnapRollback
+    $job = Start-GuiBackground -ScriptText $script:GuiSnapshotRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue, $Dir)
+    $job.Type = 'rollback'
+    $script:GuiJob = $job
 }
 
 function Show-GuiToast {
@@ -7583,7 +9519,15 @@ function Show-GuiWindowOnce {
     $script:GuiWindow = $window
 
     $refNames = @('TxtSubtitle', 'TxtVersion', 'AdminBanner', 'TxtAdminBanner', 'BtnElevate', 'TxtSideFoot',
-        'NavScan', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSettings',
+        'NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSchedule', 'NavSettings',
+        'ViewTasks', 'TxtTasksTitle', 'TxtTasksTag', 'TxtTasksSub', 'TaskList',
+        'ViewSchedule', 'TxtSchedTitle', 'TxtSchedTag', 'TxtSchedIntro', 'TxtSchedStateLabel', 'TxtSchedState', 'TxtSchedKind', 'TxtSchedCfgTitle',
+        'TxtFreqLabel', 'CmbFreq', 'TxtDayLabel', 'CmbDay', 'TxtWeekLabel', 'CmbWeekday', 'TxtTimeLabel', 'TxtSchedTime', 'TxtTaskNameLabel', 'TxtSchedName',
+        'TxtOtherLabel', 'ChkOtherUsers', 'BtnSchedSave', 'BtnSchedApply', 'BtnSchedDelete', 'BtnSchedFolder',
+        'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'HealthList',
+        'NavSnapshots', 'ViewSnapshot', 'TxtSnapTitle', 'TxtSnapTag', 'TxtSnapIntro', 'TxtSnapDiffTitle', 'TxtSnapDiff',
+        'TxtSnapListTitle', 'SnapList', 'TxtSnapBatchTitle', 'SnapBatchList',
+        'TxtSettingsSchedLabel', 'TxtSettingsSchedDesc', 'BtnSettingsSched',
         'ViewScan', 'TxtScanTitle', 'TxtScanStats', 'BtnRescan', 'BtnQuickHtml', 'CatChips', 'TxtSearch', 'SearchHint', 'CmbSev', 'BtnSelectAll', 'BtnSelectNone', 'ResultsGrid', 'TxtSelStatus', 'TxtReadOnlyHint', 'BtnClean',
         'ViewBackup', 'TxtBackupTitle', 'TxtBackupSub', 'BackupList',
         'ViewIgnore', 'TxtIgnoreTitle', 'TxtIgnoreSub', 'BtnIgnoreClear', 'IgnoreList',
@@ -7614,7 +9558,10 @@ function Show-GuiWindowOnce {
     $refs['NavIgnore'].Content = $T.NavIgnore
     $refs['NavExport'].Content = $T.NavExport
     $refs['NavSettings'].Content = $T.NavSettings
-    $refs['TxtSideFoot'].Text = $T.SideFoot
+    $refs['NavTasks'].Content = $T.NavTasks
+    $refs['NavSchedule'].Content = $T.NavSchedule
+    $refs['NavHealth'].Content = $T.NavHealth
+    $refs['TxtSideFoot'].Text = ([string]$T.SideFoot + [Environment]::NewLine + [string]$T.SideFoot2)
     $refs['TxtScanTitle'].Text = $T.ScanTitle
     $refs['BtnRescan'].Content = $T.Rescan
     $refs['BtnQuickHtml'].Content = $T.ExportHtml
@@ -7650,6 +9597,40 @@ function Show-GuiWindowOnce {
     $refs['TxtAboutLabel'].Text = $T.AboutLabel
     $refs['TxtAboutDesc'].Text = $T.AboutDesc
     $refs['TxtDisabled'].Text = $T.Disabled
+    # [B3] GUI: 自动扫描计划（tác vụ = 计划任务）
+    $refs['TxtTasksTitle'].Text = $T.TasksTitle
+    $refs['TxtTasksTag'].Text = $T.G_Tasks
+    $refs['TxtTasksSub'].Text = $T.TaskSub
+    $refs['TxtSchedTitle'].Text = $T.SchedTitle
+    $refs['TxtSchedTag'].Text = $T.G_Schedule
+    $refs['TxtSchedIntro'].Text = $T.SchedIntro
+    $refs['TxtSchedStateLabel'].Text = $T.TaskState
+    $refs['TxtSchedCfgTitle'].Text = $T.SchedCfgTitle
+    $refs['TxtFreqLabel'].Text = $T.SchedFreq
+    $refs['TxtDayLabel'].Text = $T.SchedDay
+    $refs['TxtWeekLabel'].Text = $T.SchedWeek
+    $refs['TxtTimeLabel'].Text = $T.SchedTime
+    $refs['TxtTaskNameLabel'].Text = $T.SchedTaskName
+    $refs['TxtOtherLabel'].Text = $T.SchedOtherUsers
+    $refs['BtnSchedSave'].Content = $T.SaveCfg
+    $refs['BtnSchedApply'].Content = $T.ApplyTask
+    $refs['BtnSchedDelete'].Content = $T.DeleteTask
+    $refs['BtnSchedFolder'].Content = $T.SchedFolder
+    $refs['TxtHealthTitle'].Text = $T.HealthTitle
+    $refs['TxtHealthTag'].Text = '[C2]'
+    $refs['TxtHealthIntro'].Text = $T.HealthIntro
+    $refs['BtnHealthRun'].Content = $T.HealthRunBtn
+    $refs['BtnHealthRescan'].Content = $T.HealthRescanBtn
+    $refs['NavSnapshots'].Content = $T.NavSnapshots
+    $refs['TxtSnapTitle'].Text = $T.SnapTitle
+    $refs['TxtSnapTag'].Text = $T.G_Snapshots
+    $refs['TxtSnapIntro'].Text = $T.SnapIntro
+    $refs['TxtSnapDiffTitle'].Text = $T.SnapDiffTitle
+    $refs['TxtSnapListTitle'].Text = $T.SnapListTitle
+    $refs['TxtSnapBatchTitle'].Text = $T.SnapBatchTitle
+    $refs['TxtSettingsSchedLabel'].Text = $T.SettingsSchedLabel
+    $refs['TxtSettingsSchedDesc'].Text = $T.SettingsSchedDesc
+    $refs['BtnSettingsSched'].Content = $T.SettingsSchedBtn
     $refs['TxtConfirmBackupLabel'].Text = $T.ConfirmBackup
     $refs['TxtConfirmNote'].Text = $T.ConfirmNote
     $refs['BtnCancelClean'].Content = $T.Cancel
@@ -7709,13 +9690,23 @@ function Show-GuiWindowOnce {
     $refs['BtnIgnoreClear'].Add_Click({ Clear-GuiIgnore })
     $refs['BtnApplyLang'].Add_Click({ Apply-GuiLanguage })
     $refs['BtnElevate'].Add_Click({ Start-GuiElevate })
+    $refs['BtnSchedSave'].Add_Click({ Invoke-GuiScheduleSave })
+    $refs['BtnSchedApply'].Add_Click({ Invoke-GuiScheduleApply })
+    $refs['BtnSchedDelete'].Add_Click({ Invoke-GuiScheduleDelete })
+    $refs['BtnSchedFolder'].Add_Click({ Invoke-GuiScheduleOpenFolder })
+    $refs['BtnSettingsSched'].Add_Click({
+        $script:GuiView = 'schedule'
+        Update-GuiView
+    })
+    $refs['BtnHealthRun'].Add_Click({ Invoke-GuiHealthRun })
+    $refs['BtnHealthRescan'].Add_Click({ Invoke-GuiHealthRescan })
 
     $navHandler = {
         param($s, $e)
         $script:GuiView = [string]$s.Tag
         Update-GuiView
     }
-    foreach ($navName in @('NavScan', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSettings')) {
+    foreach ($navName in @('NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSchedule', 'NavSnapshots', 'NavSettings')) {
         $refs[$navName].Add_Click($navHandler)
     }
 
@@ -7848,6 +9839,7 @@ function Update-GuiQueue {
             Set-GuiBusy -Visible $false
             Update-GuiSelection
             Show-GuiToast ($T.ScanDoneToast -f $script:GuiItems.Count, $script:GuiScanElapsed)
+            if ($script:GuiView -eq 'health') { Update-GuiHealth }
             Check-GuiPendingClean
         } elseif ($type -eq 'clean-ok') {
             $refs['TxtBusyLog'].Text = ($T.CleanBusyItem -f [int]$ev.Index, [int]$ev.Total, [string]$ev.Category, [string]$ev.Name)
@@ -7875,6 +9867,13 @@ function Update-GuiQueue {
             Set-GuiBusy -Visible $false
             [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.RestoreDoneMsg -f $ok, $fail), $T.RestoreTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
             Update-GuiBackupList
+        } elseif ($type -eq 'rollback-done') {
+            $ok = [int]$ev.Ok
+            $fail = [int]$ev.Fail
+            if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
+            Set-GuiBusy -Visible $false
+            [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.SnapRollbackDone -f $ok, $fail), $T.SnapTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+            Update-GuiSnapshots
         } elseif ($type -eq 'error') {
             $msg = [string]$ev.Message
             if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
@@ -7920,6 +9919,369 @@ function Show-WinTrashGui {
         if ($null -eq $prevGuiEnv) { Remove-Item Env:WINTRASH_GUI -ErrorAction SilentlyContinue } else { $env:WINTRASH_GUI = $prevGuiEnv }
     }
 }
+# ════════════════════════ B6：静默模式（-Quiet） ════════════════════════
+# 对应设计文档 §6.2 B6：-Action scan -Quiet 只输出 JSON，供 CI / 脚本消费。
+# 规则（安全底线）：
+#   - 只读：只扫描，绝不删除任何东西
+#   - 零副作用：不写 HTML 报告、不写 ScanHistory、不写任何文件（除非显式给 -QuietPath）
+#   - stdout 只有一份 JSON，可以直接 | ConvertFrom-Json
+#
+# 为什么必须遮蔽 Write-Host：Windows PowerShell 5.1 里 Write-Host / Write-Warning
+# 写的是 stdout（不是 stderr），不遮蔽就会把 JSON 污染成没法解析。
+
+function Enable-QuietMode {
+    # 用脚本作用域的空壳函数遮蔽 Write-Host / Write-Warning。
+    # 脚本作用域的函数优先级高于 cmdlet，所以 src/ 各处的 Write-Host 全部失效。
+    $script:QuietMode = $true
+    $script:LangNoNotice = $true
+    $hostStub = {
+        param(
+            [Parameter(Position = 0, ValueFromRemainingArguments = $true)][object[]]$Object,
+            [object]$ForegroundColor,
+            [object]$BackgroundColor,
+            [object]$Separator,
+            [switch]$NoNewline
+        )
+    }
+    try { Set-Item -Path 'Function:script:Write-Host' -Value $hostStub -ErrorAction Stop } catch { }
+    $warnStub = {
+        param([Parameter(Position = 0, ValueFromRemainingArguments = $true)][object[]]$Message)
+    }
+    try { Set-Item -Path 'Function:script:Write-Warning' -Value $warnStub -ErrorAction Stop } catch { }
+}
+
+function Invoke-FlowQuietScan {
+    # [B6] -Action scan -Quiet：只读扫描 + stdout 一份 JSON
+    param([hashtable]$L, [string]$Path = '')
+    if ($script:ScanOtherUsers) {
+        Request-MultiUserScan -L $L -Auto | Out-Null
+    } else {
+        Request-MultiUserScan -L $L | Out-Null
+    }
+    Invoke-AllScans -L $L | Out-Null
+    $doc = Get-FindingsJsonDocument
+    $json = $doc | ConvertTo-Json -Depth 6
+    if (-not [string]::IsNullOrWhiteSpace($Path)) {
+        $full = $Path
+        if (-not [System.IO.Path]::IsPathRooted($full)) { $full = Join-Path $PSScriptRoot $full }
+        [System.IO.File]::WriteAllText($full, $json, (New-Object System.Text.UTF8Encoding($false)))
+    }
+    Write-Output $json
+}
+# ════════════════════════ B3：计划任务可配置 ════════════════════════
+# 对应设计文档 §6.2 B3：以前计划任务固定「每月 1 号 09:03」，现在由
+# wintrash.schedule.json 配置（频率 / 日期 / 星期 / 时间 / 任务名 / 是否扫其他用户）。
+#
+# 安全底线：计划任务永远只跑 -Action scan（只读），绝不接 clean；
+#           /TR 由本脚本生成，用户在界面上无法改成删除动作。
+
+$script:scheduleFile = Join-Path $PSScriptRoot 'wintrash.schedule.json'
+
+function Get-ScheduleDefaults {
+    return @{
+        enabled        = $false
+        frequency      = 'monthly'
+        day            = 1
+        weekday        = 1
+        time           = '09:03'
+        taskName       = 'WinTrash Monthly Scan'
+        scanOtherUsers = $false
+    }
+}
+
+function Get-ScheduleConfig {
+    # 读 wintrash.schedule.json；文件不存在 / 解析失败 -> 回落到默认值（向后兼容）
+    $cfg = Get-ScheduleDefaults
+    if (Test-Path -LiteralPath $script:scheduleFile) {
+        $raw = $null
+        try { $raw = Get-Content -LiteralPath $script:scheduleFile -Raw | ConvertFrom-Json } catch { $raw = $null }
+        if ($null -ne $raw) {
+            foreach ($k in @($cfg.Keys)) {
+                if ($raw.PSObject.Properties.Name -contains $k) { $cfg[$k] = $raw.$k }
+            }
+        }
+    }
+    # 归一化：非法值一律回落默认值，绝不把脏数据喂给 schtasks
+    $freq = [string]$cfg.frequency
+    if (@('monthly', 'weekly', 'daily') -notcontains $freq) { $freq = 'monthly' }
+    $cfg.frequency = $freq
+
+    $day = 0
+    if ([int]::TryParse([string]$cfg.day, [ref]$day)) { $cfg.day = $day } else { $cfg.day = 1 }
+    if ($cfg.day -lt 1 -or $cfg.day -gt 31) { $cfg.day = 1 }
+
+    $wd = 0
+    if ([int]::TryParse([string]$cfg.weekday, [ref]$wd)) { $cfg.weekday = $wd } else { $cfg.weekday = 1 }
+    if ($cfg.weekday -lt 0 -or $cfg.weekday -gt 6) { $cfg.weekday = 1 }
+
+    $time = [string]$cfg.time
+    if ($time -notmatch '^\d{1,2}:\d{1,2}$') {
+        $time = '09:03'
+    } else {
+        $hh = [int]$time.Split(':')[0]
+        $mm = [int]$time.Split(':')[1]
+        if ($hh -lt 0 -or $hh -gt 23 -or $mm -lt 0 -or $mm -gt 59) { $time = '09:03' }
+        else { $time = ('{0:00}:{1:00}' -f $hh, $mm) }
+    }
+    $cfg.time = $time
+
+    $name = [string]$cfg.taskName
+    if ([string]::IsNullOrWhiteSpace($name)) { $name = 'WinTrash Monthly Scan' }
+    $cfg.taskName = $name
+
+    $cfg.enabled = [bool]$cfg.enabled
+    $cfg.scanOtherUsers = [bool]$cfg.scanOtherUsers
+    return $cfg
+}
+
+function Save-ScheduleConfig {
+    # 写回 wintrash.schedule.json（UTF-8 无 BOM，字段顺序固定，便于人工编辑）
+    param([hashtable]$Config)
+    $doc = [ordered]@{
+        enabled        = [bool]$Config.enabled
+        frequency      = [string]$Config.frequency
+        day            = [int]$Config.day
+        weekday        = [int]$Config.weekday
+        time           = [string]$Config.time
+        taskName       = [string]$Config.taskName
+        scanOtherUsers = [bool]$Config.scanOtherUsers
+    }
+    $json = $doc | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText($script:scheduleFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Get-ScheduleWeekdayName {
+    # weekday: 0 = 周日 ... 6 = 周六（与 schtasks 的 MON/TUE/... 对应）
+    param([hashtable]$Config)
+    $names = @('SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT')
+    $idx = [int]$Config.weekday
+    if ($idx -lt 0 -or $idx -gt 6) { $idx = 1 }
+    return $names[$idx]
+}
+
+function Get-ScheduleTaskCommand {
+    # 任务动作永远是只读扫描：-Action scan，绝不接 clean
+    param([hashtable]$Config, [string]$ScriptPath = '')
+    if (-not $ScriptPath) { $ScriptPath = $PSCommandPath }
+    $lang = $script:Language
+    if (-not $lang) { $lang = 'zh' }
+    $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -Language {1} -Role User -Action scan' -f $ScriptPath, $lang
+    if ($Config.scanOtherUsers) { $cmd += ' -ScanOtherUsers' }
+    return $cmd
+}
+
+function New-ScheduleTaskArgs {
+    # 生成 schtasks.exe 的参数数组（不执行，方便测试与预览）
+    param([hashtable]$Config, [string]$ScriptPath = '')
+    $argList = New-Object System.Collections.Generic.List[string]
+    $sc = 'MONTHLY'
+    $dayArg = ''
+    switch ([string]$Config.frequency) {
+        'weekly' { $sc = 'WEEKLY'; $dayArg = Get-ScheduleWeekdayName -Config $Config }
+        'daily'  { $sc = 'DAILY' }
+        default  { $sc = 'MONTHLY'; $dayArg = [string]$Config.day }
+    }
+    [void]$argList.Add('/Create')
+    [void]$argList.Add('/SC')
+    [void]$argList.Add($sc)
+    if ($dayArg) {
+        [void]$argList.Add('/D')
+        [void]$argList.Add($dayArg)
+    }
+    [void]$argList.Add('/ST')
+    [void]$argList.Add([string]$Config.time)
+    [void]$argList.Add('/TN')
+    [void]$argList.Add([string]$Config.taskName)
+    [void]$argList.Add('/TR')
+    [void]$argList.Add((Get-ScheduleTaskCommand -Config $Config -ScriptPath $ScriptPath))
+    [void]$argList.Add('/F')
+    return ,$argList.ToArray()
+}
+
+function Get-ScheduleSummary {
+    # 人类可读的当前配置（频率 + 日期/星期 + 时间）
+    param([hashtable]$Config, [hashtable]$L)
+    $freq = [string]$Config.frequency
+    if ($null -ne $L -and $null -ne $L.SchedFreqs -and $L.SchedFreqs.ContainsKey($freq)) {
+        $freq = [string]$L.SchedFreqs[$freq]
+    }
+    $parts = @($freq)
+    if ([string]$Config.frequency -eq 'monthly') {
+        $parts += ("{0} {1}" -f $L.SchedCfgDay, $Config.day)
+    } elseif ([string]$Config.frequency -eq 'weekly') {
+        $wd = ''
+        if ($null -ne $L -and $null -ne $L.SchedWeekdays) { $wd = [string]$L.SchedWeekdays[[string]$Config.weekday] }
+        if (-not $wd) { $wd = [string]$Config.weekday }
+        $parts += ("{0} {1}" -f $L.SchedCfgWeek, $wd)
+    }
+    $parts += [string]$Config.time
+    return ($parts -join ', ')
+}
+
+function Get-ScheduleTask {
+    param([string]$TaskName)
+    if (-not $TaskName) { return $null }
+    try { return Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue } catch { return $null }
+}
+
+function Set-ScheduleTask {
+    # 创建 / 更新计划任务（schtasks /F 会覆盖同名任务）
+    param([hashtable]$Config, [hashtable]$L)
+    $schedArgs = New-ScheduleTaskArgs -Config $Config
+    & {
+        param($a)
+        # PS 7.3+ 默认 PSNativeCommandArgumentPassing='Windows' 会把 \" 二次转义，
+        # 任务里就会存字面量 \" 指向一个不存在的路径 -> 永远跑不起来。
+        # 在子作用域强制 Legacy（PS 5.1 上这个变量无害）。
+        $PSNativeCommandArgumentPassing = 'Legacy'
+        schtasks.exe @a 2>$null
+    } $schedArgs | Out-Null
+    $code = $LASTEXITCODE
+    if ($code -eq 0) {
+        Write-Host ($L.SchedCreated -f $Config.taskName, (Get-ScheduleSummary -Config $Config -L $L)) -ForegroundColor Green
+        return $true
+    }
+    Write-Host ("× schtasks exit code {0}" -f $code) -ForegroundColor Red
+    return $false
+}
+
+function Remove-ScheduleTask {
+    param([hashtable]$Config, [hashtable]$L)
+    $taskName = [string]$Config.taskName
+    & {
+        param($name)
+        $PSNativeCommandArgumentPassing = 'Legacy'
+        schtasks.exe /Delete /TN $name /F 2>$null
+    } $taskName | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host $L.SchedRemoved -ForegroundColor Green
+        return $true
+    }
+    Write-Host $L.SchedNotExists -ForegroundColor Yellow
+    return $false
+}
+
+function Invoke-ScheduleTaskApply {
+    # GUI / 静默调用：执行 schtasks，不往 console 写任何东西
+    # 返回 @{ Ok = $true/$false; Code = schtasks 退出码 }
+    param([hashtable]$Config, [string]$ScriptPath = '')
+    $schedArgs = New-ScheduleTaskArgs -Config $Config -ScriptPath $ScriptPath
+    & {
+        param($a)
+        $PSNativeCommandArgumentPassing = 'Legacy'
+        schtasks.exe @a 2>$null
+    } $schedArgs | Out-Null
+    $code = $LASTEXITCODE
+    return @{ Ok = ($code -eq 0); Code = $code }
+}
+
+function Invoke-ScheduleTaskDelete {
+    # GUI / 静默调用：删除计划任务，不往 console 写任何东西
+    param([hashtable]$Config)
+    $taskName = [string]$Config.taskName
+    & {
+        param($name)
+        $PSNativeCommandArgumentPassing = 'Legacy'
+        schtasks.exe /Delete /TN $name /F 2>$null
+    } $taskName | Out-Null
+    $code = $LASTEXITCODE
+    return @{ Ok = ($code -eq 0); Code = $code }
+}
+
+function Invoke-FlowSchedule {
+    # [B3] -Action schedule：配置并管理自动扫描计划任务（只读扫描，绝不自动清理）
+    param([hashtable]$L)
+    $cfg = Get-ScheduleConfig
+    while ($true) {
+        Write-Host ''
+        Write-Host ('=' * 60) -ForegroundColor Cyan
+        Write-Host ("  " + $L.SchedTitle) -ForegroundColor Cyan
+        Write-Host ('=' * 60) -ForegroundColor Cyan
+        Write-Host ("  {0}: {1}" -f $L.SchedCfgTask, $cfg.taskName)
+        Write-Host ("  {0}: {1}" -f $L.SchedCfgFreq, (Get-ScheduleSummary -Config $cfg -L $L))
+        Write-Host ("  {0}: {1}" -f $L.SchedCfgOther, $(if ($cfg.scanOtherUsers) { 'Y' } else { 'N' }))
+        $exists = $null -ne (Get-ScheduleTask -TaskName $cfg.taskName)
+        Write-Host ("  {0}: {1}" -f $L.SchedState, $(if ($exists) { $L.SchedExists } else { $L.SchedNotExists }))
+        Write-Host ''
+        Write-Host ("  1. {0}" -f $L.SchedOptCreate)
+        Write-Host ("  2. {0}" -f $L.SchedOptDelete)
+        Write-Host ("  3. {0}" -f $L.SchedOptFreq)
+        Write-Host ("  4. {0}" -f $L.SchedOptDay)
+        Write-Host ("  5. {0}" -f $L.SchedOptTime)
+        Write-Host ("  6. {0}" -f $L.SchedOptName)
+        Write-Host ("  7. {0}" -f $L.SchedOptOther)
+        Write-Host ("  0. {0}" -f $L.Back)
+        if (-not (Test-Interactive)) { Write-Host $L.NoInteract -ForegroundColor Yellow; return }
+        $ans = Read-Host $L.Prompt
+        switch ($ans) {
+            '1' {
+                $cfg.enabled = $true
+                Save-ScheduleConfig -Config $cfg
+                [void](Set-ScheduleTask -Config $cfg -L $L)
+            }
+            '2' {
+                [void](Remove-ScheduleTask -Config $cfg -L $L)
+            }
+            '3' {
+                Write-Host ("  1. {0}" -f $L.SchedFreqs.monthly)
+                Write-Host ("  2. {0}" -f $L.SchedFreqs.weekly)
+                Write-Host ("  3. {0}" -f $L.SchedFreqs.daily)
+                $pick = Read-Host $L.Prompt
+                switch ($pick) {
+                    '1' { $cfg.frequency = 'monthly' }
+                    '2' { $cfg.frequency = 'weekly' }
+                    '3' { $cfg.frequency = 'daily' }
+                    default { Write-Host $L.Invalid -ForegroundColor Red; continue }
+                }
+                Save-ScheduleConfig -Config $cfg
+            }
+            '4' {
+                if ($cfg.frequency -eq 'monthly') {
+                    Write-Host ("  {0}: 1-31" -f $L.SchedCfgDay)
+                    $val = Read-Host $L.Prompt
+                    $num = 0
+                    if ([int]::TryParse($val, [ref]$num) -and $num -ge 1 -and $num -le 31) {
+                        $cfg.day = $num
+                        Save-ScheduleConfig -Config $cfg
+                    } else { Write-Host $L.Invalid -ForegroundColor Red }
+                } elseif ($cfg.frequency -eq 'weekly') {
+                    for ($i = 0; $i -le 6; $i++) {
+                        Write-Host ("  {0}. {1}" -f $i, $L.SchedWeekdays[[string]$i])
+                    }
+                    $val = Read-Host $L.Prompt
+                    $num = 0
+                    if ([int]::TryParse($val, [ref]$num) -and $num -ge 0 -and $num -le 6) {
+                        $cfg.weekday = $num
+                        Save-ScheduleConfig -Config $cfg
+                    } else { Write-Host $L.Invalid -ForegroundColor Red }
+                } else {
+                    Write-Host $L.SchedNoDay -ForegroundColor Yellow
+                }
+            }
+            '5' {
+                $val = Read-Host ("{0} (HH:mm)" -f $L.SchedCfgTime)
+                if ($val -match '^\d{1,2}:\d{2}$') {
+                    $cfg.time = $val
+                    Save-ScheduleConfig -Config $cfg
+                } else { Write-Host $L.Invalid -ForegroundColor Red }
+            }
+            '6' {
+                $val = Read-Host ("{0}:" -f $L.SchedCfgTask)
+                if (-not [string]::IsNullOrWhiteSpace($val)) {
+                    $cfg.taskName = $val.Trim()
+                    Save-ScheduleConfig -Config $cfg
+                } else { Write-Host $L.Invalid -ForegroundColor Red }
+            }
+            '7' {
+                $val = Read-Host ("{0}? [y/N]" -f $L.SchedCfgOther)
+                $cfg.scanOtherUsers = ($val -match '^[yY]')
+                Save-ScheduleConfig -Config $cfg
+            }
+            '0' { return }
+            default { Write-Host $L.Invalid -ForegroundColor Red }
+        }
+    }
+}
 # ════════════════════════ MAIN ════════════════════════
 
 # Chế độ test (Pester): dot-source script để lấy các hàm, không chạy main
@@ -7930,13 +10292,15 @@ $tagline = 'WinTrash-CN — Windows 残留清理工具 / leftovers scanner & cle
 function Invoke-OneAction {
     param([hashtable]$L, [string]$Key)
     switch ($Key) {
-        'scan'             { Invoke-FlowScan -L $L }
+        'scan'             { if ($Quiet) { Invoke-FlowQuietScan -L $L -Path $QuietPath } else { Invoke-FlowScan -L $L } }
         'gui'              { Show-WinTrashGui -L $L }
         'clean'            { Invoke-FlowClean -L $L }
         'downloads'        { Invoke-FlowDownloads -L $L }
         'temp'             { Invoke-FlowTemp -L $L }
         'restore'          { Invoke-FlowRestore -L $L }
         'schedule'         { Invoke-FlowSchedule -L $L }
+        'health'           { Invoke-FlowHealth -L $L }
+        'snapshot'         { Invoke-FlowSnapshot -L $L }
         'ram'              { Invoke-FlowRamClean -L $L }
         'license'          { Invoke-FlowLicenseCheck -L $L }
         'devscan'          { Invoke-FlowClean -L $L -DevOnly }
@@ -7949,11 +10313,24 @@ function Invoke-OneAction {
 }
 
 # ---- Chế độ chạy thẳng (-Action): không wizard, không Clear-Host ----
+# [B6] -Quiet mà không kèm -Action -> coi như -Action scan (chỉ đọc, JSON ra stdout)
+if ($Quiet -and -not $Action) { $Action = 'scan' }
+# [v1.8.3] Mặc định mở GUI; -NoGui (hoặc -Role) mới quay lại menu console
+if (-not $Action) {
+    $wantConsole = $NoGui -or $PSBoundParameters.ContainsKey('Role')
+    if (-not $wantConsole) { $Action = 'gui' }
+}
 if ($Action) {
     if (-not $Language) { $Language = 'zh' }   # [WinTrash-CN] 默认中文
     if (-not $Role) { $Role = 'User' }
     $script:Language = Get-LangCode -Code $Language
     $L = Get-LangTable -Code $script:Language
+    if ($Quiet -and $Action -ne 'scan') {
+        Write-Host $L.QuietBadAction -ForegroundColor Yellow
+        return
+    }
+    $script:ScanOtherUsers = [bool]$ScanOtherUsers
+    if ($Quiet) { Enable-QuietMode }   # [B6] phải tắt tiếng trước mọi thứ khác in ra
     Write-LangFallbackNotice -Code $script:Language -L $L
     if ($Action -eq 'gui') { Show-WinTrashGui -L $L; return }
     Show-Banner -Tagline $tagline
@@ -7969,7 +10346,7 @@ if ($Action) {
 if (-not (Test-Interactive)) {
     $script:Language = if ($Language) { $Language } else { 'vi' }
     Show-Banner -Tagline $tagline
-    Write-Host ('Console non-interactive mode. Usage: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|ram|license   (languages: ' + ($script:LangOrder -join ' ') + ')')
+    Write-Host ('Console non-interactive mode. Usage: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|health|snapshot|ram|license   (languages: ' + ($script:LangOrder -join ' ') + ')')
     return
 }
 
@@ -8036,13 +10413,15 @@ while ($true) {
 
     # Bước 3: menu chính (B = đổi ngôn ngữ/vai trò, 0 = thoát)
     $menuItems = [System.Collections.Generic.List[object]]::new()
-    $menuItems.Add(@{ Key = 'scan';      Label = $L.MenuScan })
     $menuItems.Add(@{ Key = 'gui';       Label = $L.MenuGui })
+    $menuItems.Add(@{ Key = 'scan';      Label = $L.MenuScan })
     $menuItems.Add(@{ Key = 'clean';     Label = $L.MenuClean })
     $menuItems.Add(@{ Key = 'downloads'; Label = $L.MenuDl })
     $menuItems.Add(@{ Key = 'temp';      Label = $L.MenuTemp })
     $menuItems.Add(@{ Key = 'restore';   Label = $L.MenuRestore })
     $menuItems.Add(@{ Key = 'schedule';  Label = $L.MenuSched })
+    $menuItems.Add(@{ Key = 'health';    Label = $L.MenuHealth })
+    $menuItems.Add(@{ Key = 'snapshot';  Label = $L.MenuSnapshot })
     $menuItems.Add(@{ Key = 'ram';       Label = $L.MenuRam })
     $menuItems.Add(@{ Key = 'license';   Label = $L.MenuLicense })
     $menuItems.Add(@{ Key = 'export';    Label = $L.MenuExport })

@@ -494,3 +494,335 @@ Describe 'Path hardening: Expand-SafePath / Get-SafeFolderPath' {
         Get-SafeFolderPath -Name 'SystemRoot'    | Should -Be 'C:\Windows'
     }
 }
+Describe 'B 档 (§6.2): B3 lịch quét cấu hình được / B6 chế độ im lặng' {
+    It 'B3: cấu hình lịch mặc định và giá trị sai đều rơi về mặc định' {
+        $d = Get-ScheduleDefaults
+        $d.frequency | Should -Be 'monthly'
+        $d.day | Should -Be 1
+        $d.time | Should -Be '09:03'
+        $d.taskName | Should -Be 'WinTrash Monthly Scan'
+        $old = $script:scheduleFile
+        $p = Join-Path $env:TEMP ('wt-sched-' + [guid]::NewGuid().ToString('N') + '.json')
+        $script:scheduleFile = $p
+        try {
+            Save-ScheduleConfig -Config @{ enabled = $true; frequency = 'hourly'; day = 99; weekday = 9; time = '25:99'; taskName = '   ' }
+            $c = Get-ScheduleConfig
+            $c.frequency | Should -Be 'monthly'
+            $c.day | Should -Be 1
+            $c.weekday | Should -Be 1
+            $c.time | Should -Be '09:03'
+            $c.taskName | Should -Be 'WinTrash Monthly Scan'
+            Save-ScheduleConfig -Config @{ enabled = $true; frequency = 'weekly'; day = 1; weekday = 3; time = '7:5'; taskName = 'WT job'; scanOtherUsers = $true }
+            $c2 = Get-ScheduleConfig
+            $c2.frequency | Should -Be 'weekly'
+            $c2.weekday | Should -Be 3
+            $c2.time | Should -Be '07:05'
+            $c2.taskName | Should -Be 'WT job'
+            $c2.scanOtherUsers | Should -BeTrue
+        } finally {
+            $script:scheduleFile = $old
+            Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        }
+    }
+    It 'B3: New-ScheduleTaskArgs sinh đúng tham số schtasks cho monthly / weekly / daily' {
+        $m = Get-ScheduleDefaults
+        $am = (New-ScheduleTaskArgs -Config $m -ScriptPath 'C:\x\WinTrash.ps1')
+        ($am -join ' ') | Should -Match '/Create /SC MONTHLY /D 1 /ST 09:03'
+        ($am -join ' ') | Should -Match '/TN WinTrash Monthly Scan'
+        $w = Get-ScheduleDefaults
+        $w.frequency = 'weekly'
+        $w.weekday = 3
+        $w.time = '07:05'
+        $aw = (New-ScheduleTaskArgs -Config $w -ScriptPath 'C:\x\WinTrash.ps1')
+        ($aw -join ' ') | Should -Match '/SC WEEKLY /D WED /ST 07:05'
+        $d = Get-ScheduleDefaults
+        $d.frequency = 'daily'
+        $ad = (New-ScheduleTaskArgs -Config $d -ScriptPath 'C:\x\WinTrash.ps1')
+        ($ad -join ' ') | Should -Match '/SC DAILY /ST 09:03'
+        ($ad -join ' ') | Should -Not -Match '/D '
+    }
+    It 'B3: lệnh của task luôn chỉ quét (scan), không bao giờ chạy clean' {
+        $c = Get-ScheduleDefaults
+        $cmd = Get-ScheduleTaskCommand -Config $c -ScriptPath 'C:\x\WinTrash.ps1'
+        $cmd | Should -Match '-Action scan'
+        $cmd | Should -Not -Match 'clean'
+        $c2 = Get-ScheduleDefaults
+        $c2.scanOtherUsers = $true
+        $cmd2 = Get-ScheduleTaskCommand -Config $c2 -ScriptPath 'C:\x\WinTrash.ps1'
+        $cmd2 | Should -Match '-ScanOtherUsers'
+        $cmd2 | Should -Not -Match 'clean'
+    }
+    It 'B6: có Enable-QuietMode / Invoke-FlowQuietScan và chặn Write-Host ở script scope' {
+        (Get-Command Enable-QuietMode -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        (Get-Command Invoke-FlowQuietScan -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Function:script:Write-Host'
+        $src | Should -Match 'Function:script:Write-Warning'
+    }
+    It 'B6: Get-FindingsJsonDocument và Export-FindingsJson dùng chung một schema' {
+        $fake = @(
+            [PSCustomObject]@{ Category = 'Test'; Severity = 'High'; Name = 'a'; Target = 'C:\a'; Detail = ''; SizeMB = 2; RemoveKind = 'PathEntry' },
+            [PSCustomObject]@{ Category = 'Test'; Severity = 'Medium'; Name = 'b'; Target = 'C:\b'; Detail = ''; SizeMB = 3; RemoveKind = 'PathEntry' }
+        )
+        $doc = Get-FindingsJsonDocument -Findings $fake
+        $doc.tool | Should -Be 'WinTrash-CN'
+        $doc.total | Should -Be 2
+        (@($doc.Keys) -join ',') | Should -Be 'tool,version,generatedAt,host,isAdmin,total,categories,findings'
+        $p = Join-Path $env:TEMP ('wt-qjson-' + [guid]::NewGuid().ToString('N') + '.json')
+        try {
+            [void](Export-FindingsJson -Path $p -Findings $fake)
+            $saved = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+            (@($saved.PSObject.Properties.Name) -join ',') | Should -Be 'tool,version,generatedAt,host,isAdmin,total,categories,findings'
+        } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+    }
+}
+Describe 'GUI: đồng bộ B3 (lịch quét) + mặc định mở GUI' {
+    It 'GUI: mọi ngôn ngữ có cùng bộ khoá GuiText (đủ 28 khoá B3/C4 mới)' {
+        $langs = @('zh', 'en', 'vi', 'ru', 'ja', 'ko', 'zh-TW')
+        $base = $null
+        foreach ($lg in $langs) {
+            $t = Get-GuiLangText -Lang $lg
+            $keys = @($t.Keys | Sort-Object)
+            if ($null -eq $base) { $base = $keys }
+            else {
+                $missing = @($base | Where-Object { $keys -notcontains $_ })
+                $extra = @($keys | Where-Object { $base -notcontains $_ })
+                ($missing -join ',') | Should -Be ''
+                ($extra -join ',') | Should -Be ''
+            }
+        }
+        foreach ($k in @('NavSchedule', 'NavTasks', 'SchedTitle', 'SchedIntro', 'SaveCfg', 'ApplyTask', 'DeleteTask', 'TasksTitle', 'SchedCfgTitle', 'SettingsSchedLabel', 'SettingsSchedBtn')) {
+            $base -contains $k | Should -BeTrue
+        }
+    }
+    It 'GUI: có đủ hàm đồng bộ B3 và điều hướng 2 view mới' {
+        foreach ($fn in @('Get-GuiScheduleConfigFromUi', 'Update-GuiSchedule', 'Invoke-GuiScheduleSave', 'Invoke-GuiScheduleApply', 'Invoke-GuiScheduleDelete', 'Invoke-GuiScheduleOpenFolder', 'Update-GuiTasks')) {
+            (Get-Command $fn -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        }
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "ViewTasks"
+        $src | Should -Match "ViewSchedule"
+        $src | Should -Match "NavTasks"
+        $src | Should -Match "NavSchedule"
+        $src | Should -Match "Invoke-ScheduleTaskApply"
+        $src | Should -Match "Invoke-ScheduleTaskDelete"
+    }
+    It 'GUI: các hàm lịch chạy im lặng, không ghi ra console' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Invoke-ScheduleTaskApply'
+        $src | Should -Match 'function Invoke-ScheduleTaskDelete'
+        # thân hàm gọi từ GUI không được in ra console
+        $i = $src.IndexOf('function Invoke-ScheduleTaskApply')
+        $j = $src.IndexOf('function Invoke-ScheduleTaskDelete')
+        $body = $src.Substring($i, $j - $i)
+        $body | Should -Not -Match 'Write-Host'
+        $k = $src.IndexOf('function Invoke-ScheduleTaskDelete')
+        $m = $src.IndexOf('function Invoke-FlowSchedule')
+        $body2 = $src.Substring($k, $m - $k)
+        $body2 | Should -Not -Match 'Write-Host'
+    }
+    It 'mặc định mở GUI; -NoGui mới vào menu console' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\[switch\]\$NoGui'
+        $src | Should -Match "\$Action = 'gui'"
+    }
+}
+
+Describe 'C2: kiem tra suc khoe mot cham (health check)' {
+    It 'Get-HealthSteps tra ve 3 buoc voi rui ro dung' {
+        $steps = @(Get-HealthSteps)
+        $steps | Should -HaveCount 3
+        $steps[0].Id | Should -Be 'basic'
+        $steps[1].Id | Should -Be 'deep'
+        $steps[2].Id | Should -Be 'audit'
+        $steps[0].Risk | Should -Be 'Low'
+        $steps[1].Risk | Should -Be 'Medium'
+        $steps[2].Risk | Should -Be 'High'
+        $steps[0].Cleanable | Should -BeTrue
+        $steps[2].Cleanable | Should -BeFalse
+    }
+    It 'Get-HealthReport chia muc theo danh muc' {
+        $items = @(
+            [pscustomobject]@{ Category = 'Folders'; Severity = 'Info'; Name = 'f1'; Target = 't1'; SizeMB = 2.0; RemoveKind = 'RecycleDir'; RemoveData = $null },
+            [pscustomobject]@{ Category = 'IFEO'; Severity = 'High'; Name = 'i1'; Target = 't2'; SizeMB = 0.0; RemoveKind = 'None'; RemoveData = $null },
+            [pscustomobject]@{ Category = 'Uninstall'; Severity = 'Medium'; Name = 'u1'; Target = 't3'; SizeMB = 3.0; RemoveKind = 'RegKey'; RemoveData = $null }
+        )
+        $rep = @(Get-HealthReport -Items $items)
+        $rep | Should -HaveCount 3
+        $rep[0].Count | Should -Be 1
+        $rep[0].Removable | Should -Be 1
+        $rep[1].Count | Should -Be 1
+        $rep[2].Count | Should -Be 1
+        $rep[2].Cleanable | Should -BeFalse
+        ($rep[0].SizeMB) | Should -Be 2
+    }
+    It 'Get-HealthStepItems tra ve rong khi Step null' {
+        @(Get-HealthStepItems -Step $null -Items @()) | Should -HaveCount 0
+    }
+    It 'Get-HealthRiskLabel / Get-HealthStepTitle lay ban dich theo L' {
+        $L = @{ HealthRiskLow = 'thap'; HealthRiskMedium = 'trung binh'; HealthRiskHigh = 'cao'; HealthBasic = 'Buoc 1'; HealthBasicDesc = 'mo ta' }
+        Get-HealthRiskLabel -Risk 'High' -L $L | Should -Be 'cao'
+        Get-HealthRiskLabel -Risk 'Low' -L $L | Should -Be 'thap'
+        Get-HealthStepTitle -Step (Get-HealthSteps)[0] -L $L | Should -Be 'Buoc 1'
+        Get-HealthStepDesc -Step (Get-HealthSteps)[0] -L $L | Should -Be 'mo ta'
+    }
+    It 'CLI co -Action health va menu' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "'health'"
+        $src | Should -Match "Key = 'health'"
+        $src | Should -Match 'function Invoke-FlowHealth'
+    }
+    It 'GUI co ViewHealth / NavHealth va cac ham C2' {
+        foreach ($fn in @('Update-GuiHealth', 'Invoke-GuiHealthRun', 'Invoke-GuiHealthRescan', 'Invoke-GuiHealthClean')) {
+            (Get-Command $fn -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        }
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'ViewHealth'
+        $src | Should -Match 'NavHealth'
+        $src | Should -Match 'BtnHealthRun'
+    }
+    It 'GUI: 7 ngon ngu deu co khoa C2' {
+        foreach ($code in @('zh', 'en', 'vi', 'ru', 'ja', 'ko', 'zh-TW')) {
+            $T = Get-GuiLangText -Lang $code
+            foreach ($k in @('NavHealth', 'HealthTitle', 'HealthIntro', 'HealthRunBtn', 'HealthRescanBtn', 'HealthCleanBtn', 'HealthBasic', 'HealthDeep', 'HealthAudit', 'HealthRiskLow', 'HealthRiskMedium', 'HealthRiskHigh', 'HealthCleanable', 'HealthAuditOnly', 'HealthStepSummary')) {
+                $T.ContainsKey($k) | Should -BeTrue
+            }
+        }
+    }
+}
+
+
+Describe 'Dong goi exe (packaging): launcher phai sach heuristic' {
+    It 'Launcher.cs khong hide cua so va khong giai nen nhung file' {
+        $launcher = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\packaging\Launcher.cs'
+        Test-Path -LiteralPath $launcher | Should -BeTrue
+        $src = [System.IO.File]::ReadAllText($launcher, [System.Text.Encoding]::UTF8)
+        # ShowWindow(SW_HIDE) / GetConsoleWindow la hai heuristic gay canh bao virus
+        $src | Should -Not -Match 'ShowWindow'
+        $src | Should -Not -Match 'SW_HIDE'
+        # giai nen embedded resource ra dia bang la heuristic thu hai
+        $src | Should -Not -Match 'GetManifestResourceStream'
+        $src | Should -Not -Match 'WriteAllBytes'
+        # khong duoc spawn powershell.exe hay truyen -ExecutionPolicy Bypass
+        $src | Should -Not -Match 'powershell\.exe'
+        $src | Should -Not -Match 'PSExecutionPolicyPreference'
+        $src | Should -Match 'RunspaceFactory\.CreateRunspace'
+        $src | Should -Match 'ApartmentState\.STA'
+    }
+    It 'build-exe.ps1 khong dung /resource nen script va tao ca 2 ban' {
+        $build = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\packaging\build-exe.ps1'
+        Test-Path -LiteralPath $build | Should -BeTrue
+        $src = [System.IO.File]::ReadAllText($build, [System.Text.Encoding]::UTF8)
+        $src | Should -Not -Match '/resource:'
+        $src | Should -Match 'winexe'
+        $src | Should -Match 'WinTrash\.Cli\.exe'
+    }
+    It 'ban script luon di kem exe de launcher chay duoc' {
+        $build = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\packaging\build-exe.ps1'
+        $src = [System.IO.File]::ReadAllText($build, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'WinTrash\.ps1'
+        $src | Should -Match 'Copy-Item'
+    }
+}
+
+Describe 'C4: so sanh anh chup & rollback (snapshot center)' {
+    It 'Get-SnapshotFindingState tom tat dung' {
+        $items = @(
+            [pscustomobject]@{ Category = 'Folders'; Name = 'f1'; Target = 't1'; SizeMB = 2.0 },
+            [pscustomobject]@{ Category = 'IFEO'; Name = 'i1'; Target = 't2'; SizeMB = 0.0 },
+            [pscustomobject]@{ Category = 'Folders'; Name = 'f2'; Target = 't3'; SizeMB = 1.0 }
+        )
+        $st = Get-SnapshotFindingState -Items $items
+        $st.Total | Should -Be 3
+        $st.SizeMB | Should -Be 3
+        @($st.Ids) | Should -HaveCount 3
+        $st.Ids[0] | Should -Be 'Folders|f1|t1'
+        $st.Categories['Folders'] | Should -Be 2
+    }
+    It 'Get-SnapshotCategories tra ve dem theo danh muc' {
+        $items = @(
+            [pscustomobject]@{ Category = 'A'; Name = '1'; Target = 'x'; SizeMB = 0 },
+            [pscustomobject]@{ Category = 'A'; Name = '2'; Target = 'y'; SizeMB = 0 },
+            [pscustomobject]@{ Category = 'B'; Name = '3'; Target = 'z'; SizeMB = 0 }
+        )
+        $c = Get-SnapshotCategories -Items $items
+        $c['A'] | Should -Be 2
+        $c['B'] | Should -Be 1
+    }
+    It 'Compare-SnapshotState tinh them / mat / giu' {
+        $old = [pscustomobject]@{ Findings = [pscustomobject]@{ Total = 3; Ids = @('A|1|x', 'A|2|y', 'B|3|z') }; System = [pscustomobject]@{ PathUser = 'p1'; PathMachine = 'm1'; Services = 10; Tasks = 5; Firewall = 3 } }
+        $new = [pscustomobject]@{ Findings = [pscustomobject]@{ Total = 3; Ids = @('A|1|x', 'B|3|z', 'C|4|w') }; System = [pscustomobject]@{ PathUser = 'p2'; PathMachine = 'm1'; Services = 10; Tasks = 5; Firewall = 3 } }
+        $cmp = Compare-SnapshotState -Old $old -New $new
+        @($cmp.Added) | Should -HaveCount 1
+        @($cmp.Removed) | Should -HaveCount 1
+        $cmp.Kept | Should -Be 2
+        @($cmp.SystemChanges) | Should -HaveCount 1
+        $cmp.SystemChanges[0].Name | Should -Be 'PathUser'
+    }
+    It 'Save / Get / Remove anh chup tren dia bang that' {
+        $root = Join-Path $env:TEMP ('wtsnap-' + [guid]::NewGuid().ToString('N'))
+        try {
+            $items = @([pscustomobject]@{ Category = 'Folders'; Name = 'f1'; Target = 't1'; SizeMB = 4.0 })
+            $s1 = Save-SnapshotState -Root $root -Label 'pre-clean' -Items $items -Note 'n1' -Light
+            (Test-Path -LiteralPath $s1.Path) | Should -BeTrue
+            $s1.Total | Should -Be 1
+            $list = @(Get-SnapshotList -Root $root)
+            $list | Should -HaveCount 1
+            $list[0].Label | Should -Be 'pre-clean'
+            $detail = Get-SnapshotDetail -Path $s1.Path
+            $detail.Schema | Should -Be 'wintrash-snapshot/1'
+            $detail.Findings.Total | Should -Be 1
+            (Remove-SnapshotState -Path $s1.Path) | Should -BeTrue
+            @(Get-SnapshotList -Root $root) | Should -HaveCount 0
+        } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    It 'Get-BackupBatchInfo doc cleanup.log' {
+        $root = Join-Path $env:TEMP ('wtbatch-' + [guid]::NewGuid().ToString('N'))
+        try {
+            $d = Join-Path $root '20260101_120000'
+            New-Item -ItemType Directory -Path $d -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $d 'cleanup.log') -Value @('OK   [Folders] a -> b', 'OK   [IFEO] c -> d', 'FAIL  [Tasks] e -> f')
+            Set-Content -LiteralPath (Join-Path $d 'x.reg') -Value 'x'
+            $b = @(Get-BackupBatchInfo -Root $root)
+            $b | Should -HaveCount 1
+            $b[0].Items | Should -Be 2
+            $b[0].Reg | Should -Be 1
+            $b[0].HasLog | Should -BeTrue
+        } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    It 'CLI co -Action snapshot va menu' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Invoke-FlowSnapshot'
+        $src | Should -Match "Key = 'snapshot'"
+    }
+    It 'GUI co ViewSnapshot / NavSnapshots va cac ham C4' {
+        foreach ($fn in @('Update-GuiSnapshots', 'Start-GuiSnapshotRollbackJob')) {
+            (Get-Command $fn -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        }
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'ViewSnapshot'
+        $src | Should -Match 'NavSnapshots'
+        $src | Should -Match 'Invoke-BatchRollback'
+    }
+    It 'GUI: 7 ngon ngu deu co khoa C4' {
+        foreach ($code in @('zh', 'en', 'vi', 'ru', 'ja', 'ko', 'zh-TW')) {
+            $T = Get-GuiLangText -Lang $code
+            foreach ($k in @('NavSnapshots', 'G_Snapshots', 'SnapTitle', 'SnapIntro', 'SnapEmpty', 'SnapDiffTitle', 'SnapAdded', 'SnapRemoved', 'SnapKept', 'SnapSysChanged', 'SnapListTitle', 'SnapBatchTitle', 'SnapBatchEmpty', 'SnapRollback', 'SnapDelete', 'SnapRollbackAsk', 'SnapRollbackDone')) {
+                $T.ContainsKey($k) | Should -BeTrue
+            }
+        }
+    }
+}
+

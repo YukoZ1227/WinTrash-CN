@@ -8,13 +8,15 @@ $tagline = 'WinTrash-CN — Windows 残留清理工具 / leftovers scanner & cle
 function Invoke-OneAction {
     param([hashtable]$L, [string]$Key)
     switch ($Key) {
-        'scan'             { Invoke-FlowScan -L $L }
+        'scan'             { if ($Quiet) { Invoke-FlowQuietScan -L $L -Path $QuietPath } else { Invoke-FlowScan -L $L } }
         'gui'              { Show-WinTrashGui -L $L }
         'clean'            { Invoke-FlowClean -L $L }
         'downloads'        { Invoke-FlowDownloads -L $L }
         'temp'             { Invoke-FlowTemp -L $L }
         'restore'          { Invoke-FlowRestore -L $L }
         'schedule'         { Invoke-FlowSchedule -L $L }
+        'health'           { Invoke-FlowHealth -L $L }
+        'snapshot'         { Invoke-FlowSnapshot -L $L }
         'ram'              { Invoke-FlowRamClean -L $L }
         'license'          { Invoke-FlowLicenseCheck -L $L }
         'devscan'          { Invoke-FlowClean -L $L -DevOnly }
@@ -27,11 +29,24 @@ function Invoke-OneAction {
 }
 
 # ---- Chế độ chạy thẳng (-Action): không wizard, không Clear-Host ----
+# [B6] -Quiet mà không kèm -Action -> coi như -Action scan (chỉ đọc, JSON ra stdout)
+if ($Quiet -and -not $Action) { $Action = 'scan' }
+# [v1.8.3] Mặc định mở GUI; -NoGui (hoặc -Role) mới quay lại menu console
+if (-not $Action) {
+    $wantConsole = $NoGui -or $PSBoundParameters.ContainsKey('Role')
+    if (-not $wantConsole) { $Action = 'gui' }
+}
 if ($Action) {
     if (-not $Language) { $Language = 'zh' }   # [WinTrash-CN] 默认中文
     if (-not $Role) { $Role = 'User' }
     $script:Language = Get-LangCode -Code $Language
     $L = Get-LangTable -Code $script:Language
+    if ($Quiet -and $Action -ne 'scan') {
+        Write-Host $L.QuietBadAction -ForegroundColor Yellow
+        return
+    }
+    $script:ScanOtherUsers = [bool]$ScanOtherUsers
+    if ($Quiet) { Enable-QuietMode }   # [B6] phải tắt tiếng trước mọi thứ khác in ra
     Write-LangFallbackNotice -Code $script:Language -L $L
     if ($Action -eq 'gui') { Show-WinTrashGui -L $L; return }
     Show-Banner -Tagline $tagline
@@ -47,7 +62,7 @@ if ($Action) {
 if (-not (Test-Interactive)) {
     $script:Language = if ($Language) { $Language } else { 'vi' }
     Show-Banner -Tagline $tagline
-    Write-Host ('Console non-interactive mode. Usage: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|ram|license   (languages: ' + ($script:LangOrder -join ' ') + ')')
+    Write-Host ('Console non-interactive mode. Usage: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|health|snapshot|ram|license   (languages: ' + ($script:LangOrder -join ' ') + ')')
     return
 }
 
@@ -114,13 +129,15 @@ while ($true) {
 
     # Bước 3: menu chính (B = đổi ngôn ngữ/vai trò, 0 = thoát)
     $menuItems = [System.Collections.Generic.List[object]]::new()
-    $menuItems.Add(@{ Key = 'scan';      Label = $L.MenuScan })
     $menuItems.Add(@{ Key = 'gui';       Label = $L.MenuGui })
+    $menuItems.Add(@{ Key = 'scan';      Label = $L.MenuScan })
     $menuItems.Add(@{ Key = 'clean';     Label = $L.MenuClean })
     $menuItems.Add(@{ Key = 'downloads'; Label = $L.MenuDl })
     $menuItems.Add(@{ Key = 'temp';      Label = $L.MenuTemp })
     $menuItems.Add(@{ Key = 'restore';   Label = $L.MenuRestore })
     $menuItems.Add(@{ Key = 'schedule';  Label = $L.MenuSched })
+    $menuItems.Add(@{ Key = 'health';    Label = $L.MenuHealth })
+    $menuItems.Add(@{ Key = 'snapshot';  Label = $L.MenuSnapshot })
     $menuItems.Add(@{ Key = 'ram';       Label = $L.MenuRam })
     $menuItems.Add(@{ Key = 'license';   Label = $L.MenuLicense })
     $menuItems.Add(@{ Key = 'export';    Label = $L.MenuExport })
