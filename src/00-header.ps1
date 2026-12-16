@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Một file duy nhất gồm:
-      - Menu đa ngôn ngữ (Tiếng Việt / English / 中文 / Русский)
+      - Menu đa ngôn ngữ (中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文)
       - 2 vai trò: User / Developer
       - 20 module quét (PATH, EnvVars, Folders, Services, Startup, Tasks,
         Uninstall, AppPaths, Shortcuts, Firewall, Defender, Certs, IFEO,
@@ -18,7 +18,7 @@
       - Sắp xếp Downloads an toàn (chỉ file rời ở gốc, chọn nhóm, có Undo)
 
 .PARAMETER Language
-    vi | en | zh | ru - bỏ qua bước hỏi ngôn ngữ.
+    vi | en | zh | ru | ja | ko | zh-TW - bỏ qua bước hỏi ngôn ngữ.
 
 .PARAMETER Role
     User | Developer - bỏ qua bước hỏi vai trò.
@@ -37,7 +37,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('vi', 'en', 'zh', 'ru')]
+    [ValidateSet('vi', 'en', 'zh', 'ru', 'ja', 'ko', 'zh-TW')]
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
@@ -51,6 +51,6 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.8.0'
+$script:WinTrashVersion = [version]'1.8.1'
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 

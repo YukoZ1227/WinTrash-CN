@@ -2,6 +2,24 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.8.1] - 2026-12-16
+
+完成设计文档 §6.2 B 档中的 **B5：多语言补全（日 / 韩 / 繁体中文）**。界面语言从 4 种扩展到 7 种，控制台与 WPF 图形界面同步。
+
+### 新增
+
+- **三套新语言**：日本語（`ja`）、한국어（`ko`）、繁體中文（`zh-TW`）加入控制台 i18n（每种 156 键，与 `en` 键集完全一致）与 WPF GUI 文案（每种 105 条界面文案 + 21 个分类名）。
+- **统一语言运行时**（`src/10-i18n/i18n.ps1` 末尾）：`$script:LangOrder` / `$script:LangNames` 统一维护语言清单，`Get-LangCode` 归一化语言码（`zh-tw` / `zh_Hant` → `zh-TW`，`ja-JP` → `ja`，`ko-KR` → `ko`，`zh-cn` → `zh`），`Get-LangTable` 返回已合并回退的完整表，`Write-LangFallbackNotice` 在控制台提示一次。
+- **回退策略明确**：缺键先回退中文、再回退英文，保证界面永不为空；未知语言代码回退中文并提示一次「无法识别的语言代码」。
+- **GUI 语言切换数据驱动**：设置视图的语言下拉改为按 `$script:LangOrder` 生成，不再硬编码 4 项；`Get-GuiLangLabel` 按当前语言翻译 20 个扫描分类名，`Get-GuiKindLabel` 复用 i18n 的删除方式表。
+- **中日韩字体回退**：新增 `Get-GuiFontStack`，日语走 Meiryo UI / Yu Gothic UI / MS Gothic，韩语走 Malgun Gothic / Gulim，繁体中文走 Microsoft JhengHei UI；等宽字体（路径、目标列）同样按语言切换。
+- **向导语言菜单**：交互式向导的语言选择改为数据驱动 7 项，中文置顶；`-Language` 参数的取值扩展为 `vi en zh ru ja ko zh-TW`。
+
+### 验证
+
+- 7 种语言的 i18n 表各 156 键、GUI 表各 105 键 + 21 分类名，键集与 `en` 逐一相同，无缺失、无多余、无重复。
+- 本机仅有 Pester 3.4.0 且 PowerShell Gallery 不可达，无法安装 Pester 5；新增 `build/_minipester.ps1`（最小 Pester 5 兼容测试台）离线跑通仓库测试：`total=79 passed=79 failed=0`（新增 3 条 B5 断言：7 语言键集一致、LangOrder 与 i18n 表一一对应、归一化表键集完整、语言码归一化）。
+- 功能自测：`Get-LangCode` 归一化、`Get-LangTable` 缺键回退与未知码回退、GUI 文本/分类名/字体栈按语言切换、XAML 解析均通过。
 ## [1.8.0] - 2026-12-15
 
 完成设计文档 §6.2 C 档首项 **C1：WPF 图形界面**，并修复一处防火墙扫描性能问题。

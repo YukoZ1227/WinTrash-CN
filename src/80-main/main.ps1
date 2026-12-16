@@ -30,8 +30,9 @@ function Invoke-OneAction {
 if ($Action) {
     if (-not $Language) { $Language = 'zh' }   # [WinTrash-CN] 默认中文
     if (-not $Role) { $Role = 'User' }
-    $script:Language = $Language
-    $L = $i18n[$Language]
+    $script:Language = Get-LangCode -Code $Language
+    $L = Get-LangTable -Code $script:Language
+    Write-LangFallbackNotice -Code $script:Language -L $L
     if ($Action -eq 'gui') { Show-WinTrashGui -L $L; return }
     Show-Banner -Tagline $tagline
     Show-Spinner -Label $L.Init
@@ -46,7 +47,7 @@ if ($Action) {
 if (-not (Test-Interactive)) {
     $script:Language = if ($Language) { $Language } else { 'vi' }
     Show-Banner -Tagline $tagline
-    Write-Host 'Console 非交互模式。用法: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|ram|license'
+    Write-Host ('Console non-interactive mode. Usage: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|ram|license   (languages: ' + ($script:LangOrder -join ' ') + ')')
     return
 }
 
@@ -66,17 +67,26 @@ while ($true) {
     if (-not $langChoice) {
         Show-WizardScreen
         Write-Host $i18n.vi.ChooseLang -ForegroundColor Cyan
-        # [WinTrash-CN] 中文优先（面向国内用户）
-        Write-Host '  1. 中文' -ForegroundColor White
-        Write-Host '  2. English'
-        Write-Host '  3. Tiếng Việt'
-        Write-Host '  4. Русский'
+        # [WinTrash-CN][B5] 中文优先（面向国内用户）；菜单项由 $script:LangOrder 数据驱动
+        $langIdx = 0
+        foreach ($lc in $script:LangOrder) {
+            $langIdx++
+            $lbl = Get-LangName -Code $lc
+            if ($lc -eq 'zh') { Write-Host ('  {0}. {1}' -f $langIdx, $lbl) -ForegroundColor White }
+            else { Write-Host ('  {0}. {1}' -f $langIdx, $lbl) }
+        }
         $choice = Read-Host '>'
-        $langChoice = switch ($choice) { '1' { 'zh' } '2' { 'en' } '3' { 'vi' } '4' { 'ru' } default { $null } }
+        $pick = 0
+        if ([int]::TryParse($choice, [ref]$pick) -and $pick -ge 1 -and $pick -le $script:LangOrder.Count) {
+            $langChoice = $script:LangOrder[$pick - 1]
+        } else {
+            $langChoice = $null
+        }
         if (-not $langChoice) { continue }   # gõ sai -> hỏi lại
     }
-    $script:Language = $langChoice
-    $L = $i18n[$langChoice]
+    $script:Language = Get-LangCode -Code $langChoice
+    $L = Get-LangTable -Code $script:Language
+    Write-LangFallbackNotice -Code $script:Language -L $L
 
     # Kiểm tra cập nhật MỘT lần, ngay sau khi chọn ngôn ngữ
     if (-not $script:updateChecked) {

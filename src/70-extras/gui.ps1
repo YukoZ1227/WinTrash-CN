@@ -97,7 +97,7 @@ $script:GuiText = @{
         SettingsTitle = '设置'
         SettingsSub = 'WinTrash-CN v{0} · 上游 hasoftware/WinTrash（MIT）'
         LangLabel = '界面语言'
-        LangDesc = '中文 / English / Tiếng Việt / Русский（应用后重新打开界面）'
+        LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（应用后重新打开界面）'
         ApplyLang = '应用并重新打开'
         AboutLabel = '自更新'
         AboutDesc = 'fork 已禁用上游自更新通道'
@@ -209,7 +209,7 @@ the impact will be summarized here."
         SettingsTitle = 'Settings'
         SettingsSub = 'WinTrash-CN v{0} · upstream hasoftware/WinTrash (MIT)'
         LangLabel = 'Interface language'
-        LangDesc = '中文 / English / Tiếng Việt / Русский (the window reopens after applying)'
+        LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (the window reopens after applying)'
         ApplyLang = 'Apply & reopen'
         AboutLabel = 'Self-update'
         AboutDesc = 'The upstream self-update channel is disabled in this fork'
@@ -233,7 +233,349 @@ the impact will be summarized here."
     }
 }
 
-$script:GuiCatZh = @{
+# [WinTrash-CN][B5] 日本語 / 한국어 / 繁體中文 的界面文案
+$script:GuiText['ja'] = @{
+    Title = 'WinTrash-CN — Windows 残存物クリーンアップツール箱'
+    Subtitle = 'Windows 残存物クリーンアップツール箱'
+    NavScan = 'スキャン結果'
+    NavBackup = 'バックアップと復元'
+    NavIgnore = '無視リスト'
+    NavExport = 'レポートとエクスポート'
+    NavSettings = '設定'
+    SideFoot = "読み取り専用スキャン
+削除前に必ずバックアップ
+単一ファイル · インストール不要 · ネットワーク不要"
+    ElevateBtn = '管理者として再起動 →'
+    ScanTitle = 'スキャン結果'
+    ScanStats = '項目 {0} 件 · 約 {1} MB · スキャンに {2:N1} 秒'
+    ScanStatsNone = '未スキャン'
+    Rescan = '↻ 再スキャン'
+    ExportHtml = 'HTML レポートをエクスポート'
+    SearchHint = '名前・パス・追跡根拠を検索…'
+    SevAll = 'すべてのレベル'
+    SevHigh = '高'
+    SevMed = '中'
+    SevInfo = '情報'
+    SelectAll = 'すべて選択'
+    SelectNone = '選択解除'
+    ColSev = '重要度'
+    ColName = '名前'
+    ColCat = 'カテゴリ'
+    ColTarget = '対象'
+    ColSource = '追跡元'
+    ColSize = 'サイズ MB'
+    ColKind = '削除方法'
+    SelStatus = '{0} 件を選択 · 約 {1} MB'
+    ReadOnlyHint = 'スキャンは読み取り専用です。変更は行いません'
+    CleanBtn = '選択項目をクリーン…'
+    ImpactTitle = 'クリーン前の影響プレビュー'
+    ImpactEmpty = "まだ何も選択されていません。
+リストでチェックボックスをオンにすると、
+ここにクリーン影響の要約が表示されます。"
+    ImpactSummary = '{0} 件をクリーン | 約 {1} MB'
+    ImpactCats = 'カテゴリ'
+    ImpactKinds = '削除方法'
+    ImpactAdminWarn = '⚠ {0} 件は管理者権限が必要です（サービス / タスク スケジューラ / ファイアウォールなど）'
+    ImpactNoAdmin = '管理者権限は不要です'
+    ImpactBig = '大きな項目'
+    ImpactBigWarn = '⚠ 大きな項目（>1 GB、クリーンに時間がかかる場合があります）: {0}'
+    ImpactTrace = '追跡根拠（残すかどうかの判断に役立ちます）'
+    ImpactTraceMore = '… 他 {0} 件は「追跡元」列を参照'
+    ImpactBackup = '削除前にすべてバックアップします: レジストリは .reg に書き出し、フォルダ/ファイルはゴミ箱かバックアップ先へ、タスクは XML に書き出し。'
+    ClearSel = '選択を解除'
+    BackupClean = 'バックアップしてクリーン…'
+    ConfirmTitle = 'この {0} 件をクリーンしますか？'
+    ConfirmSummary = '{0} 件をクリーン | 約 {1} MB。続行前にリストをご確認ください。'
+    ConfirmMore = '… 他 {0} 件'
+    ConfirmBackup = 'バックアップ先:'
+    ConfirmNote = 'クリーン前に自動でバックアップします。フォルダ/ファイルはゴミ箱へ、4 GB を超えるフォルダは代わりにバックアップ先へ移動します。「バックアップと復元」からいつでも元に戻せます。'
+    Cancel = 'キャンセル'
+    ConfirmClean = 'クリーンを実行'
+    BackupTitle = 'バックアップと復元'
+    BackupSub = 'クリーンごとにバックアップフォルダーが作られます。.reg / スケジュールタスク / PATH をここから復元できます'
+    BackupEmpty = 'バックアップフォルダーがまだありません（WinTrashBackups が空です）。'
+    Restore = '復元'
+    OpenDir = 'フォルダーを開く'
+    BackupSubRow = '{0} ファイル · {1} MB'
+    RestoreAsk = "このバックアップから復元しますか（.reg / スケジュールタスク / PATH）？
+{0}"
+    RestoreTitle = 'バックアップの復元'
+    RestoreDoneMsg = '復元完了: 成功 {0} 件、失敗 {1} 件。ゴミ箱に移した項目は Windows のゴミ箱から復元してください。'
+    IgnoreTitle = '無視リスト'
+    IgnoreSub = '無視した項目はスキャン結果に一切表示されません'
+    IgnoreEmpty = '無視リストは空です。'
+    IgnoreClear = '無視リストを空にする'
+    IgnoreRemove = '削除'
+    IgnoreCleared = '無視リストを空にしました'
+    IgnoreRemoved = '無視項目を削除しました'
+    ExportTitle = 'レポートとエクスポート'
+    ExportSub = '現在のスキャン結果をエクスポートして、確認・保存・報告に使えます'
+    ExportHtmlCard = 'HTML スキャンレポート'
+    ExportHtmlDesc = 'カテゴリ集計 + 折りたた可能な明細 + 追跡列 [B2] + ダークモード、オフラインで動作します。'
+    ExportCsvCard = 'CSV テーブル'
+    ExportCsvDesc = '9 列（追跡列を含む）、Excel で直接開けます、UTF-8 BOM。'
+    ExportJsonCard = 'JSON データ'
+    ExportJsonDesc = 'tool / version / host / isAdmin / カテゴリ集計と検出結果（source フィールド付き）。'
+    ExportHtmlBtn = 'HTML をエクスポート'
+    ExportCsvBtn = 'CSV をエクスポート'
+    ExportJsonBtn = 'JSON をエクスポート'
+    ExportDone = 'エクスポートしました: {0}'
+    ExportNoData = 'スキャン結果がありません。先にスキャンしてください。'
+    SettingsTitle = '設定'
+    SettingsSub = 'WinTrash-CN v{0} · 上流 hasoftware/WinTrash (MIT)'
+    LangLabel = '表示言語'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（適用後にウィンドウが再起動します）'
+    ApplyLang = '適用して開き直す'
+    AboutLabel = '自動更新'
+    AboutDesc = 'このフォークでは上流の自動更新チャネルは無効です'
+    Disabled = '無効'
+    ScanBusyTitle = 'スキャン中…'
+    ScanBusyPrep = 'スキャンモジュールを準備中…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = 'クリーン中…'
+    CleanBusyPrep = 'クリーンを準備中…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = 'クリーン完了: 成功 {0} 件、失敗 {1} 件 · バックアップ: {2}'
+    CleanDoneMsg = 'クリーン完了: 成功 {0} 件、失敗 {1} 件。バックアップフォルダー: {2}（cleanup.log 参照）'
+    ErrorToast = '操作に失敗しました: {0}'
+    ElevateAsk = '{0} 件は管理者権限が必要です。管理者として開き直して続行します。'
+    ElevateFail = '管理者として起動できません: {0}'
+    ScanDoneToast = 'スキャン完了: {0} 件 · {1:N1} 秒'
+    NotRemovableTip = '報告のみ（クリーンできません）'
+    IgnoredHiddenTip = '無視リストにより {0} 件を非表示'
+    AllCats = 'すべて'
+    RestoreProgress = 'バックアップから復元中…'
+}
+
+$script:GuiText['ko'] = @{
+    Title = 'WinTrash-CN — Windows 잔여물 정리 도구 상자'
+    Subtitle = 'Windows 잔여물 정리 도구 상자'
+    NavScan = '검사 결과'
+    NavBackup = '백업 및 복원'
+    NavIgnore = '무시 목록'
+    NavExport = '보고서 및 내보내기'
+    NavSettings = '설정'
+    SideFoot = "검사 단계는 읽기 전용
+삭제 전에 강제 백업
+단일 파일 · 설치 불필요 · 네트워크 불필요"
+    ElevateBtn = '관리자로 다시 시작 →'
+    ScanTitle = '검사 결과'
+    ScanStats = '{0} 개 항목 · 약 {1} MB · 검사 {2:N1} 초'
+    ScanStatsNone = '아직 검사하지 않음'
+    Rescan = '↻ 다시 검사'
+    ExportHtml = 'HTML 보고서 내보내기'
+    SearchHint = '이름, 경로 또는 추적 근거 검색…'
+    SevAll = '모든 수준'
+    SevHigh = '심각'
+    SevMed = '보통'
+    SevInfo = '정보'
+    SelectAll = '모두 선택'
+    SelectNone = '선택 해제'
+    ColSev = '심각도'
+    ColName = '이름'
+    ColCat = '분류'
+    ColTarget = '대상'
+    ColSource = '출처'
+    ColSize = '크기 MB'
+    ColKind = '삭제 방식'
+    SelStatus = '{0} 개 선택 · 약 {1} MB'
+    ReadOnlyHint = '검사는 읽기 전용이며 아무것도 변경되지 않습니다'
+    CleanBtn = '선택 항목 정리…'
+    ImpactTitle = '정리 전 영향 미리보기'
+    ImpactEmpty = "아직 아무 항목도 선택하지 않았습니다.
+목록에서 체크박스를 켜면
+여기에 정리 영향이 요약되어 표시됩니다."
+    ImpactSummary = '{0} 개 항목 정리 | 약 {1} MB'
+    ImpactCats = '분류'
+    ImpactKinds = '삭제 방식'
+    ImpactAdminWarn = '⚠ {0} 개 항목에 관리자 권한이 필요합니다 (서비스 / 작업 스케줄러 / 방화벽 등)'
+    ImpactNoAdmin = '관리자 권한이 필요하지 않음'
+    ImpactBig = '큰 항목'
+    ImpactBigWarn = '⚠ 큰 항목 (1 GB 초과, 정리에 시간이 걸림): {0}'
+    ImpactTrace = '추적 근거 (삭제 여부를 판단하는 데 도움이 됩니다)'
+    ImpactTraceMore = '… 나머지 {0} 개는 "출처" 열 참조'
+    ImpactBackup = '삭제 전 모두 백업합니다: 레지스트리는 .reg 로 내보내고, 폴더/파일은 휴지통 또는 백업 폴더로, 예약 작업은 XML 로 내보냅니다.'
+    ClearSel = '선택 해제'
+    BackupClean = '백업 후 정리…'
+    ConfirmTitle = '이 {0} 개 항목을 정리할까요?'
+    ConfirmSummary = '{0} 개 항목 정리 | 약 {1} MB. 계속하기 전에 목록을 확인하세요.'
+    ConfirmMore = '… 나머지 {0} 개'
+    ConfirmBackup = '백업 위치:'
+    ConfirmNote = '정리 전에 자동으로 백업합니다. 폴더/파일은 휴지통으로, 4 GB 를 넘는 폴더는 대신 백업 폴더로 이동합니다. "백업 및 복원"에서 언제든지 되돌릴 수 있습니다.'
+    Cancel = '취소'
+    ConfirmClean = '정리 실행'
+    BackupTitle = '백업 및 복원'
+    BackupSub = '정리할 때마다 백업 폴더가 만들어집니다. 여기서 .reg / 예약 작업 / PATH 를 복원할 수 있습니다'
+    BackupEmpty = '아직 백업 폴더가 없습니다 (WinTrashBackups 가 비어 있습니다).'
+    Restore = '복원'
+    OpenDir = '폴더 열기'
+    BackupSubRow = '{0} 개 파일 · {1} MB'
+    RestoreAsk = "이 백업에서 복원할까요? (.reg / 예약 작업 / PATH)?
+{0}"
+    RestoreTitle = '백업 복원'
+    RestoreDoneMsg = '복원 완료: 성공 {0} 개, 실패 {1} 개. 휴지통으로 옮긴 항목은 Windows 휴지통에서 복원해야 합니다.'
+    IgnoreTitle = '무시 목록'
+    IgnoreSub = '무시한 항목은 검사 결과에 표시되지 않습니다'
+    IgnoreEmpty = '무시 목록이 비어 있습니다.'
+    IgnoreClear = '무시 목록 지우기'
+    IgnoreRemove = '제거'
+    IgnoreCleared = '무시 목록을 지웠습니다'
+    IgnoreRemoved = '무시 항목을 제거했습니다'
+    ExportTitle = '보고서 및 내보내기'
+    ExportSub = '현재 검사 결과를 내보내어 검토, 보관, 보고에 사용합니다'
+    ExportHtmlCard = 'HTML 검사 보고서'
+    ExportHtmlDesc = '분류 통계 + 접이식 상세 + 추적 열 [B2] + 다크 모드, 오프라인에서 동작합니다.'
+    ExportCsvCard = 'CSV 표'
+    ExportCsvDesc = '9 개 열 (추적 열 포함), Excel 로 바로 열 수 있음, UTF-8 BOM.'
+    ExportJsonCard = 'JSON 데이터'
+    ExportJsonDesc = 'tool / version / host / isAdmin / 분류 요약과 발견 항목 (source 필드 포함).'
+    ExportHtmlBtn = 'HTML 내보내기'
+    ExportCsvBtn = 'CSV 내보내기'
+    ExportJsonBtn = 'JSON 내보내기'
+    ExportDone = '내보냈습니다: {0}'
+    ExportNoData = '아직 검사 결과가 없습니다. 먼저 검사하세요.'
+    SettingsTitle = '설정'
+    SettingsSub = 'WinTrash-CN v{0} · 상류 hasoftware/WinTrash (MIT)'
+    LangLabel = '인터페이스 언어'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (적용 후 창이 다시 열립니다)'
+    ApplyLang = '적용 후 다시 열기'
+    AboutLabel = '자동 업데이트'
+    AboutDesc = '이 포크에서는 상류 자동 업데이트 채널이 비활성화되어 있습니다'
+    Disabled = '비활성화'
+    ScanBusyTitle = '검사 중…'
+    ScanBusyPrep = '검사 모듈 준비 중…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = '정리 중…'
+    CleanBusyPrep = '정리 준비 중…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = '정리 완료: 성공 {0} 개, 실패 {1} 개 · 백업: {2}'
+    CleanDoneMsg = '정리 완료: 성공 {0} 개, 실패 {1} 개. 백업 폴더: {2} (cleanup.log 참고)'
+    ErrorToast = '작업 실패: {0}'
+    ElevateAsk = '{0} 개 항목에 관리자 권한이 필요합니다. 관리자로 다시 열어 계속합니다.'
+    ElevateFail = '관리자로 시작할 수 없습니다: {0}'
+    ScanDoneToast = '검사 완료: {0} 개 항목 · {1:N1} 초'
+    NotRemovableTip = '보고만 가능 (정리할 수 없음)'
+    IgnoredHiddenTip = '무시 목록으로 {0} 개 항목 숨김'
+    AllCats = '전체'
+    RestoreProgress = '백업에서 복원 중…'
+}
+
+$script:GuiText['zh-TW'] = @{
+    Title = 'WinTrash-CN — Windows 殘留物清理工具箱'
+    Subtitle = 'Windows 殘留物清理工具箱'
+    NavScan = '掃描結果'
+    NavBackup = '備份與還原'
+    NavIgnore = '忽略清單'
+    NavExport = '報告與匯出'
+    NavSettings = '設定'
+    SideFoot = "掃描階段唯讀
+刪除前強制備份
+單一檔案 · 免安裝 · 免連網"
+    ElevateBtn = '以系統管理員身分重新啟動 →'
+    ScanTitle = '掃描結果'
+    ScanStats = '共 {0} 項 · 約 {1} MB · 掃描耗時 {2:N1} 秒'
+    ScanStatsNone = '尚未掃描'
+    Rescan = '↻ 重新掃描'
+    ExportHtml = '匯出 HTML 報告'
+    SearchHint = '搜尋名稱、路徑或溯源依據…'
+    SevAll = '所有等級'
+    SevHigh = '高等'
+    SevMed = '中等'
+    SevInfo = '資訊'
+    SelectAll = '全選'
+    SelectNone = '清除選取'
+    ColSev = '等級'
+    ColName = '名稱'
+    ColCat = '類別'
+    ColTarget = '目標'
+    ColSource = '溯源'
+    ColSize = '大小 MB'
+    ColKind = '刪除方式'
+    SelStatus = '已選 {0} 項 · 約 {1} MB'
+    ReadOnlyHint = '掃描為唯讀，不會修改任何內容'
+    CleanBtn = '清理所選項目…'
+    ImpactTitle = '清理前影響面預覽'
+    ImpactEmpty = "尚未勾選任何項目。
+在清單左側勾選核取方塊，
+這裡會即時彙總將清理的影響面。"
+    ImpactSummary = '將清理 {0} 項 | 約 {1} MB'
+    ImpactCats = '類別'
+    ImpactKinds = '刪除方式'
+    ImpactAdminWarn = '⚠ 有 {0} 項需要系統管理員權限（服務 / 排程工作 / 防火牆等）'
+    ImpactNoAdmin = '不需要系統管理員權限'
+    ImpactBig = '大型項目警示'
+    ImpactBigWarn = '⚠ 大型項目（>1 GB，清理耗時較長）: {0}'
+    ImpactTrace = '溯源依據（協助判斷是否該刪）'
+    ImpactTraceMore = '… 還有 {0} 項，見清單「溯源」欄'
+    ImpactBackup = '刪除前全部先備份：登錄匯出 .reg，目錄/檔案進資源回收筒或備份目錄，排程工作匯出 XML。'
+    ClearSel = '清除選取'
+    BackupClean = '備份並清理…'
+    ConfirmTitle = '確認清理這 {0} 項？'
+    ConfirmSummary = '將清理 {0} 項 | 約 {1} MB。請確認清單無誤後再繼續。'
+    ConfirmMore = '… 還有 {0} 項'
+    ConfirmBackup = '備份位置：'
+    ConfirmNote = '清理前會自動備份；目錄與檔案進入資源回收筒，超過 4 GB 的目錄改進入備份目錄。可隨時從「備份與還原」復原。'
+    Cancel = '取消'
+    ConfirmClean = '確認清理'
+    BackupTitle = '備份與還原'
+    BackupSub = '每次清理都會產生備份目錄，可從中還原 .reg / 排程工作 / PATH'
+    BackupEmpty = '還沒有備份目錄（WinTrashBackups 為空）。'
+    Restore = '還原'
+    OpenDir = '開啟目錄'
+    BackupSubRow = '{0} 個檔案 · {1} MB'
+    RestoreAsk = "要從這個備份還原嗎（.reg / 排程工作 / PATH）？
+{0}"
+    RestoreTitle = '還原備份'
+    RestoreDoneMsg = '還原完成：成功 {0} 項，失敗 {1} 項。已進入資源回收筒的目錄/檔案請從 Windows 資源回收筒還原。'
+    IgnoreTitle = '忽略清單'
+    IgnoreSub = '永久忽略的項目不會出現在掃描結果中'
+    IgnoreEmpty = '忽略清單為空。'
+    IgnoreClear = '清空忽略清單'
+    IgnoreRemove = '移除'
+    IgnoreCleared = '已清空忽略清單'
+    IgnoreRemoved = '已移除該忽略項目'
+    ExportTitle = '報告與匯出'
+    ExportSub = '匯出目前的掃描結果，便於複核、存檔與回報'
+    ExportHtmlCard = 'HTML 掃描報告'
+    ExportHtmlDesc = '分類統計 + 明細摺疊 + 溯源欄 [B2] + 深色模式，可離線使用。'
+    ExportCsvCard = 'CSV 表格'
+    ExportCsvDesc = '9 欄（含「溯源 Trace」欄），Excel 可直接開啟，UTF-8 BOM。'
+    ExportJsonCard = 'JSON 資料'
+    ExportJsonDesc = '含 tool / version / host / isAdmin / 分類彙總與 findings（含 source 欄位）。'
+    ExportHtmlBtn = '匯出 HTML'
+    ExportCsvBtn = '匯出 CSV'
+    ExportJsonBtn = '匯出 JSON'
+    ExportDone = '已匯出：{0}'
+    ExportNoData = '還沒有掃描結果，請先掃描。'
+    SettingsTitle = '設定'
+    SettingsSub = 'WinTrash-CN v{0} · 上游 hasoftware/WinTrash（MIT）'
+    LangLabel = '介面語言'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（套用後會重新開啟視窗）'
+    ApplyLang = '套用並重新開啟'
+    AboutLabel = '自動更新'
+    AboutDesc = '此分支已停用上游的自動更新管道'
+    Disabled = '已停用'
+    ScanBusyTitle = '正在掃描…'
+    ScanBusyPrep = '準備掃描模組…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = '正在清理…'
+    CleanBusyPrep = '準備清理…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = '清理完成：成功 {0} 項，失敗 {1} 項 · 備份：{2}'
+    CleanDoneMsg = '清理完成：成功 {0} 項，失敗 {1} 項。備份目錄：{2}（詳見 cleanup.log）'
+    ErrorToast = '操作失敗：{0}'
+    ElevateAsk = '其中 {0} 項需要系統管理員權限，將以系統管理員身分重新開啟並繼續。'
+    ElevateFail = '無法以系統管理員身分啟動：{0}'
+    ScanDoneToast = '掃描完成：{0} 項 · {1:N1} 秒'
+    NotRemovableTip = '僅報告，不可清理'
+    IgnoredHiddenTip = '已依忽略清單隱藏 {0} 項'
+    AllCats = '全部'
+    RestoreProgress = '正在從備份還原…'
+}
+
+# [WinTrash-CN][B5] Tên danh mục quét hiển thị cho từng chuyên mục (mỗi ngôn ngữ một bảng)
+$script:GuiCats = @{
+    zh = @{
     'Path' = 'PATH 条目'
     'EnvVars' = '环境变量'
     'Folders' = '残留目录'
@@ -255,6 +597,373 @@ $script:GuiCatZh = @{
     'BrowserExt' = '浏览器扩展'
     'CnVendor' = '国产软件'
     'DevTrash' = '开发工具缓存'
+    }
+    en = @{
+        'Path' = 'PATH entries'
+        'EnvVars' = 'Environment variables'
+        'Folders' = 'Leftover folders'
+        'Services' = 'System services'
+        'Startup' = 'Startup entries'
+        'Tasks' = 'Scheduled tasks'
+        'Uninstall' = 'Uninstall leftovers'
+        'AppPaths' = 'App Paths'
+        'Shortcuts' = 'Shortcuts'
+        'Firewall' = 'Firewall rules'
+        'Defender' = 'Defender exclusions'
+        'Certs' = 'Certificates'
+        'IFEO' = 'Image File Execution Options'
+        'NativeMsg' = 'Native messages'
+        'Protocols' = 'URL protocols'
+        'VendorReg' = 'Vendor registry'
+        'Docker' = 'Docker'
+        'WSL' = 'WSL'
+        'BrowserExt' = 'Browser extensions'
+        'CnVendor' = 'Chinese vendor apps'
+        'DevTrash' = 'Dev tool caches'
+    }
+}
+
+$script:GuiCats['ja'] = @{
+    'Path' = 'PATH の項目'
+    'EnvVars' = '環境変数'
+    'Folders' = '残存ディレクトリ'
+    'Services' = 'システムサービス'
+    'Startup' = 'スタートアップ項目'
+    'Tasks' = 'タスク スケジューラ'
+    'Uninstall' = 'アンインストール残留物'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = 'ショートカット'
+    'Firewall' = 'ファイアウォール規則'
+    'Defender' = 'Defender 除外項目'
+    'Certs' = '証明書'
+    'IFEO' = 'イメージハイジャック'
+    'NativeMsg' = 'ネイティブメッセージ'
+    'Protocols' = 'URL プロトコル'
+    'VendorReg' = 'ベンダーレジストリ'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = 'ブラウザ拡張機能'
+    'CnVendor' = '中国系ソフトウェア'
+    'DevTrash' = '開発ツールのキャッシュ'
+}
+
+$script:GuiCats['ko'] = @{
+    'Path' = 'PATH 항목'
+    'EnvVars' = '환경 변수'
+    'Folders' = '잔여 디렉터리'
+    'Services' = '시스템 서비스'
+    'Startup' = '시작 프로그램 항목'
+    'Tasks' = '작업 스케줄러'
+    'Uninstall' = '제거 잔재'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = '바로 가기'
+    'Firewall' = '방화벽 규칙'
+    'Defender' = 'Defender 제외 항목'
+    'Certs' = '인증서'
+    'IFEO' = '이미지 하이재킹'
+    'NativeMsg' = '네이티브 메시지'
+    'Protocols' = 'URL 프로토콜'
+    'VendorReg' = '벤더 레지스트리'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = '브라우저 확장 프로그램'
+    'CnVendor' = '중국어 소프트웨어'
+    'DevTrash' = '개발 도구 캐시'
+}
+
+$script:GuiCats['zh-TW'] = @{
+    'Path' = 'PATH 項目'
+    'EnvVars' = '環境變數'
+    'Folders' = '殘留目錄'
+    'Services' = '系統服務'
+    'Startup' = '開機啟動項'
+    'Tasks' = '排程工作'
+    'Uninstall' = '卸載殘留'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = '捷徑'
+    'Firewall' = '防火牆規則'
+    'Defender' = 'Defender 排除項'
+    'Certs' = '憑證'
+    'IFEO' = '映像劫持'
+    'NativeMsg' = '原生訊息'
+    'Protocols' = 'URL 通訊協定'
+    'VendorReg' = '廠商登錄'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = '瀏覽器擴充功能'
+    'CnVendor' = '中國軟體'
+    'DevTrash' = '開發工具快取'
+}
+
+$script:GuiText['vi'] = @{
+    Title = 'WinTrash-CN — Bộ công cụ dọn tàn dư Windows'
+    Subtitle = 'Bộ công cụ dọn tàn dư Windows'
+    NavScan = 'Kết quả quét'
+    NavBackup = 'Backup và khôi phục'
+    NavIgnore = 'Danh sách bỏ qua'
+    NavExport = 'Báo cáo và xuất'
+    NavSettings = 'Cài đặt'
+    SideFoot = "Quét chỉ đọc
+        Sao lưu bắt buộc trước khi xóa
+        Tệp đơn · không cài đặt · không mạng"
+    ElevateBtn = 'Khởi động lại với quyền Administrator →'
+    ScanTitle = 'Kết quả quét'
+    ScanStats = '{0} mục · khoảng {1} MB · quét mất {2:N1} giây'
+    ScanStatsNone = 'Chưa quét'
+    Rescan = '↻ Quét lại'
+    ExportHtml = 'Xuất báo cáo HTML'
+    SearchHint = 'Tìm theo tên, đường dẫn hoặc căn cứ xác định…'
+    SevAll = 'Tất cả mức độ'
+    SevHigh = 'Cao'
+    SevMed = 'Trung bình'
+    SevInfo = 'Thông tin'
+    SelectAll = 'Chọn tất cả'
+    SelectNone = 'Bỏ chọn'
+    ColSev = 'Mức độ'
+    ColName = 'Tên'
+    ColCat = 'Nhóm'
+    ColTarget = 'Đối tượng'
+    ColSource = 'Nguồn'
+    ColSize = 'Kích thước MB'
+    ColKind = 'Cách xóa'
+    SelStatus = 'Đã chọn {0} mục · khoảng {1} MB'
+    ReadOnlyHint = 'Quét ở chế độ chỉ đọc; không có gì bị thay đổi'
+    CleanBtn = 'Dọn các mục đã chọn…'
+    ImpactTitle = 'Xem trước tác động trước khi dọn'
+    ImpactEmpty = "Chưa chọn mục nào.
+        Tích các ô trong danh sách;
+        tác động sẽ được tóm tắt tại đây."
+    ImpactSummary = 'Sẽ dọn {0} mục | khoảng {1} MB'
+    ImpactCats = 'Nhóm'
+    ImpactKinds = 'Cách xóa'
+    ImpactAdminWarn = '⚠ {0} mục cần quyền Administrator (dịch vụ / tác vụ / firewall v.v.)'
+    ImpactNoAdmin = 'Không cần quyền Administrator'
+    ImpactBig = 'Mục lớn'
+    ImpactBigWarn = '⚠ Mục lớn (>1 GB, dọn có thể mất thời gian): {0}'
+    ImpactTrace = 'Căn cứ xác định (giúp bạn quyết định có xóa hay không)'
+    ImpactTraceMore = '… còn {0} mục nữa, xem cột Nguồn'
+    ImpactBackup = 'Mọi thứ được backup trước khi xóa: registry xuất .reg, thư mục/tệp vào Recycle Bin hoặc thư mục backup, tác vụ xuất XML.'
+    ClearSel = 'Bỏ chọn'
+    BackupClean = 'Backup và dọn…'
+    ConfirmTitle = 'Dọn {0} mục này?'
+    ConfirmSummary = 'Sẽ dọn {0} mục | khoảng {1} MB. Hãy xem lại danh sách trước khi tiếp tục.'
+    ConfirmMore = '… còn {0} mục nữa'
+    ConfirmBackup = 'Vị trí backup:'
+    ConfirmNote = 'Backup tự động trước khi dọn; thư mục/tệp vào Recycle Bin, thư mục trên 4 GB chuyển vào thư mục backup thay thế. Hoàn tác bất cứ lúc nào trong mục Backup và khôi phục.'
+    Cancel = 'Hủy'
+    ConfirmClean = 'Xác nhận dọn'
+    BackupTitle = 'Backup và khôi phục'
+    BackupSub = 'Mỗi lần dọn đều tạo thư mục backup; khôi phục .reg / tác vụ / PATH từ đó'
+    BackupEmpty = 'Chưa có thư mục backup nào (WinTrashBackups trống).'
+    Restore = 'Khôi phục'
+    OpenDir = 'Mở thư mục'
+    BackupSubRow = '{0} tệp · {1} MB'
+    RestoreAsk = "Khôi phục từ bản backup này (.reg / tác vụ / PATH)?
+        {0}"
+    RestoreTitle = 'Khôi phục bản backup'
+    RestoreDoneMsg = 'Khôi phục xong: {0} thành công, {1} lỗi. Các mục đã vào Recycle Bin phải khôi phục từ Recycle Bin của Windows.'
+    IgnoreTitle = 'Danh sách bỏ qua'
+    IgnoreSub = 'Các mục bị bỏ qua không bao giờ xuất hiện trong kết quả quét'
+    IgnoreEmpty = 'Danh sách bỏ qua trống.'
+    IgnoreClear = 'Xóa danh sách bỏ qua'
+    IgnoreRemove = 'Xóa'
+    IgnoreCleared = 'Đã xóa danh sách bỏ qua'
+    IgnoreRemoved = 'Đã bỏ mục khỏi danh sách bỏ qua'
+    ExportTitle = 'Báo cáo và xuất'
+    ExportSub = 'Xuất kết quả quét hiện tại để xem lại, lưu trữ và báo cáo'
+    ExportHtmlCard = 'Báo cáo quét HTML'
+    ExportHtmlDesc = 'Tóm tắt theo nhóm + chi tiết có thể thu gọn + cột căn cứ xác định [B2] + chế độ tối, chạy offline.'
+    ExportCsvCard = 'Bảng CSV'
+    ExportCsvDesc = '9 cột (có cột Căn cứ), mở trực tiếp bằng Excel, UTF-8 BOM.'
+    ExportJsonCard = 'Dữ liệu JSON'
+    ExportJsonDesc = 'tool / version / host / isAdmin / tóm tắt nhóm và các phát hiện (có trường source).'
+    ExportHtmlBtn = 'Xuất HTML'
+    ExportCsvBtn = 'Xuất CSV'
+    ExportJsonBtn = 'Xuất JSON'
+    ExportDone = 'Đã xuất: {0}'
+    ExportNoData = 'Chưa có kết quả quét. Hãy quét trước.'
+    SettingsTitle = 'Cài đặt'
+    SettingsSub = 'WinTrash-CN v{0} · nguồn gốc hasoftware/WinTrash (MIT)'
+    LangLabel = 'Ngôn ngữ giao diện'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (cửa sổ sẽ mở lại sau khi áp dụng)'
+    ApplyLang = 'Áp dụng và mở lại'
+    AboutLabel = 'Tự cập nhật'
+    AboutDesc = 'Kênh tự cập nhật của bản gốc đã bị tắt trong bản fork này'
+    Disabled = 'Đã tắt'
+    ScanBusyTitle = 'Đang quét…'
+    ScanBusyPrep = 'Đang chuẩn bị các mô-đun quét…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = 'Đang dọn…'
+    CleanBusyPrep = 'Đang chuẩn bị dọn…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = 'Dọn xong: {0} thành công, {1} lỗi · backup: {2}'
+    CleanDoneMsg = 'Dọn xong: {0} thành công, {1} lỗi. Thư mục backup: {2} (xem cleanup.log)'
+    ErrorToast = 'Thao tác thất bại: {0}'
+    ElevateAsk = '{0} mục cần quyền Administrator; sẽ mở lại với quyền Administrator để tiếp tục.'
+    ElevateFail = 'Không thể khởi động với quyền Administrator: {0}'
+    ScanDoneToast = 'Quét xong: {0} mục · {1:N1} giây'
+    NotRemovableTip = 'Chỉ báo cáo, không thể dọn'
+    IgnoredHiddenTip = '{0} mục bị ẩn theo danh sách bỏ qua'
+    AllCats = 'Tất cả'
+    RestoreProgress = 'Đang khôi phục từ backup…'
+}
+$script:GuiCats['vi'] = @{
+    'Path' = 'Mục PATH'
+    'EnvVars' = 'Biến môi trường'
+    'Folders' = 'Thư mục tàn dư'
+    'Services' = 'Dịch vụ hệ thống'
+    'Startup' = 'Mục khởi động'
+    'Tasks' = 'Tác vụ lên lịch'
+    'Uninstall' = 'Dư lượng gỡ cài đặt'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = 'Lối tắt'
+    'Firewall' = 'Quy tắc firewall'
+    'Defender' = 'Loại trừ Defender'
+    'Certs' = 'Chứng thư'
+    'IFEO' = 'Chiếm đoạt hình ảnh'
+    'NativeMsg' = 'Thông báo native'
+    'Protocols' = 'Giao thức URL'
+    'VendorReg' = 'Registry nhà sản xuất'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = 'Tiện ích trình duyệt'
+    'CnVendor' = 'Phần mềm Trung Quốc'
+    'DevTrash' = 'Bộ nhớ đệm công cụ phát triển'
+}
+$script:GuiText['ru'] = @{
+    Title = 'WinTrash-CN — набор инструментов очистки остатков Windows'
+    Subtitle = 'Набор инструментов очистки остатков Windows'
+    NavScan = 'Результаты сканирования'
+    NavBackup = 'Бэкап и восстановление'
+    NavIgnore = 'Список игнорирования'
+    NavExport = 'Отчёты и экспорт'
+    NavSettings = 'Настройки'
+    SideFoot = "Сканирование только для чтения
+        Обязательный бэкап перед удалением
+        Один файл · без установки · без сети"
+    ElevateBtn = 'Перезапустить от имени администратора →'
+    ScanTitle = 'Результаты сканирования'
+    ScanStats = 'пунктов: {0} · ~{1} MB · сканирование заняло {2:N1} с'
+    ScanStatsNone = 'Ещё не сканировалось'
+    Rescan = '↻ Сканировать снова'
+    ExportHtml = 'Экспорт HTML-отчёта'
+    SearchHint = 'Поиск по имени, пути или основанию вывода…'
+    SevAll = 'Все уровни'
+    SevHigh = 'Высокий'
+    SevMed = 'Средний'
+    SevInfo = 'Инфо'
+    SelectAll = 'Выбрать всё'
+    SelectNone = 'Снять выделение'
+    ColSev = 'Уровень'
+    ColName = 'Имя'
+    ColCat = 'Категория'
+    ColTarget = 'Цель'
+    ColSource = 'Источник'
+    ColSize = 'Размер MB'
+    ColKind = 'Способ удаления'
+    SelStatus = 'выбрано {0} · ~{1} MB'
+    ReadOnlyHint = 'Сканирование только для чтения; ничего не изменяется'
+    CleanBtn = 'Очистить выбранное…'
+    ImpactTitle = 'Предпросмотр воздействия перед очисткой'
+    ImpactEmpty = "Пока ничего не выбрано.
+        Отметьте пункты в списке;
+        здесь будет сводка воздействия."
+    ImpactSummary = 'Будет очищено {0} пунктов | ~{1} MB'
+    ImpactCats = 'Категории'
+    ImpactKinds = 'Способы удаления'
+    ImpactAdminWarn = '⚠ {0} пунктов требуют прав администратора (службы / задачи / брандмауэр и т. д.)'
+    ImpactNoAdmin = 'Права администратора не нужны'
+    ImpactBig = 'Крупные пункты'
+    ImpactBigWarn = '⚠ Крупные пункты (>1 ГБ, очистка может занять время): {0}'
+    ImpactTrace = 'Основание для вывода (помогает решить, удалять ли)'
+    ImpactTraceMore = '… ещё {0}, смотрите столбец «Источник»'
+    ImpactBackup = 'Всё резервируется перед удалением: реестр экспортируется в .reg, папки/файлы — в корзину или каталог бэкапа, задачи — в XML.'
+    ClearSel = 'Снять выделение'
+    BackupClean = 'Бэкап и очистка…'
+    ConfirmTitle = 'Очистить эти {0} пунктов?'
+    ConfirmSummary = 'Будет очищено {0} пунктов | ~{1} MB. Проверьте список перед продолжением.'
+    ConfirmMore = '… ещё {0}'
+    ConfirmBackup = 'Расположение бэкапа:'
+    ConfirmNote = 'Бэкап выполняется автоматически перед очисткой; папки и файлы отправляются в корзину, папки больше 4 ГБ — в каталог бэкапа. Отменить можно в любой момент в разделе «Бэкап и восстановление».'
+    Cancel = 'Отмена'
+    ConfirmClean = 'Подтвердить очистку'
+    BackupTitle = 'Бэкап и восстановление'
+    BackupSub = 'Каждая очистка создаёт каталог бэкапа; из него можно восстановить .reg / задачи / PATH'
+    BackupEmpty = 'Каталогов бэкапа пока нет (WinTrashBackups пуст).'
+    Restore = 'Восстановить'
+    OpenDir = 'Открыть папку'
+    BackupSubRow = '{0} файлов · {1} MB'
+    RestoreAsk = "Восстановить из этого бэкапа (.reg / задачи / PATH)?
+        {0}"
+    RestoreTitle = 'Восстановление из бэкапа'
+    RestoreDoneMsg = 'Восстановление завершено: успешно {0}, ошибок {1}. Пункты, отправленные в корзину, нужно восстановить из корзины Windows.'
+    IgnoreTitle = 'Список игнорирования'
+    IgnoreSub = 'Игнорируемые пункты никогда не появляются в результатах сканирования'
+    IgnoreEmpty = 'Список игнорирования пуст.'
+    IgnoreClear = 'Очистить список игнорирования'
+    IgnoreRemove = 'Удалить'
+    IgnoreCleared = 'Список игнорирования очищен'
+    IgnoreRemoved = 'Пункт удалён из списка игнорирования'
+    ExportTitle = 'Отчёты и экспорт'
+    ExportSub = 'Экспорт текущих результатов сканирования для проверки, архива и отчётности'
+    ExportHtmlCard = 'HTML-отчёт о сканировании'
+    ExportHtmlDesc = 'Сводка по категориям + сворачиваемые подробности + столбец основания [B2] + тёмная тема, работает офлайн.'
+    ExportCsvCard = 'Таблица CSV'
+    ExportCsvDesc = '9 столбцов (с «Основанием»), открывается прямо в Excel, UTF-8 BOM.'
+    ExportJsonCard = 'Данные JSON'
+    ExportJsonDesc = 'tool / version / host / isAdmin / сводка по категориям и находки (с полем source).'
+    ExportHtmlBtn = 'Экспорт HTML'
+    ExportCsvBtn = 'Экспорт CSV'
+    ExportJsonBtn = 'Экспорт JSON'
+    ExportDone = 'Экспортировано: {0}'
+    ExportNoData = 'Результатов сканирования пока нет. Сначала выполните сканирование.'
+    SettingsTitle = 'Настройки'
+    SettingsSub = 'WinTrash-CN v{0} · исходный проект hasoftware/WinTrash (MIT)'
+    LangLabel = 'Язык интерфейса'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (окно переоткроется после применения)'
+    ApplyLang = 'Применить и переоткрыть'
+    AboutLabel = 'Автообновление'
+    AboutDesc = 'Канал автообновлений исходного проекта отключён в этом форке'
+    Disabled = 'Отключено'
+    ScanBusyTitle = 'Сканирование…'
+    ScanBusyPrep = 'Подготовка модулей сканирования…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = 'Очистка…'
+    CleanBusyPrep = 'Подготовка очистки…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = 'Очистка завершена: успешно {0}, ошибок {1} · бэкап: {2}'
+    CleanDoneMsg = 'Очистка завершена: успешно {0}, ошибок {1}. Каталог бэкапа: {2} (см. cleanup.log)'
+    ErrorToast = 'Операция не удалась: {0}'
+    ElevateAsk = '{0} пунктов требуют прав администратора; окно будет открыто с правами администратора, чтобы продолжить.'
+    ElevateFail = 'Не удалось запустить от имени администратора: {0}'
+    ScanDoneToast = 'Сканирование завершено: {0} пунктов · {1:N1} с'
+    NotRemovableTip = 'Только отчёт, очистить нельзя'
+    IgnoredHiddenTip = 'Скрыто пунктов по списку игнорирования: {0}'
+    AllCats = 'Все'
+    RestoreProgress = 'Восстановление из бэкапа…'
+}
+$script:GuiCats['ru'] = @{
+    'Path' = 'Записи PATH'
+    'EnvVars' = 'Переменные среды'
+    'Folders' = 'Остаточные папки'
+    'Services' = 'Системные службы'
+    'Startup' = 'Элементы автозагрузки'
+    'Tasks' = 'Задачи планировщика'
+    'Uninstall' = 'Остатки после удаления'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = 'Ярлыки'
+    'Firewall' = 'Правила брандмауэра'
+    'Defender' = 'Исключения Defender'
+    'Certs' = 'Сертификаты'
+    'IFEO' = 'Подмена образов (IFEO)'
+    'NativeMsg' = 'Нативные сообщения'
+    'Protocols' = 'URL-протоколы'
+    'VendorReg' = 'Реестр вендоров'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = 'Расширения браузеров'
+    'CnVendor' = 'Программы китайских поставщиков'
+    'DevTrash' = 'Кэши инструментов разработки'
 }
 
 $script:GuiScanRunspaceScript = @'
@@ -299,8 +1008,7 @@ try {
     if ($FindingsJson) {
         try { $items = @(ConvertFrom-Json -InputObject $FindingsJson) } catch { $items = @() }
     }
-    $tbl = $i18n[$Lang]
-    if ($null -eq $tbl) { $tbl = $i18n['en'] }
+    $tbl = Get-LangTable -Code $Lang
     $Progress = {
         param($ev)
         $Queue.Enqueue($ev)
@@ -792,8 +1500,29 @@ $script:GuiXaml = @'
 
 function Get-GuiLangText {
     param([string]$Lang)
-    if ($script:GuiText.ContainsKey($Lang)) { return $script:GuiText[$Lang] }
+    # [WinTrash-CN][B5] chưa có bản dịch cho ngôn ngữ này -> 'zh' -> 'en'
+    $c = Get-LangCode -Code $Lang
+    if ($c -and $script:GuiText.ContainsKey($c)) { return $script:GuiText[$c] }
+    foreach ($fb in $script:LangFallbackChain) {
+        if ($script:GuiText.ContainsKey($fb)) { return $script:GuiText[$fb] }
+    }
     return $script:GuiText['en']
+}
+
+function Get-GuiFontStack {
+    # [WinTrash-CN][B5] chọn font theo ngôn ngữ: Nhật (Meiryo/MS Gothic), Hàn (Malgun Gothic), Trung (YaHei/JhengHei)
+    param([string]$Kind = 'ui')
+    $lang = [string]$script:GuiLang
+    $ui = 'Segoe UI, Microsoft YaHei UI'
+    $mono = 'Consolas, Microsoft YaHei UI'
+    switch ($lang) {
+        'ja'    { $ui = 'Segoe UI, Meiryo UI, Yu Gothic UI, MS Gothic, Microsoft YaHei UI'; $mono = 'Consolas, MS Gothic, Yu Gothic UI, Microsoft YaHei UI' }
+        'ko'    { $ui = 'Segoe UI, Malgun Gothic, Gulim, Microsoft YaHei UI'; $mono = 'Consolas, Malgun Gothic, Gulim, Microsoft YaHei UI' }
+        'zh-TW' { $ui = 'Segoe UI, Microsoft JhengHei UI, Microsoft YaHei UI'; $mono = 'Consolas, Microsoft JhengHei UI, Microsoft YaHei UI' }
+        'zh'    { $ui = 'Segoe UI, Microsoft YaHei UI'; $mono = 'Consolas, Microsoft YaHei UI' }
+    }
+    if ($Kind -eq 'mono') { return $mono }
+    return $ui
 }
 
 function New-GuiBrush {
@@ -809,7 +1538,8 @@ function Set-GuiVisible {
 }
 
 function New-GuiText {
-    param([string]$Text, [double]$Size = 12, [string]$Color = '#2A3138', [string]$Weight = 'Normal', [double]$Top = 0, [double]$Bottom = 0, [bool]$Wrap = $true, [string]$Font = 'Segoe UI, Microsoft YaHei UI')
+    param([string]$Text, [double]$Size = 12, [string]$Color = '#2A3138', [string]$Weight = 'Normal', [double]$Top = 0, [double]$Bottom = 0, [bool]$Wrap = $true, [string]$Font = '')
+    if (-not $Font) { $Font = Get-GuiFontStack -Kind 'ui' }
     $tb = New-Object System.Windows.Controls.TextBlock
     $tb.Text = $Text
     $tb.FontSize = $Size
@@ -898,9 +1628,11 @@ function Stop-GuiJob {
 
 function Get-GuiLangLabel {
     param([string]$Cat)
-    if ($script:GuiLang -eq 'zh') {
-        if ($script:GuiCatZh.ContainsKey($Cat)) { return [string]$script:GuiCatZh[$Cat] }
-    }
+    # [WinTrash-CN][B5] tra danh mục theo ngôn ngữ đang dùng, thiếu thì lùi 'en' rồi lùi tên gốc
+    $t = $null
+    if ($null -ne $script:GuiCats -and $script:GuiCats.ContainsKey($script:GuiLang)) { $t = $script:GuiCats[$script:GuiLang] }
+    if ($null -eq $t -and $null -ne $script:GuiCats -and $script:GuiCats.ContainsKey('en')) { $t = $script:GuiCats['en'] }
+    if ($null -ne $t -and $t.ContainsKey($Cat)) { return [string]$t[$Cat] }
     return $Cat
 }
 
@@ -1137,7 +1869,7 @@ function Update-GuiBackupList {
         $g.ColumnDefinitions.Add($c1)
         $g.ColumnDefinitions.Add($c2)
         $sp = New-Object System.Windows.Controls.StackPanel
-        [void]$sp.Children.Add((New-GuiText -Text ([string]$d.Name) -Size 13 -Weight 'SemiBold' -Font 'Consolas, Microsoft YaHei UI' -Bottom 2))
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$d.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Bottom 2))
         [void]$sp.Children.Add((New-GuiText -Text ($T.BackupSubRow -f $files.Count, $mb) -Size 12 -Color '#69727D' -Wrap $false))
         [void]$g.Children.Add($sp)
         $btns = New-Object System.Windows.Controls.StackPanel
@@ -1208,7 +1940,7 @@ function Update-GuiIgnoreList {
         if ($parts.Count -ge 1) { $cat = [string]$parts[0] }
         if ($parts.Count -ge 2) { $nm = [string]$parts[1] }
         if ($parts.Count -ge 3) { $tgt = ($parts[2..($parts.Count - 1)] -join '|') }
-        if ($script:GuiLang -eq 'zh' -and $script:GuiCatZh.ContainsKey($cat)) { $cat = [string]$script:GuiCatZh[$cat] }
+        $cat = Get-GuiLangLabel -Cat $cat
         $row = New-Object System.Windows.Controls.Border
         $row.Background = New-GuiBrush '#FFFFFF'
         $row.BorderBrush = New-GuiBrush '#E3E7EC'
@@ -1224,7 +1956,7 @@ function Update-GuiIgnoreList {
         $g.ColumnDefinitions.Add($c2)
         $sp = New-Object System.Windows.Controls.StackPanel
         [void]$sp.Children.Add((New-GuiText -Text $nm -Size 13 -Weight 'SemiBold' -Bottom 2))
-        [void]$sp.Children.Add((New-GuiText -Text ($cat + ' · ' + $tgt) -Size 11.5 -Color '#69727D' -Font 'Consolas, Microsoft YaHei UI'))
+        [void]$sp.Children.Add((New-GuiText -Text ($cat + ' · ' + $tgt) -Size 11.5 -Color '#69727D' -Font (Get-GuiFontStack -Kind 'mono')))
         [void]$g.Children.Add($sp)
         $b = New-Object System.Windows.Controls.Button
         $b.Style = $script:GuiWindow.FindResource('BtnSmallStyle')
@@ -1579,8 +2311,9 @@ function Initialize-GuiGrid {
     $sevX = '<DataTemplate ' + $ns + '><Border Background="{Binding SevBg}" CornerRadius="9" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"><TextBlock Text="{Binding SevLabel}" Foreground="{Binding SevFg}" FontSize="11" FontWeight="SemiBold"/></Border></DataTemplate>'
     $nameX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Margin="8,0" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="#1B1F24" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $catX = '<DataTemplate ' + $ns + '><Border Background="#EEF2F6" CornerRadius="5" Padding="7,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"><TextBlock Text="{Binding CatLabel}" Foreground="#4A5560" FontSize="11"/></Border></DataTemplate>'
-    $targetX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Target}" ToolTip="{Binding Target}" Margin="8,0" VerticalAlignment="Center" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="#2A3138" TextTrimming="CharacterEllipsis"/></DataTemplate>'
-    $sourceX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" Margin="8,0" VerticalAlignment="Center" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11" Foreground="#46525E" TextTrimming="CharacterEllipsis"/></DataTemplate>'
+    $monoFont = Get-GuiFontStack -Kind 'mono'
+    $targetX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Target}" ToolTip="{Binding Target}" Margin="8,0" VerticalAlignment="Center" FontFamily="' + $monoFont + '" FontSize="11.5" Foreground="#2A3138" TextTrimming="CharacterEllipsis"/></DataTemplate>'
+    $sourceX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" Margin="8,0" VerticalAlignment="Center" FontFamily="' + $monoFont + '" FontSize="11" Foreground="#46525E" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $sizeX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="#3D4854"/></DataTemplate>'
     $kindX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding KindLabel}" ToolTip="{Binding KindLabel}" Margin="8,0" VerticalAlignment="Center" FontSize="11.5" Foreground="#3D4854" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $cols = @(
@@ -1638,11 +2371,11 @@ function Initialize-GuiGrid {
 
 function Show-GuiWindowOnce {
     param([string]$Lang)
+    $Lang = Get-LangCode -Code $Lang   # [WinTrash-CN][B5] chuẩn hoá mã ngôn ngữ (zh-tw -> zh-TW)
     $T = Get-GuiLangText -Lang $Lang
     $script:GuiLang = $Lang
     $script:GuiTextCur = $T
-    $script:GuiLangTable = $i18n[$Lang]
-    if ($null -eq $script:GuiLangTable) { $script:GuiLangTable = $i18n['en'] }
+    $script:GuiLangTable = Get-LangTable -Code $Lang
     $script:GuiQueue = [System.Collections.Queue]::Synchronized((New-Object System.Collections.Queue))
     $script:GuiJob = $null
     $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
@@ -1672,6 +2405,15 @@ function Show-GuiWindowOnce {
     $refs = @{}
     foreach ($n in $refNames) { $refs[$n] = $window.FindName($n) }
     $script:GuiRefs = $refs
+
+    # [WinTrash-CN][B5] đặt font theo ngôn ngữ (Ja/Ko/zh-TW cần font CJK tương ứng)
+    try {
+        $uiFont = New-Object System.Windows.Media.FontFamily (Get-GuiFontStack -Kind 'ui')
+        $monoFontFamily = New-Object System.Windows.Media.FontFamily (Get-GuiFontStack -Kind 'mono')
+        $window.FontFamily = $uiFont
+        if ($refs['TxtBusyLog']) { $refs['TxtBusyLog'].FontFamily = $monoFontFamily }
+        if ($refs['TxtConfirmBackupPath']) { $refs['TxtConfirmBackupPath'].FontFamily = $monoFontFamily }
+    } catch { }
 
     $window.Title = $T.Title
     $refs['TxtSubtitle'].Text = $T.Subtitle
@@ -1744,12 +2486,11 @@ function Show-GuiWindowOnce {
 
     $cl = $refs['CmbLang']
     $cl.Items.Clear()
-    $langItems = @(
-        @{ Code = 'zh'; Label = '中文' },
-        @{ Code = 'en'; Label = 'English' },
-        @{ Code = 'vi'; Label = 'Tiếng Việt' },
-        @{ Code = 'ru'; Label = 'Русский' }
-    )
+    # [WinTrash-CN][B5] danh sách ngôn ngữ lấy động từ $script:LangOrder
+    $langItems = @()
+    foreach ($lc in $script:LangOrder) {
+        $langItems += , @{ Code = $lc; Label = (Get-LangName -Code $lc) }
+    }
     $selIdx = 0
     for ($li = 0; $li -lt $langItems.Count; $li++) {
         $item = New-Object System.Windows.Controls.ComboBoxItem

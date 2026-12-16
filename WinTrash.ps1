@@ -12,7 +12,7 @@
 
 .DESCRIPTION
     Một file duy nhất gồm:
-      - Menu đa ngôn ngữ (Tiếng Việt / English / 中文 / Русский)
+      - Menu đa ngôn ngữ (中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文)
       - 2 vai trò: User / Developer
       - 20 module quét (PATH, EnvVars, Folders, Services, Startup, Tasks,
         Uninstall, AppPaths, Shortcuts, Firewall, Defender, Certs, IFEO,
@@ -25,7 +25,7 @@
       - Sắp xếp Downloads an toàn (chỉ file rời ở gốc, chọn nhóm, có Undo)
 
 .PARAMETER Language
-    vi | en | zh | ru - bỏ qua bước hỏi ngôn ngữ.
+    vi | en | zh | ru | ja | ko | zh-TW - bỏ qua bước hỏi ngôn ngữ.
 
 .PARAMETER Role
     User | Developer - bỏ qua bước hỏi vai trò.
@@ -44,7 +44,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('vi', 'en', 'zh', 'ru')]
+    [ValidateSet('vi', 'en', 'zh', 'ru', 'ja', 'ko', 'zh-TW')]
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
@@ -58,13 +58,15 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.8.0'
+$script:WinTrashVersion = [version]'1.8.1'
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 
 # ════════════════════════════ I18N ════════════════════════════
 $i18n = @{
     vi = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: ngôn ngữ {0} thiếu {1} khoá ({2}); dùng fallback tiếng Trung, rồi tiếng Anh.'
+        LangUnsupported = 'Không nhận ra ngôn ngữ "{0}"; dùng tiếng Trung.'
         ChooseRole  = 'Bạn là ai?'
         RoleUser    = 'Người dùng thường'
         RoleDev     = 'Developer (thêm quét toolchain, cài DevRadar + Claudefy)'
@@ -220,7 +222,9 @@ $i18n = @{
         LicLawVN = 'Lưu ý pháp lý: dùng phần mềm không bản quyền là hành vi xâm phạm quyền tác giả và có thể bị xử lý theo pháp luật sở hữu trí tuệ của quốc gia bạn đang sử dụng; doanh nghiệp nên dùng bản quyền hợp lệ.'
     }
     en = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: language {0} is missing {1} key(s) ({2}); using Chinese, then English as fallback.'
+        LangUnsupported = 'Unknown language "{0}"; using Chinese instead.'
         ChooseRole  = 'Who are you?'
         RoleUser    = 'Regular user'
         RoleDev     = 'Developer (adds toolchain scan, DevRadar + Claudefy install)'
@@ -376,7 +380,9 @@ $i18n = @{
         LicLawVN = 'Legal note: using unlicensed software infringes copyright and may be penalized under the intellectual-property law of your jurisdiction; organizations should use properly licensed software.'
     }
     zh = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 语言 {0} 缺少 {1} 个键（{2}）；已回退到中文，其次英文。'
+        LangUnsupported = '无法识别的语言代码 "{0}"；改用中文。'
         ChooseRole  = '您是谁？'
         RoleUser    = '普通用户'
         RoleDev     = '开发者（额外：工具链扫描，安装 DevRadar + Claudefy）'
@@ -531,8 +537,485 @@ $i18n = @{
         LicBuy3 = '在 Windows 中快速自查：设置 > 系统 > 激活。'
         LicLawVN = '法律提示（中国）：依据《中华人民共和国著作权法》第五十三条、《计算机软件保护条例》第二十四条，未经许可使用、复制软件属侵权行为，应承担停止侵害、赔偿损失等民事责任；情节严重的可能构成侵犯著作权罪（《刑法》第二百一十七条）。企业商用请务必使用正版授权。'
     }
+    ja = @{
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 言語 {0} に {1} 個のキーがありません（{2}）。中国語、次に英語へフォールバックしました。'
+        LangUnsupported = '不明な言語コード "{0}"。中国語を使用します。'
+        ChooseRole  = 'あなたはどちらですか？'
+        RoleUser    = '一般ユーザー'
+        RoleDev     = '開発者（ツールチェーン走査、DevRadar + Claudefy のインストールを追加）'
+        MenuTitle   = 'WINTRASH TOOLKIT'
+        MenuScan    = '総合スキャン - 残存物 20 種類（読み取り専用 + HTML レポート）'
+        MenuGui     = 'グラフィカル画面を開く（WPF GUI）'
+        MenuClean   = 'スキャンしてクリーン - Space キーで項目を選択'
+        MenuDl      = 'ダウンロードを整理（プレビュー・グループ選択・取り消し可能）'
+        MenuDevScan = '[Dev] ツールチェーンのキャッシュ走査 + 孤立キャッシュの削除'
+        MenuRadar   = '[Dev] DevRadar をインストール'
+        MenuClaudefy= '[Dev] Claudefy をインストール'
+        MenuExit    = '終了'
+        Prompt      = '番号を入力してください'
+        Invalid     = '無効な選択です。'
+        PressEnter  = 'Enter キーで続行...'
+        Init        = '初期化中'
+        Scanning    = 'スキャン中'
+        PickerHelp  = '↑/↓ 移動  Space 選択切替  A 全選択  N 全解除  F 重要度で絞り込み  I 永久に無視  Enter 確定  Esc キャンセル'
+        MenuTemp    = '一時ファイルの安全な削除（24 時間より古い Temp）'
+        MenuRestore = 'バックアップから復元（前回のクリーンを元に戻す）'
+        MenuSched   = '自動スキャンの有効化/無効化'
+        IgnoredHidden = '無視リストにより {0} 件を非表示 (wintrash.ignore.json)'
+        DiffFirst   = '初回スキャンを基準として保存しました。'
+        DiffNew     = 'スキャン {0} との比較: 新規 {1} 件、消えた {2} 件'
+        RestoreTitle= '利用可能なバックアップ（番号で復元、Enter で終了）:'
+        RestoreNothing = 'WinTrashBackups にバックアップはありません。'
+        RestoreDone = '復元完了: 成功 {0} 件、失敗 {1} 件。'
+        TempTitle   = '一時ファイルの安全な削除 - 24 時間より古いファイルのみ'
+        TempConfirm = '古い一時ファイル {0:N0} MB を削除しますか？[y/N]'
+        TempDone    = '{0:N0} MB を解放しました（{1} ファイル）。'
+        TempNothing = '削除対象の古い一時ファイルはありません。'
+        SchedCreated= '自動スキャンをスケジュールしました: タスク "{0}"（{1}）。'
+        SchedRemoved= '自動スキャンのスケジュールを削除しました。'
+        SchedAskRemove = 'スケジュールは既に存在します。削除しますか？[y/N]'
+        Back        = '戻る'
+        MenuSwitch  = '言語 / モードを変更'
+        UpdateCheck = '更新を確認しています...'
+        UpdateFound = '新しいバージョン {0} があります（現在 {1}）。今すぐ更新しますか？[y/N]'
+        UpdateWhatsNew = '{0} の更新内容（ベトナム語のメモ）:'
+        UpdateMoreNotes = '... 他 {0} 行 - 全文は GitHub の CHANGELOG.md を参照'
+        UpdateDone  = '更新が完了しました - 再起動中...'
+        UpdateFail  = '更新に失敗しました: {0} - 現在のバージョンで続行します。'
+        ElevateAsk  = '{0}/{1} 件は管理者権限が必要です。管理者ウィンドウを開いてすべてクリーンしますか？[y = 昇格 / n = 今できる分だけ]'
+        ElevateLaunched = '管理者ウィンドウを開きました - そこでクリーンが続行されます（再スキャン後、選択した項目をクリーン）。'
+        SkippedAdmin = '管理者権限が必要な {0} 件をスキップしました。'
+        ResumeNothing = '保存された選択に一致する項目がありません（既にクリーン済みの可能性）。'
+        MultiUserAsk = 'この PC には他に {0} 人のユーザーがいます（{1}）。そのプロファイルもスキャンしますか？[y/N]'
+        MultiUserOn  = '他 {0} 人のユーザープロファイル（AppData、スタートアップ、Run キー、ショートカット）もスキャンします。'
+        PickerTitle = 'クリーンする項目の選択（確定するまで何も削除されません）'
+        NothingFound= 'クリーン可能な項目は見つかりませんでした。PC はきれいです！'
+        NothingSel  = '何も選択されていません - 処理は行いません。'
+        ConfirmDel  = '選択した {0} 件を削除しますか？すべて先にバックアップされます。[y/N]'
+        ImpactTitle     = 'クリーン前の影響プレビュー [B4]'
+        ImpactSummary   = '{0} 件をクリーン | 約 {1:N0} MB'
+        ImpactCats      = 'カテゴリ: {0}'
+        ImpactKinds     = '削除方法: {0}'
+        ImpactAdminWarn = '⚠ {0} 件は管理者権限が必要です（確定後に昇格を確認します）'
+        ImpactBigWarn   = '⚠ 大きい項目（1 GB 超、時間がかかります）: {0}'
+        ImpactTrace     = '判断の根拠（削除すべきか判断する材料）:'
+        ImpactTraceMore = '  … 他 {0} 件は HTML / CSV / JSON レポートを参照'
+        ImpactBackup    = '削除前にすべてバックアップ: レジストリは .reg に書き出し、フォルダ/ファイルはゴミ箱かバックアップ先へ、タスクは XML に書き出し。'
+        RemoveKinds     = @{ RecycleDir='フォルダ → ゴミ箱'; RecycleFile='ファイル → ゴミ箱'; RegKey='レジストリ キー'; RegValue='レジストリ値'; RegKeyMulti='レジストリ キー(複数ビュー)'; OfflineRegValue='レジストリ値(オフライン hive)'; ProtocolKey='URL プロトコル'; Service='サービス'; Task='タスク スケジューラ'; Firewall='ファイアウォール規則'; DefenderPath='Defender 除外(パス)'; DefenderProcess='Defender 除外(プロセス)'; PathEntry='PATH の項目'; None='レポートのみ' }
+        Cleaning    = 'クリーン中'
+        CleanDone   = '完了: 成功 {0} 件、失敗 {1} 件。バックアップ: {2}'
+        NeedAdmin   = '（一部の項目は管理者権限が必要 - 失敗した項目は管理者として再実行してください）'
+        ScanNonAdminHint = '【ヒント】管理者権限なしで実行中: サービス、タスク スケジューラ、マシン全体のレジストリ、ファイアウォール、Defender の除外、他ユーザーのプロファイルはスキップまたはアクセス不可になります（Access is denied は正常です）。完全にスキャンするには PowerShell を右クリックして「管理者として実行」してください。'
+        NeedNode    = 'Node.js 18 以上が必要です: https://nodejs.org（または: winget install OpenJS.NodeJS.LTS）'
+        Installing  = 'インストール中'
+        InstallOk   = 'インストールが完了しました。'
+        InstallFail = 'インストールに失敗しました - ログを確認: {0}'
+        NoInteract  = 'コンソールが対話モードではありません - 選択をスキップします（-Action scan でレポートを表示）。'
+        DlTitle     = 'ダウンロードを整理 - 適用するグループを選択'
+        DlNothing   = '整理する散在ファイルはありません。'
+        DlDone      = '{0} 個のファイルを整理しました。取り消し: {1}'
+        ReportSaved = 'HTML レポート: {0}'
+        Found       = '件検出'
+        NoteVi      = '注: レポートの枠組みはバイリンガル（英語/中国語）です。検出項目の詳細は中国語です（M2b）。'
+        MenuRam     = 'メモリをクリーン（やさしい / 強力）'
+        RamTitle    = 'メモリ クリーン - モードを選択'
+        RamStatus   = '空きメモリ: {0:N0} MB / 合計 {1:N0} MB'
+        RamModeDeep = '強力 - 選択したアプリを閉じてから深くクリーン（未保存のデータに注意）'
+        RamModeSoft = 'やさしい - メモリのゴミのみ解放（ワーキング セットの圧縮、スタンバイ キャッシュの消去）。アプリは閉じません'
+        RamKillWarn = '警告: アプリを閉じると未保存のデータが失われる可能性があります。まず穏やかに閉じ（保存の確認が可能）、もう一度同意した場合のみ強制終了します。'
+        RamPickTitle= '閉じるアプリを選択（確定するまで何も閉じません）'
+        RamKillConfirm = '選択した {0} 個のアプリを閉じますか？[y/N]'
+        RamClosed   = '{0} 個のアプリを穏やかに閉じました。'
+        RamForceAsk = '{0} 個のアプリが閉じませんでした（{1}）。今すぐ強制終了しますか - 未保存のデータは失われます。[y/N]'
+        RamForceDone= '{0} 個のアプリを強制終了しました。'
+        RamNoApps   = '閉じられるウィンドウ アプリはありません。'
+        RamCleaning = 'メモリのゴミを解放中'
+        RamNeedAdmin= '管理者として実行していません - アクセス可能なプロセスのワーキング セットのみ圧縮できます。スタンバイ キャッシュの消去には管理者権限が必要です。'
+        RamSwept    = '{0} 個のプロセスのワーキング セットを圧縮しました（{1} 個はアクセス不可）。'
+        RamPurged   = 'システムのスタンバイ キャッシュと変更済みページを消去しました（管理者）。'
+        RamDone     = '空きメモリ: {0:N0} MB -> {1:N0} MB（変化 {2:+#,0;-#,0;0} MB）。'
+        MenuLicense = 'Windows ライセンス監査（海賊版 KMS / MAS / HWID の痕跡を検出）'
+        AdminYes   = '管理者として実行中: すべてのスキャン対象にアクセスできます。'
+        AdminNo    = '管理者として実行していません: サービス、タスク スケジューラ、マシン全体のレジストリ、ファイアウォール、Defender の除外、他ユーザーのプロファイルはスキップされます。'
+        AdminTip   = '完全な結果を得るには、右クリックして「管理者として実行」、または Win+X →「ターミナル(管理者)」からこのスクリプトを起動してください。'
+        MenuExport = 'スキャン結果をエクスポート（CSV + JSON、読み取り専用スキャン）'
+        MenuIgnore = '無視リストの管理（永久無視の項目を表示 / 削除）'
+        ExportDone = '{0} 件の検出をエクスポートしました（CSV / JSON / HTML を生成）'
+        IgnoreTitle= '永久無視リスト: {0} 件（番号を入力して削除、カンマ区切り可、C で全消去、0/Enter で戻る）'
+        IgnoreEmpty= '無視リストは空です（wintrash.ignore.json が無いか項目がありません）。'
+        IgnoreHelp = '番号（例 1,3,5）を入力して削除、C で全消去、0 または Enter で戻ります。'
+        IgnoreCleared= '無視リストを全消去しました。'
+        IgnoreRemoved= '{0} 件の無視記録を削除しました。'
+        LicTitle    = 'WINDOWS ライセンス監査 - 読み取り専用、何も変更しません'
+        LicRunning  = 'Windows のライセンス認証を監査中'
+        LicDetected    = '検出'
+        LicNotDetected = '未検出'
+        LicValid    = '有効'
+        LicInvalid  = '無効'
+        LicClean    = 'コマンド ライン履歴はクリーン'
+        LicNotClean = 'コマンド ライン履歴はクリーンではありません'
+        LicSummaryClean = '結論: {0}/{1} 項目がクリーン - 認証回避の兆候はありません。'
+        LicSummaryBad   = '結論: {0}/{1} 項目に認証回避 / ライセンス改ざんの兆候があります。'
+        LicNeedAdmin = '（ヒント: 管理者として実行すると、サービスやシステム タスクまでより完全に監査できます）'
+        Lic1 = 'KMS 回避 - 不正な KMS サーバー構成'
+        Lic2 = 'MAS / HWID - コマンド ライン履歴'
+        Lic3 = 'KMS38 フック - 認証期限の構造'
+        Lic4 = 'ライセンス ロジック - ライセンス チャネルと BIOS の照合'
+        Lic5 = '海賊版ツールのフォルダ - KMSpico / KMSAuto / KMS Online'
+        Lic6 = '隠しタスク - タスク スケジューラ内の不正な更新タスク'
+        Lic7 = 'レジストリ改ざん - ライセンス検証を妨げるキー'
+        Lic8 = '安全でない認証サーバー - hosts ファイル + KMS ポート 1688'
+        LicGenTitle  = 'ライセンス状態 - 正規品の確認'
+        LicEdition   = 'Windows エディション'
+        LicActStatus = 'ライセンス認証の状態'
+        LicGenVerify = 'Microsoft の検証 (SLWGA)'
+        LicChannel   = 'ライセンス チャネル'
+        LicBiosKey   = 'BIOS 内の OEM キー (OA3)'
+        LicSt0 = 'ライセンスなし (Unlicensed)'
+        LicSt1 = '認証済み (Licensed)'
+        LicSt2 = '未認証 - 初期猶予期間 (OOB Grace)'
+        LicSt3 = '再認証が必要 - ハードウェア変更 (OOT Grace)'
+        LicSt4 = '正規品ではない - 猶予期間内 (Non-Genuine Grace)'
+        LicSt5 = '通知モード - 認証が無効 (Notification)'
+        LicSt6 = '延長猶予期間 (Extended Grace)'
+        LicGenGenuine  = '正規品 - ライセンスは正常'
+        LicGenInvalid  = '正規品ではない - ライセンスが無効'
+        LicGenTampered = '正規品ではない - ライセンスが改ざんされています (Tampered)'
+        LicGenOffline  = '検証できませんでした（オフライン）- 認証状態で判断します'
+        LicGenApiFail  = '検証 API が利用できません - 認証状態で判断します'
+        LicOemYes = 'あり（{0}）- 出荷時に Windows ライセンスが付属'
+        LicOemNo  = 'なし - 出荷時に OEM ライセンスは付属していません'
+        LicUnknown = '不明'
+        LicVerdictGenuine    = 'お使いの Windows は正規品です - 安心してご利用ください。'
+        LicVerdictTraces     = 'Windows は正規に認証されていますが、クラック ツールの痕跡が残っています（上の赤い項目）- 安全と法的リスクを避けるため削除してください。'
+        LicVerdictNotGenuine = 'Windows に有効なライセンスがありません - 法的・セキュリティ上のリスクを避けるため正規ライセンスの購入をご検討ください。'
+        LicBuy1 = '正規品は Microsoft 公式の窓口（microsoft.com の Microsoft Store）でのみ購入するか、PC メーカーがプリインストールした Windows をお使いください。'
+        LicBuy2 = '異常に安いキー（数百円程度）にご注意ください。多くはグレー市場の OEM / ボリューム ライセンス キーで、Microsoft がいつでも無効化できます。'
+        LicBuy3 = 'Windows での簡単な自己確認: 設定 > システム > ライセンス認証。'
+        LicLawVN = '法的注意: ライセンスのないソフトウェアの使用は著作権侵害にあたり、お住まいの地域の知的財産法により処罰される可能性があります。企業での利用は必ず正規ライセンスをご使用ください。'
+    }
+    ko = @{
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 언어 {0}에 키 {1}개({2})가 없습니다. 중국어, 그다음 영어로 대체했습니다.'
+        LangUnsupported = '알 수 없는 언어 코드 "{0}"; 중국어를 사용합니다.'
+        ChooseRole  = '어떤 사용자이신가요?'
+        RoleUser    = '일반 사용자'
+        RoleDev     = '개발자 (툴체인 검사, DevRadar + Claudefy 설치 추가)'
+        MenuTitle   = 'WINTRASH TOOLKIT'
+        MenuScan    = '전체 검사 - 잔여물 20 종 (읽기 전용 + HTML 보고서)'
+        MenuGui     = '그래픽 인터페이스 열기 (WPF GUI)'
+        MenuClean   = '검사 후 정리 - Space 키로 항목 선택'
+        MenuDl      = '다운로드 폴더 정리 (미리보기, 그룹 선택, 실행 취소 가능)'
+        MenuDevScan = '[Dev] 툴체인 캐시 검사 + 고아 캐시 정리'
+        MenuRadar   = '[Dev] DevRadar 설치'
+        MenuClaudefy= '[Dev] Claudefy 설치'
+        MenuExit    = '종료'
+        Prompt      = '번호를 입력하세요'
+        Invalid     = '잘못된 선택입니다.'
+        PressEnter  = 'Enter 를 눌러 계속...'
+        Init        = '초기화 중'
+        Scanning    = '검사 중'
+        PickerHelp  = '↑/↓ 이동  Space 선택  A 전체  N 없음  F 심각도 필터  I 영구 무시  Enter 확인  Esc 취소'
+        MenuTemp    = '임시 파일 안전 정리 (24시간 지난 Temp)'
+        MenuRestore = '백업에서 복원 (이전 정리 되돌리기)'
+        MenuSched   = '자동 검사 사용/사용 안 함'
+        IgnoredHidden = '무시 목록으로 {0} 개 항목 숨김 (wintrash.ignore.json)'
+        DiffFirst   = '첫 검사를 기준으로 저장했습니다.'
+        DiffNew     = '검사 {0} 와 비교: 새 항목 {1} 개, 사라진 항목 {2} 개'
+        RestoreTitle= '사용 가능한 백업 (번호로 복원, Enter 로 종료):'
+        RestoreNothing = 'WinTrashBackups 에 백업이 없습니다.'
+        RestoreDone = '복원 완료: 성공 {0} 개, 실패 {1} 개.'
+        TempTitle   = '임시 파일 안전 정리 - 24시간이 지난 파일만'
+        TempConfirm = '오래된 임시 파일 {0:N0} MB 를 삭제할까요? [y/N]'
+        TempDone    = '{0:N0} MB 를 확보했습니다 ({1} 개 파일).'
+        TempNothing = '정리할 오래된 임시 파일이 없습니다.'
+        SchedCreated= '자동 검사를 예약했습니다: 작업 "{0}" ({1}).'
+        SchedRemoved= '자동 검사 예약을 삭제했습니다.'
+        SchedAskRemove = '예약이 이미 있습니다. 삭제할까요? [y/N]'
+        Back        = '뒤로'
+        MenuSwitch  = '언어 / 모드 변경'
+        UpdateCheck = '업데이트 확인 중...'
+        UpdateFound = '새 버전 {0} 이 있습니다 (현재 {1}). 지금 업데이트할까요? [y/N]'
+        UpdateWhatsNew = '{0} 의 업데이트 내용 (베트남어 설명):'
+        UpdateMoreNotes = '... 그 외 {0} 줄 - 전체 내용은 GitHub 의 CHANGELOG.md 참조'
+        UpdateDone  = '업데이트 완료 - 다시 시작하는 중...'
+        UpdateFail  = '업데이트 실패: {0} - 현재 버전으로 계속합니다.'
+        ElevateAsk  = '{0}/{1} 개 항목에 관리자 권한이 필요합니다. 관리자 창을 열어 모두 정리할까요? [y = 권한 상승 / n = 지금 가능한 것만]'
+        ElevateLaunched = '관리자 창을 열었습니다 - 거기서 정리가 계속됩니다 (빠른 재검사 후 선택한 항목 정리).'
+        SkippedAdmin = '관리자 권한이 필요한 {0} 개 항목을 건너뛰었습니다.'
+        ResumeNothing = '저장된 선택과 일치하는 항목이 없습니다 (이미 정리되었을 수 있음).'
+        MultiUserAsk = '이 PC 에 다른 사용자가 {0} 명 있습니다 ({1}). 그 프로필도 검사할까요? [y/N]'
+        MultiUserOn  = '다른 사용자 {0} 명의 프로필 (AppData, 시작 프로그램, Run 키, 바로 가기) 도 검사합니다.'
+        PickerTitle = '정리할 항목 선택 (확인하기 전에는 아무것도 삭제되지 않습니다)'
+        NothingFound= '정리할 항목이 없습니다. PC 가 깨끗합니다!'
+        NothingSel  = '선택한 항목이 없습니다 - 아무 동작도 하지 않습니다.'
+        ConfirmDel  = '선택한 {0} 개 항목을 삭제할까요? 모두 먼저 백업됩니다. [y/N]'
+        ImpactTitle     = '정리 전 영향 미리보기 [B4]'
+        ImpactSummary   = '{0} 개 항목 정리 | 약 {1:N0} MB'
+        ImpactCats      = '분류: {0}'
+        ImpactKinds     = '삭제 방식: {0}'
+        ImpactAdminWarn = '⚠ {0} 개 항목에 관리자 권한이 필요합니다 (확인 후 권한 상승을 물어봅니다)'
+        ImpactBigWarn   = '⚠ 큰 항목 (1 GB 초과, 정리에 시간이 걸림): {0}'
+        ImpactTrace     = '판단 근거 (삭제 여부를 결정하는 데 도움이 됩니다):'
+        ImpactTraceMore = '  … 나머지 {0} 개는 HTML / CSV / JSON 보고서 참조'
+        ImpactBackup    = '삭제 전 모두 백업합니다: 레지스트리는 .reg 로 내보내고, 폴더/파일은 휴지통 또는 백업 폴더로, 예약 작업은 XML 로 내보냅니다.'
+        RemoveKinds     = @{ RecycleDir='폴더 → 휴지통'; RecycleFile='파일 → 휴지통'; RegKey='레지스트리 키'; RegValue='레지스트리 값'; RegKeyMulti='레지스트리 키(여러 뷰)'; OfflineRegValue='레지스트리 값(오프라인 hive)'; ProtocolKey='URL 프로토콜'; Service='서비스'; Task='작업 스케줄러'; Firewall='방화벽 규칙'; DefenderPath='Defender 제외(경로)'; DefenderProcess='Defender 제외(프로세스)'; PathEntry='PATH 항목'; None='보고서만' }
+        Cleaning    = '정리 중'
+        CleanDone   = '완료: 성공 {0} 개, 실패 {1} 개. 백업: {2}'
+        NeedAdmin   = '(일부 항목에 관리자 권한이 필요합니다 - 실패한 항목은 관리자로 다시 실행하세요)'
+        ScanNonAdminHint = '[힌트] 관리자 권한 없이 실행 중: 서비스, 작업 스케줄러, 시스템 전체 레지스트리, 방화벽, Defender 제외 항목, 다른 사용자 프로필은 건너뛰거나 접근할 수 없습니다 (Access is denied 메시지는 정상입니다). 전체 검사를 하려면 PowerShell 을 마우스 오른쪽 버튼으로 클릭하고 "관리자 권한으로 실행"을 선택하세요.'
+        NeedNode    = 'Node.js 18 이상이 필요합니다: https://nodejs.org (또는: winget install OpenJS.NodeJS.LTS)'
+        Installing  = '설치 중'
+        InstallOk   = '설치가 완료되었습니다.'
+        InstallFail = '설치 실패 - 로그 확인: {0}'
+        NoInteract  = '콘솔이 대화형이 아닙니다 - 선택을 건너뜁니다 (-Action scan 으로 보고서 확인).'
+        DlTitle     = '다운로드 폴더 정리 - 적용할 그룹 선택'
+        DlNothing   = '정리할 흩어진 파일이 없습니다.'
+        DlDone      = '{0} 개 파일을 정리했습니다. 실행 취소: {1}'
+        ReportSaved = 'HTML 보고서: {0}'
+        Found       = '개 발견'
+        NoteVi      = '참고: 보고서 틀은 이중 언어 (영어/중국어)이며, 발견 항목의 세부 정보는 중국어입니다 (M2b).'
+        MenuRam     = '메모리 정리 (부드럽게 / 강력하게)'
+        RamTitle    = '메모리 정리 - 모드 선택'
+        RamStatus   = '사용 가능한 메모리: {0:N0} MB / 전체 {1:N0} MB'
+        RamModeDeep = '강력 - 선택한 앱을 닫은 뒤 심층 정리 (저장하지 않은 데이터 주의)'
+        RamModeSoft = '부드럽게 - 메모리 쓰레기만 정리 (작업 집합 압축, 대기 캐시 비우기), 앱은 닫지 않습니다'
+        RamKillWarn = '경고: 앱을 닫으면 저장하지 않은 데이터가 사라질 수 있습니다. 앱은 먼저 정상 종료되며(저장 확인 가능), 한 번 더 동의해야 강제 종료합니다.'
+        RamPickTitle= '닫을 앱 선택 (확인하기 전에는 아무것도 닫지 않습니다)'
+        RamKillConfirm = '선택한 {0} 개 앱을 닫을까요? [y/N]'
+        RamClosed   = '{0} 개 앱을 정상적으로 닫았습니다.'
+        RamForceAsk = '{0} 개 앱이 닫히지 않았습니다 ({1}). 지금 강제 종료할까요 - 저장하지 않은 데이터가 사라집니다. [y/N]'
+        RamForceDone= '{0} 개 앱을 강제 종료했습니다.'
+        RamNoApps   = '닫을 창 앱이 없습니다.'
+        RamCleaning = '메모리 쓰레기 정리 중'
+        RamNeedAdmin= '관리자로 실행하지 않았습니다 - 접근 가능한 프로세스의 작업 집합만 압축합니다. 대기 캐시 비우기는 관리자 권한이 필요합니다.'
+        RamSwept    = '{0} 개 프로세스의 작업 집합을 압축했습니다 ({1} 개는 접근 불가).'
+        RamPurged   = '시스템 대기 캐시와 수정된 페이지를 비웠습니다 (관리자).'
+        RamDone     = '사용 가능한 메모리: {0:N0} MB -> {1:N0} MB (변화 {2:+#,0;-#,0;0} MB).'
+        MenuLicense = 'Windows 라이선스 점검 (불법 KMS / MAS / HWID 흔적 탐지)'
+        AdminYes   = '관리자로 실행 중: 모든 검사 위치를 사용할 수 있습니다.'
+        AdminNo    = '관리자로 실행하지 않았습니다: 서비스, 작업 스케줄러, 시스템 전체 레지스트리, 방화벽, Defender 제외 항목, 다른 사용자 프로필은 건너뜁니다.'
+        AdminTip   = '완전한 결과를 보려면 마우스 오른쪽 버튼으로 "관리자 권한으로 실행"하거나 Win+X → "터미널(관리자)"에서 이 스크립트를 실행하세요.'
+        MenuExport = '검사 결과 내보내기 (CSV + JSON, 읽기 전용 검사)'
+        MenuIgnore = '무시 목록 관리 (영구 무시 항목 보기 / 제거)'
+        ExportDone = '{0} 개 발견 항목을 내보냈습니다 (CSV / JSON / HTML 생성)'
+        IgnoreTitle= '영구 무시 목록: {0} 개 (번호 입력으로 제거, 쉼표 구분, C 로 전체 지우기, 0/Enter 로 뒤로)'
+        IgnoreEmpty= '무시 목록이 비어 있습니다 (wintrash.ignore.json 이 없거나 항목이 없음).'
+        IgnoreHelp = '번호(예 1,3,5)를 입력해 제거, C 로 전체 지우기, 0 또는 Enter 로 뒤로.'
+        IgnoreCleared= '무시 목록을 전체 지웠습니다.'
+        IgnoreRemoved= '{0} 개 무시 기록을 제거했습니다.'
+        LicTitle    = 'WINDOWS 라이선스 점검 - 읽기 전용, 아무것도 변경하지 않습니다'
+        LicRunning  = 'Windows 정품 인증 상태 점검 중'
+        LicDetected    = '탐지됨'
+        LicNotDetected = '탐지되지 않음'
+        LicValid    = '유효'
+        LicInvalid  = '무효'
+        LicClean    = '명령 줄 기록이 깨끗함'
+        LicNotClean = '명령 줄 기록이 깨끗하지 않음'
+        LicSummaryClean = '결론: {0}/{1} 개 검사 깨끗 - 인증 우회 흔적 없음.'
+        LicSummaryBad   = '결론: {0}/{1} 개 검사에서 우회 / 라이선스 변조 흔적 발견.'
+        LicNeedAdmin = '(힌트: 관리자로 실행하면 서비스와 시스템 작업까지 더 완전하게 점검합니다)'
+        Lic1 = 'KMS 우회 - 불법 KMS 서버 구성'
+        Lic2 = 'MAS / HWID - 명령 줄 기록'
+        Lic3 = 'KMS38 후크 - 인증 만료 구조'
+        Lic4 = '라이선스 논리 - 라이선스 채널과 BIOS 대조'
+        Lic5 = '불법 도구 폴더 - KMSpico / KMSAuto / KMS Online'
+        Lic6 = '숨은 작업 - 작업 스케줄러의 불법 갱신 작업'
+        Lic7 = '레지스트리 변조 - 라이선스 검증을 막는 키'
+        Lic8 = '안전하지 않은 인증 서버 - hosts 파일 + KMS 포트 1688'
+        LicGenTitle  = '라이선스 상태 - 정품 확인'
+        LicEdition   = 'Windows 버전'
+        LicActStatus = '정품 인증 상태'
+        LicGenVerify = 'Microsoft 확인 (SLWGA)'
+        LicChannel   = '라이선스 채널'
+        LicBiosKey   = 'BIOS 의 OEM 키 (OA3)'
+        LicSt0 = '라이선스 없음 (Unlicensed)'
+        LicSt1 = '인증됨 (Licensed)'
+        LicSt2 = '미인증 - 초기 유예 기간 (OOB Grace)'
+        LicSt3 = '재인증 필요 - 하드웨어 변경 (OOT Grace)'
+        LicSt4 = '정품 아님 - 유예 기간 (Non-Genuine Grace)'
+        LicSt5 = '알림 모드 - 인증 무효 (Notification)'
+        LicSt6 = '연장 유예 기간 (Extended Grace)'
+        LicGenGenuine  = '정품 - 라이선스 정상'
+        LicGenInvalid  = '정품 아님 - 라이선스 무효'
+        LicGenTampered = '정품 아님 - 라이선스가 변조됨 (Tampered)'
+        LicGenOffline  = '확인하지 못했습니다 (오프라인) - 인증 상태로 판단합니다'
+        LicGenApiFail  = '확인 API 를 사용할 수 없습니다 - 인증 상태로 판단합니다'
+        LicOemYes = '있음 ({0}) - 출하 시 Windows 라이선스 포함'
+        LicOemNo  = '없음 - 출하 시 OEM 라이선스가 없습니다'
+        LicUnknown = '알 수 없음'
+        LicVerdictGenuine    = '사용 중인 Windows 는 정품입니다 - 안심하고 사용하세요.'
+        LicVerdictTraces     = 'Windows 는 정품 인증되었지만 크랙 도구 흔적이 남아 있습니다 (위의 빨간 항목) - 보안과 법적 위험을 피하려면 정리하세요.'
+        LicVerdictNotGenuine = 'Windows 에 유효한 라이선스가 없습니다 - 법적 및 보안 위험을 피하려면 정품 라이선스 구매를 고려하세요.'
+        LicBuy1 = '정품은 Microsoft 공식 채널 (microsoft.com 의 Microsoft Store) 에서만 구매하거나, PC 제조사가 미리 설치한 Windows 를 사용하세요.'
+        LicBuy2 = '비정상적으로 저렴한 키 (몇천 원 수준) 를 주의하세요. 대부분 회색 시장의 OEM / 볼륨 라이선스 키로, Microsoft 가 언제든 무효화할 수 있습니다.'
+        LicBuy3 = 'Windows 에서 간단히 자체 확인: 설정 > 시스템 > 정품 인증.'
+        LicLawVN = '법적 안내: 라이선스 없는 소프트웨어 사용은 저작권 침해이며, 거주 지역의 지식재산권법에 따라 처벌될 수 있습니다. 기업에서는 반드시 정품 라이선스를 사용하세요.'
+    }
+
+    'zh-TW' = @{
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 語言 {0} 缺少 {1} 個鍵（{2}）；已回退到中文，其次英文。'
+        LangUnsupported = '無法辨識的語言代碼 "{0}"；改用中文。'
+        ChooseRole  = '您是哪一種使用者？'
+        RoleUser    = '一般使用者'
+        RoleDev     = '開發者（額外：工具鏈掃描，安裝 DevRadar + Claudefy）'
+        MenuTitle   = 'WINTRASH TOOLKIT'
+        MenuScan    = '完整掃描 - 20 類殘留（唯讀 + HTML 報告）'
+        MenuGui     = '開啟圖形介面（WPF GUI）'
+        MenuClean   = '掃描並清理 - 用空白鍵逐項選擇'
+        MenuDl      = '整理下載資料夾（預覽、選群組、可復原）'
+        MenuDevScan = '[Dev] 工具鏈快取掃描 + 清理孤立快取'
+        MenuRadar   = '[Dev] 安裝 DevRadar'
+        MenuClaudefy= '[Dev] 安裝 Claudefy'
+        MenuExit    = '離開'
+        Prompt      = '請輸入編號'
+        Invalid     = '無效的選擇。'
+        PressEnter  = '按 Enter 繼續...'
+        Init        = '正在初始化'
+        Scanning    = '正在掃描'
+        PickerHelp  = '↑/↓ 移動  空白鍵 選擇  A 全選  N 全不選  F 依等級篩選  I 永久忽略  Enter 確認  Esc 取消'
+        MenuTemp    = '安全清理暫存檔（超過 24 小時）'
+        MenuRestore = '從備份還原（復原上次清理）'
+        MenuSched   = '啟用/停用自動掃描'
+        IgnoredHidden = '已依忽略清單隱藏 {0} 項（wintrash.ignore.json）'
+        DiffFirst   = '首次掃描已儲存，供下次比對。'
+        DiffNew     = '與 {0} 的掃描相比：新增 {1} 項，消失 {2} 項'
+        RestoreTitle= '可用備份（輸入編號還原，Enter 離開）：'
+        RestoreNothing = 'WinTrashBackups 中沒有備份。'
+        RestoreDone = '還原完成：{0} 成功，{1} 失敗。'
+        TempTitle   = '安全清理暫存檔 - 僅刪除超過 24 小時的檔案'
+        TempConfirm = '刪除 {0:N0} MB 舊暫存檔？[y/N]'
+        TempDone    = '已釋放 {0:N0} MB（{1} 個檔案）。'
+        TempNothing = '沒有明顯的舊暫存檔。'
+        SchedCreated= '已建立自動掃描排程：工作「{0}」（{1}）。'
+        SchedRemoved= '已刪除自動掃描排程。'
+        SchedAskRemove = '排程已存在。要刪除嗎？[y/N]'
+        Back        = '返回'
+        MenuSwitch  = '變更語言 / 角色'
+        UpdateCheck = '正在檢查更新...'
+        UpdateFound = '發現新版本 {0}（目前 {1}）。要立即更新嗎？[y/N]'
+        UpdateWhatsNew = '{0} 版本更新內容（越南文說明）：'
+        UpdateMoreNotes = '... 還有 {0} 行 - 完整內容見 GitHub 上的 CHANGELOG.md'
+        UpdateDone  = '更新成功 - 正在重新啟動...'
+        UpdateFail  = '更新失敗：{0} - 繼續使用目前版本。'
+        ElevateAsk  = '{0}/{1} 項需要系統管理員權限。開啟管理員視窗清理全部？[y = 提權 / n = 僅清理目前可行的]'
+        ElevateLaunched = '已開啟管理員視窗 - 清理將在那裡繼續（快速重新掃描後清理您選擇的項目）。'
+        SkippedAdmin = '已略過 {0} 個需要系統管理員權限的項目。'
+        ResumeNothing = '沒有符合已儲存選擇的項目（可能已被清理）。'
+        MultiUserAsk = '本機有 {0} 個其他使用者（{1}）。要一併掃描他們的設定檔嗎？[y/N]'
+        MultiUserOn  = '將同時掃描 {0} 個其他使用者的設定檔（AppData、啟動項目、Run 機碼、捷徑）。'
+        PickerTitle = '選擇要清理的項目（確認前不會刪除任何內容）'
+        NothingFound= '未發現可清理的項目。您的電腦很乾淨！'
+        NothingSel  = '未選擇任何項目 - 不執行任何動作。'
+        ConfirmDel  = '刪除選取的 {0} 項？所有內容都會先備份。[y/N]'
+        ImpactTitle     = '清理前影響面預覽 [B4]'
+        ImpactSummary   = '將清理 {0} 項 | 約 {1:N0} MB'
+        ImpactCats      = '類別: {0}'
+        ImpactKinds     = '刪除方式: {0}'
+        ImpactAdminWarn = '⚠ 有 {0} 項需要系統管理員權限（確認後將詢問是否提權）'
+        ImpactBigWarn   = '⚠ 大型項目（>1 GB，清理耗時較長）: {0}'
+        ImpactTrace     = '溯源依據（協助判斷是否該刪）:'
+        ImpactTraceMore = '  … 其餘 {0} 項溯源見 HTML / CSV / JSON 報告'
+        ImpactBackup    = '刪除前全部先備份：登錄匯出 .reg，目錄/檔案進資源回收筒或備份目錄，排程工作匯出 XML。'
+        RemoveKinds     = @{ RecycleDir='目錄 → 資源回收筒'; RecycleFile='檔案 → 資源回收筒'; RegKey='登錄機碼'; RegValue='登錄值'; RegKeyMulti='登錄機碼(多檢視)'; OfflineRegValue='登錄值(離線 hive)'; ProtocolKey='URL 通訊協定'; Service='系統服務'; Task='排程工作'; Firewall='防火牆規則'; DefenderPath='Defender 排除(路徑)'; DefenderProcess='Defender 排除(處理程序)'; PathEntry='PATH 項目'; None='僅報告' }
+        Cleaning    = '正在清理'
+        CleanDone   = '完成：{0} 成功，{1} 失敗。備份位置：{2}'
+        NeedAdmin   = '（部分項目需要系統管理員權限 - 失敗的項目請以系統管理員身分重新執行）'
+        ScanNonAdminHint = '【提示】目前非系統管理員權限：服務、排程工作、系統層級登錄、防火牆、Defender 排除項目、其他使用者設定檔等位置會被略過或無法存取（出現 Access is denied 提示屬正常現象）。如需完整掃描，請以滑鼠右鍵點擊 PowerShell 並選擇「以系統管理員身分執行」。'
+        NeedNode    = '需要 Node.js >= 18：https://nodejs.org（或：winget install OpenJS.NodeJS.LTS）'
+        Installing  = '正在安裝'
+        InstallOk   = '安裝完成。'
+        InstallFail = '安裝失敗 - 查看記錄檔：{0}'
+        NoInteract  = '主控台無法互動 - 略過選擇（使用 -Action scan 查看報告）。'
+        DlTitle     = '整理下載資料夾 - 選擇要套用的群組'
+        DlNothing   = '沒有需要整理的散落檔案。'
+        DlDone      = '已整理 {0} 個檔案。復原：{1}'
+        ReportSaved = 'HTML 報告：{0}'
+        Found       = '發現'
+        NoteVi      = '註：報告框架為雙語（英/中）；發現項目的技術細節已中文化（M2b）。'
+        MenuRam     = '清理記憶體（溫和 / 強力）'
+        RamTitle    = '清理記憶體 - 選擇模式'
+        RamStatus   = '可用記憶體：{0:N0} MB / 共 {1:N0} MB'
+        RamModeDeep = '強力 - 關閉您選擇的應用程式後深度清理（注意未儲存的資料）'
+        RamModeSoft = '溫和 - 只清理記憶體垃圾（壓縮工作集、清空待命快取），不關閉任何應用程式'
+        RamKillWarn = '警告：關閉應用程式可能遺失未儲存的資料。應用程式會先被溫和關閉（可提示儲存）；只有您再次同意才會強制結束。'
+        RamPickTitle= '選擇要關閉的應用程式（確認前不會關閉任何內容）'
+        RamKillConfirm = '關閉選取的 {0} 個應用程式？[y/N]'
+        RamClosed   = '已溫和關閉 {0} 個應用程式。'
+        RamForceAsk = '{0} 個應用程式未自行關閉（{1}）。立即強制結束 - 未儲存的資料將遺失？[y/N]'
+        RamForceDone= '已強制結束 {0} 個應用程式。'
+        RamNoApps   = '沒有可關閉的視窗應用程式。'
+        RamCleaning = '正在清理記憶體垃圾'
+        RamNeedAdmin= '未以系統管理員執行 - 只能壓縮可存取處理程序的工作集；清空待命快取需要系統管理員權限。'
+        RamSwept    = '已壓縮 {0} 個處理程序的工作集（{1} 個無法存取）。'
+        RamPurged   = '已清空系統待命快取和已修改頁面（系統管理員）。'
+        RamDone     = '可用記憶體：{0:N0} MB -> {1:N0} MB（變化 {2:+#,0;-#,0;0} MB）。'
+        MenuLicense = 'Windows 授權檢查（偵測盜版 KMS / MAS / HWID 痕跡）'
+        AdminYes   = '目前以系統管理員身分執行：全部掃描位置皆可用。'
+        AdminNo    = '目前非系統管理員執行：服務 / 排程工作 / 全機登錄 / 防火牆 / Defender 排除項目 / 其他使用者設定會被略過。'
+        AdminTip   = '需要完整結果：以滑鼠右鍵點擊並選擇「以系統管理員身分執行」，或用 Win+X →「終端機(系統管理員)」開啟後執行本腳本。'
+        MenuExport = '匯出掃描結果（CSV + JSON，唯讀掃描）'
+        MenuIgnore = '忽略清單管理（檢視 / 移除永久忽略項目）'
+        ExportDone = '已匯出 {0} 筆發現（CSV / JSON / HTML 均已產生）'
+        IgnoreTitle= '永久忽略清單：{0} 項（輸入編號可移除，多個用逗號分隔；C 清空；0/Enter 返回）'
+        IgnoreEmpty= '忽略清單為空（wintrash.ignore.json 不存在或沒有項目）。'
+        IgnoreHelp = '輸入編號（如 1,3,5）移除對應項目；C 清空全部；0 或 Enter 返回。'
+        IgnoreCleared= '已清空忽略清單。'
+        IgnoreRemoved= '已移除 {0} 筆忽略記錄。'
+        LicTitle    = 'WINDOWS 授權檢查 - 唯讀，不做任何變更'
+        LicRunning  = '正在檢查 Windows 啟用狀態'
+        LicDetected    = '偵測到'
+        LicNotDetected = '未偵測到'
+        LicValid    = '有效'
+        LicInvalid  = '無效'
+        LicClean    = '命令列歷程乾淨'
+        LicNotClean = '命令列歷程不乾淨'
+        LicSummaryClean = '結論：{0}/{1} 項檢查乾淨 - 未發現啟用破解跡象。'
+        LicSummaryBad   = '結論：{0}/{1} 項檢查發現破解 / 篡改授權的跡象。'
+        LicNeedAdmin = '（提示：以系統管理員身分執行可進行更全面的檢查 - 服務、系統排程工作）'
+        Lic1 = 'KMS 破解 - 盜版 KMS 伺服器設定'
+        Lic2 = 'MAS / HWID - 命令列歷程'
+        Lic3 = 'KMS38 掛鉤 - 啟用期限結構'
+        Lic4 = '授權邏輯 - 授權通道與 BIOS 對照'
+        Lic5 = '盜版工具目錄 - KMSpico / KMSAuto / KMS Online'
+        Lic6 = '隱藏工作 - 排程工作內的非法續期工作'
+        Lic7 = '登錄篡改 - 阻止授權驗證的機碼值'
+        Lic8 = '不安全的啟用伺服器 - hosts 檔案 + KMS 1688 連接埠'
+        LicGenTitle  = '授權狀態 - 正版驗證'
+        LicEdition   = 'Windows 版本'
+        LicActStatus = '啟用狀態'
+        LicGenVerify = 'Microsoft 驗證 (SLWGA)'
+        LicChannel   = '授權通道'
+        LicBiosKey   = 'BIOS 中的 OEM 金鑰 (OA3)'
+        LicSt0 = '無授權 (Unlicensed)'
+        LicSt1 = '已啟用 (Licensed)'
+        LicSt2 = '未啟用 - 初始寬限期 (OOB Grace)'
+        LicSt3 = '需要重新啟用 - 硬體已變更 (OOT Grace)'
+        LicSt4 = '非正版 - 寬限期內 (Non-Genuine Grace)'
+        LicSt5 = '通知模式 - 啟用無效 (Notification)'
+        LicSt6 = '延長寬限期 (Extended Grace)'
+        LicGenGenuine  = '正版 - 授權完好'
+        LicGenInvalid  = '非正版 - 授權無效'
+        LicGenTampered = '非正版 - 授權已被篡改 (Tampered)'
+        LicGenOffline  = '無法驗證（離線）- 以啟用狀態為準'
+        LicGenApiFail  = '驗證 API 無法使用 - 以啟用狀態為準'
+        LicOemYes = '有（{0}）- 機器出廠內建 Windows 授權'
+        LicOemNo  = '無 - 機器出廠未附帶 OEM 授權'
+        LicUnknown = '未知'
+        LicVerdictGenuine    = '您的 Windows 為正版授權 - 請安心使用。'
+        LicVerdictTraces     = 'Windows 已正版啟用，但仍殘留破解工具痕跡（上方紅色項目）- 建議清除以避免安全與法律風險。'
+        LicVerdictNotGenuine = 'Windows 沒有有效授權 - 建議購買正版授權以避免法律與安全風險。'
+        LicBuy1 = '僅透過 Microsoft 官方管道購買正版：microsoft.com（Microsoft Store），或使用電腦製造商預先安裝的 Windows（OEM 隨機版）。'
+        LicBuy2 = '請警惕異常低價的金鑰（數百元以下）：多為灰色管道的 OEM/大量授權金鑰，Microsoft 隨時可能撤銷。'
+        LicBuy3 = '在 Windows 中快速自行檢查：設定 > 系統 > 啟用。'
+        LicLawVN = '法律提示：未經授權使用軟體可能構成著作權侵權，並可能依您所在地區的智慧財產權法受罰；企業使用請務必取得合法授權。'
+    }
     ru = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: в языке {0} отсутствуют {1} ключ(ей) ({2}); используется китайский, затем английский.'
+        LangUnsupported = 'Неизвестный язык "{0}"; используется китайский.'
         ChooseRole  = 'Кто вы?'
         RoleUser    = 'Обычный пользователь'
         RoleDev     = 'Разработчик (плюс сканирование тулчейнов, DevRadar + Claudefy)'
@@ -689,6 +1172,161 @@ $i18n = @{
     }
 }
 
+# ════════════════════ LANGUAGE RUNTIME (B5) ════════════════════
+# Ngôn ngữ hỗ trợ + chiến lược fallback:
+#   - Thứ tự hiển thị trong menu: zh, en, vi, ru, ja, ko, zh-TW
+#   - Khoá thiếu -> lấy từ 'zh' trước, sau đó 'en' (không bao giờ để trống)
+#   - Cảnh báo console chỉ in 1 lần cho mỗi ngôn ngữ
+$script:LangOrder = @('zh', 'en', 'vi', 'ru', 'ja', 'ko', 'zh-TW')
+$script:LangNames = @{
+    'zh'    = '中文'
+    'en'    = 'English'
+    'vi'    = 'Tiếng Việt'
+    'ru'    = 'Русский'
+    'ja'    = '日本語'
+    'ko'    = '한국어'
+    'zh-TW' = '繁體中文'
+}
+$script:LangFallbackChain = @('zh', 'en')
+$script:LangResolved = @{}
+$script:LangMissing = @{}
+$script:LangUnknown = @{}
+$script:LangNotified = @{}
+$script:LangNoNotice = $false   # B6: -Quiet (JSON-only output) sets this to suppress notices
+
+function Get-LangCode {
+    # Chuẩn hoá mã ngôn ngữ: 'zh-tw' / 'zh_Hant' / 'ja-JP' -> mã chuẩn trong $script:LangOrder
+    param([string]$Code)
+    if (-not $Code) { return '' }
+    $c = $Code.Trim()
+    switch -Regex ($c) {
+        '^(zh|cmn)[-_](tw|hk|hant|cht)$' { return 'zh-TW' }
+        '^(zh|cmn)[-_](cn|sg|hans)?$'    { return 'zh' }
+        '^(ja|jpn)([-_].*)?$'             { return 'ja' }
+        '^(ko|kor)([-_].*)?$'             { return 'ko' }
+        '^(vi|vie)([-_].*)?$'             { return 'vi' }
+        '^(ru|rus)([-_].*)?$'             { return 'ru' }
+        '^(en|eng)([-_].*)?$'             { return 'en' }
+    }
+    return $c
+}
+
+function Get-LangName {
+    param([string]$Code)
+    $c = Get-LangCode -Code $Code
+    if ($script:LangNames.ContainsKey($c)) { return $script:LangNames[$c] }
+    return $Code
+}
+
+function Merge-LangHashtable {
+    # Hợp nhất bảng ngôn ngữ với bảng gốc 'en'.
+    #   khoá có trong $Own  -> dùng bản dịch của ngôn ngữ đó
+    #   khoá thiếu          -> lấy theo $Fallbacks (cùng đường dẫn), cuối cùng là bản 'en'
+    # Bảng con (ví dụ RemoveKinds) được hợp nhất đệ quy theo cùng quy tắc.
+    param(
+        [hashtable]$Base,
+        [hashtable]$Own,
+        [string]$Code,
+        [System.Collections.Generic.List[string]]$Missing,
+        [object[]]$Fallbacks = @()
+    )
+    $out = @{}
+    if ($null -eq $Base) { return $out }
+    foreach ($k in @($Base.Keys)) {
+        $refVal = $Base[$k]
+        $hasOwn = ($null -ne $Own -and $Own.ContainsKey($k))
+        $ownVal = $null
+        if ($hasOwn) { $ownVal = $Own[$k] }
+        if ($hasOwn -and $null -ne $ownVal) {
+            if ($refVal -is [hashtable] -and $ownVal -is [hashtable]) {
+                $out[$k] = Merge-LangHashtable -Base $refVal -Own $ownVal -Code $Code -Missing $Missing -Fallbacks $Fallbacks
+            } else {
+                $out[$k] = $ownVal
+            }
+            continue
+        }
+        $fbVal = $null
+        $found = $false
+        foreach ($fb in $Fallbacks) {
+            if ($fb -is [hashtable] -and $fb.ContainsKey($k)) {
+                $cand = $fb[$k]
+                if ($null -ne $cand) { $fbVal = $cand; $found = $true; break }
+            }
+        }
+        if (-not $found) { $fbVal = $refVal }
+        if ($refVal -is [hashtable]) {
+            $childFallbacks = @()
+            foreach ($fb in $Fallbacks) {
+                if ($fb -is [hashtable] -and $fb.ContainsKey($k) -and $fb[$k] -is [hashtable]) {
+                    $childFallbacks += , $fb[$k]
+                }
+            }
+            if ($fbVal -is [hashtable]) {
+                $out[$k] = Merge-LangHashtable -Base $refVal -Own $fbVal -Code $Code -Missing $Missing -Fallbacks $childFallbacks
+            } else {
+                $out[$k] = $refVal
+            }
+        } else {
+            $out[$k] = $fbVal
+        }
+        if ($null -ne $Missing) { [void]$Missing.Add([string]$k) }
+    }
+    return $out
+}
+
+function Get-LangTable {
+    # Bảng ngôn ngữ đã chuẩn hoá (luôn đủ khoá của 'en'):
+    #   khoá có trong $i18n[$Code] -> bản dịch của $Code
+    #   khoá thiếu                 -> 'zh' trước, sau đó 'en'
+    param([string]$Code)
+    $c = Get-LangCode -Code $Code
+    if (-not $c) { $c = 'zh' }
+    if ($script:LangResolved.ContainsKey($c)) { return $script:LangResolved[$c] }
+    if (-not $i18n.ContainsKey($c)) {
+        $script:LangUnknown[$c] = $true
+        $c = 'zh'
+        if ($script:LangResolved.ContainsKey($c)) { return $script:LangResolved[$c] }
+    }
+    $own = $i18n[$c]
+    $fallbacks = @()
+    foreach ($fb in $script:LangFallbackChain) {
+        if ($fb -eq $c) { continue }
+        if ($i18n.ContainsKey($fb)) { $fallbacks += , $i18n[$fb] }
+    }
+    $missing = New-Object 'System.Collections.Generic.List[string]'
+    $resolved = Merge-LangHashtable -Base $i18n['en'] -Own $own -Code $c -Missing $missing -Fallbacks $fallbacks
+    if ($missing.Count -gt 0) { $script:LangMissing[$c] = @($missing) }
+    $script:LangResolved[$c] = $resolved
+    return $resolved
+}
+
+function Write-LangFallbackNotice {
+    # Cảnh báo 1 lần trên console khi ngôn ngữ thiếu khoá hoặc mã ngôn ngữ lạ
+    param([string]$Code, [hashtable]$L)
+    if ($script:LangNoNotice) { return }
+    $c = Get-LangCode -Code $Code
+    if (-not $c) { return }
+    if ($script:LangNotified.ContainsKey($c)) { return }
+    $miss = @()
+    if ($script:LangMissing.ContainsKey($c)) { $miss = @($script:LangMissing[$c]) }
+    $unknown = $script:LangUnknown.ContainsKey($c)
+    if (-not $unknown -and $miss.Count -eq 0) { return }
+    $msg = ''
+    if ($null -ne $L) {
+        if ($unknown -and $L.ContainsKey('LangUnsupported')) { $msg = [string]$L.LangUnsupported }
+        elseif ($miss.Count -gt 0 -and $L.ContainsKey('LangFallback')) { $msg = [string]$L.LangFallback }
+    }
+    if (-not $msg) {
+        if ($unknown) { $msg = 'Unknown language "{0}"; using Chinese instead.' }
+        else { $msg = 'i18n: language {0} is missing {1} key(s) ({2}); using Chinese, then English as fallback.' }
+    }
+    $script:LangNotified[$c] = $true
+    if ($unknown) {
+        Write-Host ($msg -f $c) -ForegroundColor Yellow
+    } else {
+        Write-Host ($msg -f $c, $miss.Count, ($miss -join ', ')) -ForegroundColor Yellow
+    }
+}
 # ════════════════════════ CONSOLE HELPERS ════════════════════════
 
 function Test-Interactive {
@@ -4650,7 +5288,7 @@ $script:GuiText = @{
         SettingsTitle = '设置'
         SettingsSub = 'WinTrash-CN v{0} · 上游 hasoftware/WinTrash（MIT）'
         LangLabel = '界面语言'
-        LangDesc = '中文 / English / Tiếng Việt / Русский（应用后重新打开界面）'
+        LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（应用后重新打开界面）'
         ApplyLang = '应用并重新打开'
         AboutLabel = '自更新'
         AboutDesc = 'fork 已禁用上游自更新通道'
@@ -4762,7 +5400,7 @@ the impact will be summarized here."
         SettingsTitle = 'Settings'
         SettingsSub = 'WinTrash-CN v{0} · upstream hasoftware/WinTrash (MIT)'
         LangLabel = 'Interface language'
-        LangDesc = '中文 / English / Tiếng Việt / Русский (the window reopens after applying)'
+        LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (the window reopens after applying)'
         ApplyLang = 'Apply & reopen'
         AboutLabel = 'Self-update'
         AboutDesc = 'The upstream self-update channel is disabled in this fork'
@@ -4786,7 +5424,349 @@ the impact will be summarized here."
     }
 }
 
-$script:GuiCatZh = @{
+# [WinTrash-CN][B5] 日本語 / 한국어 / 繁體中文 的界面文案
+$script:GuiText['ja'] = @{
+    Title = 'WinTrash-CN — Windows 残存物クリーンアップツール箱'
+    Subtitle = 'Windows 残存物クリーンアップツール箱'
+    NavScan = 'スキャン結果'
+    NavBackup = 'バックアップと復元'
+    NavIgnore = '無視リスト'
+    NavExport = 'レポートとエクスポート'
+    NavSettings = '設定'
+    SideFoot = "読み取り専用スキャン
+削除前に必ずバックアップ
+単一ファイル · インストール不要 · ネットワーク不要"
+    ElevateBtn = '管理者として再起動 →'
+    ScanTitle = 'スキャン結果'
+    ScanStats = '項目 {0} 件 · 約 {1} MB · スキャンに {2:N1} 秒'
+    ScanStatsNone = '未スキャン'
+    Rescan = '↻ 再スキャン'
+    ExportHtml = 'HTML レポートをエクスポート'
+    SearchHint = '名前・パス・追跡根拠を検索…'
+    SevAll = 'すべてのレベル'
+    SevHigh = '高'
+    SevMed = '中'
+    SevInfo = '情報'
+    SelectAll = 'すべて選択'
+    SelectNone = '選択解除'
+    ColSev = '重要度'
+    ColName = '名前'
+    ColCat = 'カテゴリ'
+    ColTarget = '対象'
+    ColSource = '追跡元'
+    ColSize = 'サイズ MB'
+    ColKind = '削除方法'
+    SelStatus = '{0} 件を選択 · 約 {1} MB'
+    ReadOnlyHint = 'スキャンは読み取り専用です。変更は行いません'
+    CleanBtn = '選択項目をクリーン…'
+    ImpactTitle = 'クリーン前の影響プレビュー'
+    ImpactEmpty = "まだ何も選択されていません。
+リストでチェックボックスをオンにすると、
+ここにクリーン影響の要約が表示されます。"
+    ImpactSummary = '{0} 件をクリーン | 約 {1} MB'
+    ImpactCats = 'カテゴリ'
+    ImpactKinds = '削除方法'
+    ImpactAdminWarn = '⚠ {0} 件は管理者権限が必要です（サービス / タスク スケジューラ / ファイアウォールなど）'
+    ImpactNoAdmin = '管理者権限は不要です'
+    ImpactBig = '大きな項目'
+    ImpactBigWarn = '⚠ 大きな項目（>1 GB、クリーンに時間がかかる場合があります）: {0}'
+    ImpactTrace = '追跡根拠（残すかどうかの判断に役立ちます）'
+    ImpactTraceMore = '… 他 {0} 件は「追跡元」列を参照'
+    ImpactBackup = '削除前にすべてバックアップします: レジストリは .reg に書き出し、フォルダ/ファイルはゴミ箱かバックアップ先へ、タスクは XML に書き出し。'
+    ClearSel = '選択を解除'
+    BackupClean = 'バックアップしてクリーン…'
+    ConfirmTitle = 'この {0} 件をクリーンしますか？'
+    ConfirmSummary = '{0} 件をクリーン | 約 {1} MB。続行前にリストをご確認ください。'
+    ConfirmMore = '… 他 {0} 件'
+    ConfirmBackup = 'バックアップ先:'
+    ConfirmNote = 'クリーン前に自動でバックアップします。フォルダ/ファイルはゴミ箱へ、4 GB を超えるフォルダは代わりにバックアップ先へ移動します。「バックアップと復元」からいつでも元に戻せます。'
+    Cancel = 'キャンセル'
+    ConfirmClean = 'クリーンを実行'
+    BackupTitle = 'バックアップと復元'
+    BackupSub = 'クリーンごとにバックアップフォルダーが作られます。.reg / スケジュールタスク / PATH をここから復元できます'
+    BackupEmpty = 'バックアップフォルダーがまだありません（WinTrashBackups が空です）。'
+    Restore = '復元'
+    OpenDir = 'フォルダーを開く'
+    BackupSubRow = '{0} ファイル · {1} MB'
+    RestoreAsk = "このバックアップから復元しますか（.reg / スケジュールタスク / PATH）？
+{0}"
+    RestoreTitle = 'バックアップの復元'
+    RestoreDoneMsg = '復元完了: 成功 {0} 件、失敗 {1} 件。ゴミ箱に移した項目は Windows のゴミ箱から復元してください。'
+    IgnoreTitle = '無視リスト'
+    IgnoreSub = '無視した項目はスキャン結果に一切表示されません'
+    IgnoreEmpty = '無視リストは空です。'
+    IgnoreClear = '無視リストを空にする'
+    IgnoreRemove = '削除'
+    IgnoreCleared = '無視リストを空にしました'
+    IgnoreRemoved = '無視項目を削除しました'
+    ExportTitle = 'レポートとエクスポート'
+    ExportSub = '現在のスキャン結果をエクスポートして、確認・保存・報告に使えます'
+    ExportHtmlCard = 'HTML スキャンレポート'
+    ExportHtmlDesc = 'カテゴリ集計 + 折りたた可能な明細 + 追跡列 [B2] + ダークモード、オフラインで動作します。'
+    ExportCsvCard = 'CSV テーブル'
+    ExportCsvDesc = '9 列（追跡列を含む）、Excel で直接開けます、UTF-8 BOM。'
+    ExportJsonCard = 'JSON データ'
+    ExportJsonDesc = 'tool / version / host / isAdmin / カテゴリ集計と検出結果（source フィールド付き）。'
+    ExportHtmlBtn = 'HTML をエクスポート'
+    ExportCsvBtn = 'CSV をエクスポート'
+    ExportJsonBtn = 'JSON をエクスポート'
+    ExportDone = 'エクスポートしました: {0}'
+    ExportNoData = 'スキャン結果がありません。先にスキャンしてください。'
+    SettingsTitle = '設定'
+    SettingsSub = 'WinTrash-CN v{0} · 上流 hasoftware/WinTrash (MIT)'
+    LangLabel = '表示言語'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（適用後にウィンドウが再起動します）'
+    ApplyLang = '適用して開き直す'
+    AboutLabel = '自動更新'
+    AboutDesc = 'このフォークでは上流の自動更新チャネルは無効です'
+    Disabled = '無効'
+    ScanBusyTitle = 'スキャン中…'
+    ScanBusyPrep = 'スキャンモジュールを準備中…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = 'クリーン中…'
+    CleanBusyPrep = 'クリーンを準備中…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = 'クリーン完了: 成功 {0} 件、失敗 {1} 件 · バックアップ: {2}'
+    CleanDoneMsg = 'クリーン完了: 成功 {0} 件、失敗 {1} 件。バックアップフォルダー: {2}（cleanup.log 参照）'
+    ErrorToast = '操作に失敗しました: {0}'
+    ElevateAsk = '{0} 件は管理者権限が必要です。管理者として開き直して続行します。'
+    ElevateFail = '管理者として起動できません: {0}'
+    ScanDoneToast = 'スキャン完了: {0} 件 · {1:N1} 秒'
+    NotRemovableTip = '報告のみ（クリーンできません）'
+    IgnoredHiddenTip = '無視リストにより {0} 件を非表示'
+    AllCats = 'すべて'
+    RestoreProgress = 'バックアップから復元中…'
+}
+
+$script:GuiText['ko'] = @{
+    Title = 'WinTrash-CN — Windows 잔여물 정리 도구 상자'
+    Subtitle = 'Windows 잔여물 정리 도구 상자'
+    NavScan = '검사 결과'
+    NavBackup = '백업 및 복원'
+    NavIgnore = '무시 목록'
+    NavExport = '보고서 및 내보내기'
+    NavSettings = '설정'
+    SideFoot = "검사 단계는 읽기 전용
+삭제 전에 강제 백업
+단일 파일 · 설치 불필요 · 네트워크 불필요"
+    ElevateBtn = '관리자로 다시 시작 →'
+    ScanTitle = '검사 결과'
+    ScanStats = '{0} 개 항목 · 약 {1} MB · 검사 {2:N1} 초'
+    ScanStatsNone = '아직 검사하지 않음'
+    Rescan = '↻ 다시 검사'
+    ExportHtml = 'HTML 보고서 내보내기'
+    SearchHint = '이름, 경로 또는 추적 근거 검색…'
+    SevAll = '모든 수준'
+    SevHigh = '심각'
+    SevMed = '보통'
+    SevInfo = '정보'
+    SelectAll = '모두 선택'
+    SelectNone = '선택 해제'
+    ColSev = '심각도'
+    ColName = '이름'
+    ColCat = '분류'
+    ColTarget = '대상'
+    ColSource = '출처'
+    ColSize = '크기 MB'
+    ColKind = '삭제 방식'
+    SelStatus = '{0} 개 선택 · 약 {1} MB'
+    ReadOnlyHint = '검사는 읽기 전용이며 아무것도 변경되지 않습니다'
+    CleanBtn = '선택 항목 정리…'
+    ImpactTitle = '정리 전 영향 미리보기'
+    ImpactEmpty = "아직 아무 항목도 선택하지 않았습니다.
+목록에서 체크박스를 켜면
+여기에 정리 영향이 요약되어 표시됩니다."
+    ImpactSummary = '{0} 개 항목 정리 | 약 {1} MB'
+    ImpactCats = '분류'
+    ImpactKinds = '삭제 방식'
+    ImpactAdminWarn = '⚠ {0} 개 항목에 관리자 권한이 필요합니다 (서비스 / 작업 스케줄러 / 방화벽 등)'
+    ImpactNoAdmin = '관리자 권한이 필요하지 않음'
+    ImpactBig = '큰 항목'
+    ImpactBigWarn = '⚠ 큰 항목 (1 GB 초과, 정리에 시간이 걸림): {0}'
+    ImpactTrace = '추적 근거 (삭제 여부를 판단하는 데 도움이 됩니다)'
+    ImpactTraceMore = '… 나머지 {0} 개는 "출처" 열 참조'
+    ImpactBackup = '삭제 전 모두 백업합니다: 레지스트리는 .reg 로 내보내고, 폴더/파일은 휴지통 또는 백업 폴더로, 예약 작업은 XML 로 내보냅니다.'
+    ClearSel = '선택 해제'
+    BackupClean = '백업 후 정리…'
+    ConfirmTitle = '이 {0} 개 항목을 정리할까요?'
+    ConfirmSummary = '{0} 개 항목 정리 | 약 {1} MB. 계속하기 전에 목록을 확인하세요.'
+    ConfirmMore = '… 나머지 {0} 개'
+    ConfirmBackup = '백업 위치:'
+    ConfirmNote = '정리 전에 자동으로 백업합니다. 폴더/파일은 휴지통으로, 4 GB 를 넘는 폴더는 대신 백업 폴더로 이동합니다. "백업 및 복원"에서 언제든지 되돌릴 수 있습니다.'
+    Cancel = '취소'
+    ConfirmClean = '정리 실행'
+    BackupTitle = '백업 및 복원'
+    BackupSub = '정리할 때마다 백업 폴더가 만들어집니다. 여기서 .reg / 예약 작업 / PATH 를 복원할 수 있습니다'
+    BackupEmpty = '아직 백업 폴더가 없습니다 (WinTrashBackups 가 비어 있습니다).'
+    Restore = '복원'
+    OpenDir = '폴더 열기'
+    BackupSubRow = '{0} 개 파일 · {1} MB'
+    RestoreAsk = "이 백업에서 복원할까요? (.reg / 예약 작업 / PATH)?
+{0}"
+    RestoreTitle = '백업 복원'
+    RestoreDoneMsg = '복원 완료: 성공 {0} 개, 실패 {1} 개. 휴지통으로 옮긴 항목은 Windows 휴지통에서 복원해야 합니다.'
+    IgnoreTitle = '무시 목록'
+    IgnoreSub = '무시한 항목은 검사 결과에 표시되지 않습니다'
+    IgnoreEmpty = '무시 목록이 비어 있습니다.'
+    IgnoreClear = '무시 목록 지우기'
+    IgnoreRemove = '제거'
+    IgnoreCleared = '무시 목록을 지웠습니다'
+    IgnoreRemoved = '무시 항목을 제거했습니다'
+    ExportTitle = '보고서 및 내보내기'
+    ExportSub = '현재 검사 결과를 내보내어 검토, 보관, 보고에 사용합니다'
+    ExportHtmlCard = 'HTML 검사 보고서'
+    ExportHtmlDesc = '분류 통계 + 접이식 상세 + 추적 열 [B2] + 다크 모드, 오프라인에서 동작합니다.'
+    ExportCsvCard = 'CSV 표'
+    ExportCsvDesc = '9 개 열 (추적 열 포함), Excel 로 바로 열 수 있음, UTF-8 BOM.'
+    ExportJsonCard = 'JSON 데이터'
+    ExportJsonDesc = 'tool / version / host / isAdmin / 분류 요약과 발견 항목 (source 필드 포함).'
+    ExportHtmlBtn = 'HTML 내보내기'
+    ExportCsvBtn = 'CSV 내보내기'
+    ExportJsonBtn = 'JSON 내보내기'
+    ExportDone = '내보냈습니다: {0}'
+    ExportNoData = '아직 검사 결과가 없습니다. 먼저 검사하세요.'
+    SettingsTitle = '설정'
+    SettingsSub = 'WinTrash-CN v{0} · 상류 hasoftware/WinTrash (MIT)'
+    LangLabel = '인터페이스 언어'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (적용 후 창이 다시 열립니다)'
+    ApplyLang = '적용 후 다시 열기'
+    AboutLabel = '자동 업데이트'
+    AboutDesc = '이 포크에서는 상류 자동 업데이트 채널이 비활성화되어 있습니다'
+    Disabled = '비활성화'
+    ScanBusyTitle = '검사 중…'
+    ScanBusyPrep = '검사 모듈 준비 중…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = '정리 중…'
+    CleanBusyPrep = '정리 준비 중…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = '정리 완료: 성공 {0} 개, 실패 {1} 개 · 백업: {2}'
+    CleanDoneMsg = '정리 완료: 성공 {0} 개, 실패 {1} 개. 백업 폴더: {2} (cleanup.log 참고)'
+    ErrorToast = '작업 실패: {0}'
+    ElevateAsk = '{0} 개 항목에 관리자 권한이 필요합니다. 관리자로 다시 열어 계속합니다.'
+    ElevateFail = '관리자로 시작할 수 없습니다: {0}'
+    ScanDoneToast = '검사 완료: {0} 개 항목 · {1:N1} 초'
+    NotRemovableTip = '보고만 가능 (정리할 수 없음)'
+    IgnoredHiddenTip = '무시 목록으로 {0} 개 항목 숨김'
+    AllCats = '전체'
+    RestoreProgress = '백업에서 복원 중…'
+}
+
+$script:GuiText['zh-TW'] = @{
+    Title = 'WinTrash-CN — Windows 殘留物清理工具箱'
+    Subtitle = 'Windows 殘留物清理工具箱'
+    NavScan = '掃描結果'
+    NavBackup = '備份與還原'
+    NavIgnore = '忽略清單'
+    NavExport = '報告與匯出'
+    NavSettings = '設定'
+    SideFoot = "掃描階段唯讀
+刪除前強制備份
+單一檔案 · 免安裝 · 免連網"
+    ElevateBtn = '以系統管理員身分重新啟動 →'
+    ScanTitle = '掃描結果'
+    ScanStats = '共 {0} 項 · 約 {1} MB · 掃描耗時 {2:N1} 秒'
+    ScanStatsNone = '尚未掃描'
+    Rescan = '↻ 重新掃描'
+    ExportHtml = '匯出 HTML 報告'
+    SearchHint = '搜尋名稱、路徑或溯源依據…'
+    SevAll = '所有等級'
+    SevHigh = '高等'
+    SevMed = '中等'
+    SevInfo = '資訊'
+    SelectAll = '全選'
+    SelectNone = '清除選取'
+    ColSev = '等級'
+    ColName = '名稱'
+    ColCat = '類別'
+    ColTarget = '目標'
+    ColSource = '溯源'
+    ColSize = '大小 MB'
+    ColKind = '刪除方式'
+    SelStatus = '已選 {0} 項 · 約 {1} MB'
+    ReadOnlyHint = '掃描為唯讀，不會修改任何內容'
+    CleanBtn = '清理所選項目…'
+    ImpactTitle = '清理前影響面預覽'
+    ImpactEmpty = "尚未勾選任何項目。
+在清單左側勾選核取方塊，
+這裡會即時彙總將清理的影響面。"
+    ImpactSummary = '將清理 {0} 項 | 約 {1} MB'
+    ImpactCats = '類別'
+    ImpactKinds = '刪除方式'
+    ImpactAdminWarn = '⚠ 有 {0} 項需要系統管理員權限（服務 / 排程工作 / 防火牆等）'
+    ImpactNoAdmin = '不需要系統管理員權限'
+    ImpactBig = '大型項目警示'
+    ImpactBigWarn = '⚠ 大型項目（>1 GB，清理耗時較長）: {0}'
+    ImpactTrace = '溯源依據（協助判斷是否該刪）'
+    ImpactTraceMore = '… 還有 {0} 項，見清單「溯源」欄'
+    ImpactBackup = '刪除前全部先備份：登錄匯出 .reg，目錄/檔案進資源回收筒或備份目錄，排程工作匯出 XML。'
+    ClearSel = '清除選取'
+    BackupClean = '備份並清理…'
+    ConfirmTitle = '確認清理這 {0} 項？'
+    ConfirmSummary = '將清理 {0} 項 | 約 {1} MB。請確認清單無誤後再繼續。'
+    ConfirmMore = '… 還有 {0} 項'
+    ConfirmBackup = '備份位置：'
+    ConfirmNote = '清理前會自動備份；目錄與檔案進入資源回收筒，超過 4 GB 的目錄改進入備份目錄。可隨時從「備份與還原」復原。'
+    Cancel = '取消'
+    ConfirmClean = '確認清理'
+    BackupTitle = '備份與還原'
+    BackupSub = '每次清理都會產生備份目錄，可從中還原 .reg / 排程工作 / PATH'
+    BackupEmpty = '還沒有備份目錄（WinTrashBackups 為空）。'
+    Restore = '還原'
+    OpenDir = '開啟目錄'
+    BackupSubRow = '{0} 個檔案 · {1} MB'
+    RestoreAsk = "要從這個備份還原嗎（.reg / 排程工作 / PATH）？
+{0}"
+    RestoreTitle = '還原備份'
+    RestoreDoneMsg = '還原完成：成功 {0} 項，失敗 {1} 項。已進入資源回收筒的目錄/檔案請從 Windows 資源回收筒還原。'
+    IgnoreTitle = '忽略清單'
+    IgnoreSub = '永久忽略的項目不會出現在掃描結果中'
+    IgnoreEmpty = '忽略清單為空。'
+    IgnoreClear = '清空忽略清單'
+    IgnoreRemove = '移除'
+    IgnoreCleared = '已清空忽略清單'
+    IgnoreRemoved = '已移除該忽略項目'
+    ExportTitle = '報告與匯出'
+    ExportSub = '匯出目前的掃描結果，便於複核、存檔與回報'
+    ExportHtmlCard = 'HTML 掃描報告'
+    ExportHtmlDesc = '分類統計 + 明細摺疊 + 溯源欄 [B2] + 深色模式，可離線使用。'
+    ExportCsvCard = 'CSV 表格'
+    ExportCsvDesc = '9 欄（含「溯源 Trace」欄），Excel 可直接開啟，UTF-8 BOM。'
+    ExportJsonCard = 'JSON 資料'
+    ExportJsonDesc = '含 tool / version / host / isAdmin / 分類彙總與 findings（含 source 欄位）。'
+    ExportHtmlBtn = '匯出 HTML'
+    ExportCsvBtn = '匯出 CSV'
+    ExportJsonBtn = '匯出 JSON'
+    ExportDone = '已匯出：{0}'
+    ExportNoData = '還沒有掃描結果，請先掃描。'
+    SettingsTitle = '設定'
+    SettingsSub = 'WinTrash-CN v{0} · 上游 hasoftware/WinTrash（MIT）'
+    LangLabel = '介面語言'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（套用後會重新開啟視窗）'
+    ApplyLang = '套用並重新開啟'
+    AboutLabel = '自動更新'
+    AboutDesc = '此分支已停用上游的自動更新管道'
+    Disabled = '已停用'
+    ScanBusyTitle = '正在掃描…'
+    ScanBusyPrep = '準備掃描模組…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = '正在清理…'
+    CleanBusyPrep = '準備清理…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = '清理完成：成功 {0} 項，失敗 {1} 項 · 備份：{2}'
+    CleanDoneMsg = '清理完成：成功 {0} 項，失敗 {1} 項。備份目錄：{2}（詳見 cleanup.log）'
+    ErrorToast = '操作失敗：{0}'
+    ElevateAsk = '其中 {0} 項需要系統管理員權限，將以系統管理員身分重新開啟並繼續。'
+    ElevateFail = '無法以系統管理員身分啟動：{0}'
+    ScanDoneToast = '掃描完成：{0} 項 · {1:N1} 秒'
+    NotRemovableTip = '僅報告，不可清理'
+    IgnoredHiddenTip = '已依忽略清單隱藏 {0} 項'
+    AllCats = '全部'
+    RestoreProgress = '正在從備份還原…'
+}
+
+# [WinTrash-CN][B5] Tên danh mục quét hiển thị cho từng chuyên mục (mỗi ngôn ngữ một bảng)
+$script:GuiCats = @{
+    zh = @{
     'Path' = 'PATH 条目'
     'EnvVars' = '环境变量'
     'Folders' = '残留目录'
@@ -4808,6 +5788,373 @@ $script:GuiCatZh = @{
     'BrowserExt' = '浏览器扩展'
     'CnVendor' = '国产软件'
     'DevTrash' = '开发工具缓存'
+    }
+    en = @{
+        'Path' = 'PATH entries'
+        'EnvVars' = 'Environment variables'
+        'Folders' = 'Leftover folders'
+        'Services' = 'System services'
+        'Startup' = 'Startup entries'
+        'Tasks' = 'Scheduled tasks'
+        'Uninstall' = 'Uninstall leftovers'
+        'AppPaths' = 'App Paths'
+        'Shortcuts' = 'Shortcuts'
+        'Firewall' = 'Firewall rules'
+        'Defender' = 'Defender exclusions'
+        'Certs' = 'Certificates'
+        'IFEO' = 'Image File Execution Options'
+        'NativeMsg' = 'Native messages'
+        'Protocols' = 'URL protocols'
+        'VendorReg' = 'Vendor registry'
+        'Docker' = 'Docker'
+        'WSL' = 'WSL'
+        'BrowserExt' = 'Browser extensions'
+        'CnVendor' = 'Chinese vendor apps'
+        'DevTrash' = 'Dev tool caches'
+    }
+}
+
+$script:GuiCats['ja'] = @{
+    'Path' = 'PATH の項目'
+    'EnvVars' = '環境変数'
+    'Folders' = '残存ディレクトリ'
+    'Services' = 'システムサービス'
+    'Startup' = 'スタートアップ項目'
+    'Tasks' = 'タスク スケジューラ'
+    'Uninstall' = 'アンインストール残留物'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = 'ショートカット'
+    'Firewall' = 'ファイアウォール規則'
+    'Defender' = 'Defender 除外項目'
+    'Certs' = '証明書'
+    'IFEO' = 'イメージハイジャック'
+    'NativeMsg' = 'ネイティブメッセージ'
+    'Protocols' = 'URL プロトコル'
+    'VendorReg' = 'ベンダーレジストリ'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = 'ブラウザ拡張機能'
+    'CnVendor' = '中国系ソフトウェア'
+    'DevTrash' = '開発ツールのキャッシュ'
+}
+
+$script:GuiCats['ko'] = @{
+    'Path' = 'PATH 항목'
+    'EnvVars' = '환경 변수'
+    'Folders' = '잔여 디렉터리'
+    'Services' = '시스템 서비스'
+    'Startup' = '시작 프로그램 항목'
+    'Tasks' = '작업 스케줄러'
+    'Uninstall' = '제거 잔재'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = '바로 가기'
+    'Firewall' = '방화벽 규칙'
+    'Defender' = 'Defender 제외 항목'
+    'Certs' = '인증서'
+    'IFEO' = '이미지 하이재킹'
+    'NativeMsg' = '네이티브 메시지'
+    'Protocols' = 'URL 프로토콜'
+    'VendorReg' = '벤더 레지스트리'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = '브라우저 확장 프로그램'
+    'CnVendor' = '중국어 소프트웨어'
+    'DevTrash' = '개발 도구 캐시'
+}
+
+$script:GuiCats['zh-TW'] = @{
+    'Path' = 'PATH 項目'
+    'EnvVars' = '環境變數'
+    'Folders' = '殘留目錄'
+    'Services' = '系統服務'
+    'Startup' = '開機啟動項'
+    'Tasks' = '排程工作'
+    'Uninstall' = '卸載殘留'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = '捷徑'
+    'Firewall' = '防火牆規則'
+    'Defender' = 'Defender 排除項'
+    'Certs' = '憑證'
+    'IFEO' = '映像劫持'
+    'NativeMsg' = '原生訊息'
+    'Protocols' = 'URL 通訊協定'
+    'VendorReg' = '廠商登錄'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = '瀏覽器擴充功能'
+    'CnVendor' = '中國軟體'
+    'DevTrash' = '開發工具快取'
+}
+
+$script:GuiText['vi'] = @{
+    Title = 'WinTrash-CN — Bộ công cụ dọn tàn dư Windows'
+    Subtitle = 'Bộ công cụ dọn tàn dư Windows'
+    NavScan = 'Kết quả quét'
+    NavBackup = 'Backup và khôi phục'
+    NavIgnore = 'Danh sách bỏ qua'
+    NavExport = 'Báo cáo và xuất'
+    NavSettings = 'Cài đặt'
+    SideFoot = "Quét chỉ đọc
+        Sao lưu bắt buộc trước khi xóa
+        Tệp đơn · không cài đặt · không mạng"
+    ElevateBtn = 'Khởi động lại với quyền Administrator →'
+    ScanTitle = 'Kết quả quét'
+    ScanStats = '{0} mục · khoảng {1} MB · quét mất {2:N1} giây'
+    ScanStatsNone = 'Chưa quét'
+    Rescan = '↻ Quét lại'
+    ExportHtml = 'Xuất báo cáo HTML'
+    SearchHint = 'Tìm theo tên, đường dẫn hoặc căn cứ xác định…'
+    SevAll = 'Tất cả mức độ'
+    SevHigh = 'Cao'
+    SevMed = 'Trung bình'
+    SevInfo = 'Thông tin'
+    SelectAll = 'Chọn tất cả'
+    SelectNone = 'Bỏ chọn'
+    ColSev = 'Mức độ'
+    ColName = 'Tên'
+    ColCat = 'Nhóm'
+    ColTarget = 'Đối tượng'
+    ColSource = 'Nguồn'
+    ColSize = 'Kích thước MB'
+    ColKind = 'Cách xóa'
+    SelStatus = 'Đã chọn {0} mục · khoảng {1} MB'
+    ReadOnlyHint = 'Quét ở chế độ chỉ đọc; không có gì bị thay đổi'
+    CleanBtn = 'Dọn các mục đã chọn…'
+    ImpactTitle = 'Xem trước tác động trước khi dọn'
+    ImpactEmpty = "Chưa chọn mục nào.
+        Tích các ô trong danh sách;
+        tác động sẽ được tóm tắt tại đây."
+    ImpactSummary = 'Sẽ dọn {0} mục | khoảng {1} MB'
+    ImpactCats = 'Nhóm'
+    ImpactKinds = 'Cách xóa'
+    ImpactAdminWarn = '⚠ {0} mục cần quyền Administrator (dịch vụ / tác vụ / firewall v.v.)'
+    ImpactNoAdmin = 'Không cần quyền Administrator'
+    ImpactBig = 'Mục lớn'
+    ImpactBigWarn = '⚠ Mục lớn (>1 GB, dọn có thể mất thời gian): {0}'
+    ImpactTrace = 'Căn cứ xác định (giúp bạn quyết định có xóa hay không)'
+    ImpactTraceMore = '… còn {0} mục nữa, xem cột Nguồn'
+    ImpactBackup = 'Mọi thứ được backup trước khi xóa: registry xuất .reg, thư mục/tệp vào Recycle Bin hoặc thư mục backup, tác vụ xuất XML.'
+    ClearSel = 'Bỏ chọn'
+    BackupClean = 'Backup và dọn…'
+    ConfirmTitle = 'Dọn {0} mục này?'
+    ConfirmSummary = 'Sẽ dọn {0} mục | khoảng {1} MB. Hãy xem lại danh sách trước khi tiếp tục.'
+    ConfirmMore = '… còn {0} mục nữa'
+    ConfirmBackup = 'Vị trí backup:'
+    ConfirmNote = 'Backup tự động trước khi dọn; thư mục/tệp vào Recycle Bin, thư mục trên 4 GB chuyển vào thư mục backup thay thế. Hoàn tác bất cứ lúc nào trong mục Backup và khôi phục.'
+    Cancel = 'Hủy'
+    ConfirmClean = 'Xác nhận dọn'
+    BackupTitle = 'Backup và khôi phục'
+    BackupSub = 'Mỗi lần dọn đều tạo thư mục backup; khôi phục .reg / tác vụ / PATH từ đó'
+    BackupEmpty = 'Chưa có thư mục backup nào (WinTrashBackups trống).'
+    Restore = 'Khôi phục'
+    OpenDir = 'Mở thư mục'
+    BackupSubRow = '{0} tệp · {1} MB'
+    RestoreAsk = "Khôi phục từ bản backup này (.reg / tác vụ / PATH)?
+        {0}"
+    RestoreTitle = 'Khôi phục bản backup'
+    RestoreDoneMsg = 'Khôi phục xong: {0} thành công, {1} lỗi. Các mục đã vào Recycle Bin phải khôi phục từ Recycle Bin của Windows.'
+    IgnoreTitle = 'Danh sách bỏ qua'
+    IgnoreSub = 'Các mục bị bỏ qua không bao giờ xuất hiện trong kết quả quét'
+    IgnoreEmpty = 'Danh sách bỏ qua trống.'
+    IgnoreClear = 'Xóa danh sách bỏ qua'
+    IgnoreRemove = 'Xóa'
+    IgnoreCleared = 'Đã xóa danh sách bỏ qua'
+    IgnoreRemoved = 'Đã bỏ mục khỏi danh sách bỏ qua'
+    ExportTitle = 'Báo cáo và xuất'
+    ExportSub = 'Xuất kết quả quét hiện tại để xem lại, lưu trữ và báo cáo'
+    ExportHtmlCard = 'Báo cáo quét HTML'
+    ExportHtmlDesc = 'Tóm tắt theo nhóm + chi tiết có thể thu gọn + cột căn cứ xác định [B2] + chế độ tối, chạy offline.'
+    ExportCsvCard = 'Bảng CSV'
+    ExportCsvDesc = '9 cột (có cột Căn cứ), mở trực tiếp bằng Excel, UTF-8 BOM.'
+    ExportJsonCard = 'Dữ liệu JSON'
+    ExportJsonDesc = 'tool / version / host / isAdmin / tóm tắt nhóm và các phát hiện (có trường source).'
+    ExportHtmlBtn = 'Xuất HTML'
+    ExportCsvBtn = 'Xuất CSV'
+    ExportJsonBtn = 'Xuất JSON'
+    ExportDone = 'Đã xuất: {0}'
+    ExportNoData = 'Chưa có kết quả quét. Hãy quét trước.'
+    SettingsTitle = 'Cài đặt'
+    SettingsSub = 'WinTrash-CN v{0} · nguồn gốc hasoftware/WinTrash (MIT)'
+    LangLabel = 'Ngôn ngữ giao diện'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (cửa sổ sẽ mở lại sau khi áp dụng)'
+    ApplyLang = 'Áp dụng và mở lại'
+    AboutLabel = 'Tự cập nhật'
+    AboutDesc = 'Kênh tự cập nhật của bản gốc đã bị tắt trong bản fork này'
+    Disabled = 'Đã tắt'
+    ScanBusyTitle = 'Đang quét…'
+    ScanBusyPrep = 'Đang chuẩn bị các mô-đun quét…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = 'Đang dọn…'
+    CleanBusyPrep = 'Đang chuẩn bị dọn…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = 'Dọn xong: {0} thành công, {1} lỗi · backup: {2}'
+    CleanDoneMsg = 'Dọn xong: {0} thành công, {1} lỗi. Thư mục backup: {2} (xem cleanup.log)'
+    ErrorToast = 'Thao tác thất bại: {0}'
+    ElevateAsk = '{0} mục cần quyền Administrator; sẽ mở lại với quyền Administrator để tiếp tục.'
+    ElevateFail = 'Không thể khởi động với quyền Administrator: {0}'
+    ScanDoneToast = 'Quét xong: {0} mục · {1:N1} giây'
+    NotRemovableTip = 'Chỉ báo cáo, không thể dọn'
+    IgnoredHiddenTip = '{0} mục bị ẩn theo danh sách bỏ qua'
+    AllCats = 'Tất cả'
+    RestoreProgress = 'Đang khôi phục từ backup…'
+}
+$script:GuiCats['vi'] = @{
+    'Path' = 'Mục PATH'
+    'EnvVars' = 'Biến môi trường'
+    'Folders' = 'Thư mục tàn dư'
+    'Services' = 'Dịch vụ hệ thống'
+    'Startup' = 'Mục khởi động'
+    'Tasks' = 'Tác vụ lên lịch'
+    'Uninstall' = 'Dư lượng gỡ cài đặt'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = 'Lối tắt'
+    'Firewall' = 'Quy tắc firewall'
+    'Defender' = 'Loại trừ Defender'
+    'Certs' = 'Chứng thư'
+    'IFEO' = 'Chiếm đoạt hình ảnh'
+    'NativeMsg' = 'Thông báo native'
+    'Protocols' = 'Giao thức URL'
+    'VendorReg' = 'Registry nhà sản xuất'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = 'Tiện ích trình duyệt'
+    'CnVendor' = 'Phần mềm Trung Quốc'
+    'DevTrash' = 'Bộ nhớ đệm công cụ phát triển'
+}
+$script:GuiText['ru'] = @{
+    Title = 'WinTrash-CN — набор инструментов очистки остатков Windows'
+    Subtitle = 'Набор инструментов очистки остатков Windows'
+    NavScan = 'Результаты сканирования'
+    NavBackup = 'Бэкап и восстановление'
+    NavIgnore = 'Список игнорирования'
+    NavExport = 'Отчёты и экспорт'
+    NavSettings = 'Настройки'
+    SideFoot = "Сканирование только для чтения
+        Обязательный бэкап перед удалением
+        Один файл · без установки · без сети"
+    ElevateBtn = 'Перезапустить от имени администратора →'
+    ScanTitle = 'Результаты сканирования'
+    ScanStats = 'пунктов: {0} · ~{1} MB · сканирование заняло {2:N1} с'
+    ScanStatsNone = 'Ещё не сканировалось'
+    Rescan = '↻ Сканировать снова'
+    ExportHtml = 'Экспорт HTML-отчёта'
+    SearchHint = 'Поиск по имени, пути или основанию вывода…'
+    SevAll = 'Все уровни'
+    SevHigh = 'Высокий'
+    SevMed = 'Средний'
+    SevInfo = 'Инфо'
+    SelectAll = 'Выбрать всё'
+    SelectNone = 'Снять выделение'
+    ColSev = 'Уровень'
+    ColName = 'Имя'
+    ColCat = 'Категория'
+    ColTarget = 'Цель'
+    ColSource = 'Источник'
+    ColSize = 'Размер MB'
+    ColKind = 'Способ удаления'
+    SelStatus = 'выбрано {0} · ~{1} MB'
+    ReadOnlyHint = 'Сканирование только для чтения; ничего не изменяется'
+    CleanBtn = 'Очистить выбранное…'
+    ImpactTitle = 'Предпросмотр воздействия перед очисткой'
+    ImpactEmpty = "Пока ничего не выбрано.
+        Отметьте пункты в списке;
+        здесь будет сводка воздействия."
+    ImpactSummary = 'Будет очищено {0} пунктов | ~{1} MB'
+    ImpactCats = 'Категории'
+    ImpactKinds = 'Способы удаления'
+    ImpactAdminWarn = '⚠ {0} пунктов требуют прав администратора (службы / задачи / брандмауэр и т. д.)'
+    ImpactNoAdmin = 'Права администратора не нужны'
+    ImpactBig = 'Крупные пункты'
+    ImpactBigWarn = '⚠ Крупные пункты (>1 ГБ, очистка может занять время): {0}'
+    ImpactTrace = 'Основание для вывода (помогает решить, удалять ли)'
+    ImpactTraceMore = '… ещё {0}, смотрите столбец «Источник»'
+    ImpactBackup = 'Всё резервируется перед удалением: реестр экспортируется в .reg, папки/файлы — в корзину или каталог бэкапа, задачи — в XML.'
+    ClearSel = 'Снять выделение'
+    BackupClean = 'Бэкап и очистка…'
+    ConfirmTitle = 'Очистить эти {0} пунктов?'
+    ConfirmSummary = 'Будет очищено {0} пунктов | ~{1} MB. Проверьте список перед продолжением.'
+    ConfirmMore = '… ещё {0}'
+    ConfirmBackup = 'Расположение бэкапа:'
+    ConfirmNote = 'Бэкап выполняется автоматически перед очисткой; папки и файлы отправляются в корзину, папки больше 4 ГБ — в каталог бэкапа. Отменить можно в любой момент в разделе «Бэкап и восстановление».'
+    Cancel = 'Отмена'
+    ConfirmClean = 'Подтвердить очистку'
+    BackupTitle = 'Бэкап и восстановление'
+    BackupSub = 'Каждая очистка создаёт каталог бэкапа; из него можно восстановить .reg / задачи / PATH'
+    BackupEmpty = 'Каталогов бэкапа пока нет (WinTrashBackups пуст).'
+    Restore = 'Восстановить'
+    OpenDir = 'Открыть папку'
+    BackupSubRow = '{0} файлов · {1} MB'
+    RestoreAsk = "Восстановить из этого бэкапа (.reg / задачи / PATH)?
+        {0}"
+    RestoreTitle = 'Восстановление из бэкапа'
+    RestoreDoneMsg = 'Восстановление завершено: успешно {0}, ошибок {1}. Пункты, отправленные в корзину, нужно восстановить из корзины Windows.'
+    IgnoreTitle = 'Список игнорирования'
+    IgnoreSub = 'Игнорируемые пункты никогда не появляются в результатах сканирования'
+    IgnoreEmpty = 'Список игнорирования пуст.'
+    IgnoreClear = 'Очистить список игнорирования'
+    IgnoreRemove = 'Удалить'
+    IgnoreCleared = 'Список игнорирования очищен'
+    IgnoreRemoved = 'Пункт удалён из списка игнорирования'
+    ExportTitle = 'Отчёты и экспорт'
+    ExportSub = 'Экспорт текущих результатов сканирования для проверки, архива и отчётности'
+    ExportHtmlCard = 'HTML-отчёт о сканировании'
+    ExportHtmlDesc = 'Сводка по категориям + сворачиваемые подробности + столбец основания [B2] + тёмная тема, работает офлайн.'
+    ExportCsvCard = 'Таблица CSV'
+    ExportCsvDesc = '9 столбцов (с «Основанием»), открывается прямо в Excel, UTF-8 BOM.'
+    ExportJsonCard = 'Данные JSON'
+    ExportJsonDesc = 'tool / version / host / isAdmin / сводка по категориям и находки (с полем source).'
+    ExportHtmlBtn = 'Экспорт HTML'
+    ExportCsvBtn = 'Экспорт CSV'
+    ExportJsonBtn = 'Экспорт JSON'
+    ExportDone = 'Экспортировано: {0}'
+    ExportNoData = 'Результатов сканирования пока нет. Сначала выполните сканирование.'
+    SettingsTitle = 'Настройки'
+    SettingsSub = 'WinTrash-CN v{0} · исходный проект hasoftware/WinTrash (MIT)'
+    LangLabel = 'Язык интерфейса'
+    LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (окно переоткроется после применения)'
+    ApplyLang = 'Применить и переоткрыть'
+    AboutLabel = 'Автообновление'
+    AboutDesc = 'Канал автообновлений исходного проекта отключён в этом форке'
+    Disabled = 'Отключено'
+    ScanBusyTitle = 'Сканирование…'
+    ScanBusyPrep = 'Подготовка модулей сканирования…'
+    ScanBusyModule = '[{0}/{1}] {2} …'
+    CleanBusyTitle = 'Очистка…'
+    CleanBusyPrep = 'Подготовка очистки…'
+    CleanBusyItem = '[{0}/{1}] {2}: {3}'
+    CleanDoneToast = 'Очистка завершена: успешно {0}, ошибок {1} · бэкап: {2}'
+    CleanDoneMsg = 'Очистка завершена: успешно {0}, ошибок {1}. Каталог бэкапа: {2} (см. cleanup.log)'
+    ErrorToast = 'Операция не удалась: {0}'
+    ElevateAsk = '{0} пунктов требуют прав администратора; окно будет открыто с правами администратора, чтобы продолжить.'
+    ElevateFail = 'Не удалось запустить от имени администратора: {0}'
+    ScanDoneToast = 'Сканирование завершено: {0} пунктов · {1:N1} с'
+    NotRemovableTip = 'Только отчёт, очистить нельзя'
+    IgnoredHiddenTip = 'Скрыто пунктов по списку игнорирования: {0}'
+    AllCats = 'Все'
+    RestoreProgress = 'Восстановление из бэкапа…'
+}
+$script:GuiCats['ru'] = @{
+    'Path' = 'Записи PATH'
+    'EnvVars' = 'Переменные среды'
+    'Folders' = 'Остаточные папки'
+    'Services' = 'Системные службы'
+    'Startup' = 'Элементы автозагрузки'
+    'Tasks' = 'Задачи планировщика'
+    'Uninstall' = 'Остатки после удаления'
+    'AppPaths' = 'App Paths'
+    'Shortcuts' = 'Ярлыки'
+    'Firewall' = 'Правила брандмауэра'
+    'Defender' = 'Исключения Defender'
+    'Certs' = 'Сертификаты'
+    'IFEO' = 'Подмена образов (IFEO)'
+    'NativeMsg' = 'Нативные сообщения'
+    'Protocols' = 'URL-протоколы'
+    'VendorReg' = 'Реестр вендоров'
+    'Docker' = 'Docker'
+    'WSL' = 'WSL'
+    'BrowserExt' = 'Расширения браузеров'
+    'CnVendor' = 'Программы китайских поставщиков'
+    'DevTrash' = 'Кэши инструментов разработки'
 }
 
 $script:GuiScanRunspaceScript = @'
@@ -4852,8 +6199,7 @@ try {
     if ($FindingsJson) {
         try { $items = @(ConvertFrom-Json -InputObject $FindingsJson) } catch { $items = @() }
     }
-    $tbl = $i18n[$Lang]
-    if ($null -eq $tbl) { $tbl = $i18n['en'] }
+    $tbl = Get-LangTable -Code $Lang
     $Progress = {
         param($ev)
         $Queue.Enqueue($ev)
@@ -5345,8 +6691,29 @@ $script:GuiXaml = @'
 
 function Get-GuiLangText {
     param([string]$Lang)
-    if ($script:GuiText.ContainsKey($Lang)) { return $script:GuiText[$Lang] }
+    # [WinTrash-CN][B5] chưa có bản dịch cho ngôn ngữ này -> 'zh' -> 'en'
+    $c = Get-LangCode -Code $Lang
+    if ($c -and $script:GuiText.ContainsKey($c)) { return $script:GuiText[$c] }
+    foreach ($fb in $script:LangFallbackChain) {
+        if ($script:GuiText.ContainsKey($fb)) { return $script:GuiText[$fb] }
+    }
     return $script:GuiText['en']
+}
+
+function Get-GuiFontStack {
+    # [WinTrash-CN][B5] chọn font theo ngôn ngữ: Nhật (Meiryo/MS Gothic), Hàn (Malgun Gothic), Trung (YaHei/JhengHei)
+    param([string]$Kind = 'ui')
+    $lang = [string]$script:GuiLang
+    $ui = 'Segoe UI, Microsoft YaHei UI'
+    $mono = 'Consolas, Microsoft YaHei UI'
+    switch ($lang) {
+        'ja'    { $ui = 'Segoe UI, Meiryo UI, Yu Gothic UI, MS Gothic, Microsoft YaHei UI'; $mono = 'Consolas, MS Gothic, Yu Gothic UI, Microsoft YaHei UI' }
+        'ko'    { $ui = 'Segoe UI, Malgun Gothic, Gulim, Microsoft YaHei UI'; $mono = 'Consolas, Malgun Gothic, Gulim, Microsoft YaHei UI' }
+        'zh-TW' { $ui = 'Segoe UI, Microsoft JhengHei UI, Microsoft YaHei UI'; $mono = 'Consolas, Microsoft JhengHei UI, Microsoft YaHei UI' }
+        'zh'    { $ui = 'Segoe UI, Microsoft YaHei UI'; $mono = 'Consolas, Microsoft YaHei UI' }
+    }
+    if ($Kind -eq 'mono') { return $mono }
+    return $ui
 }
 
 function New-GuiBrush {
@@ -5362,7 +6729,8 @@ function Set-GuiVisible {
 }
 
 function New-GuiText {
-    param([string]$Text, [double]$Size = 12, [string]$Color = '#2A3138', [string]$Weight = 'Normal', [double]$Top = 0, [double]$Bottom = 0, [bool]$Wrap = $true, [string]$Font = 'Segoe UI, Microsoft YaHei UI')
+    param([string]$Text, [double]$Size = 12, [string]$Color = '#2A3138', [string]$Weight = 'Normal', [double]$Top = 0, [double]$Bottom = 0, [bool]$Wrap = $true, [string]$Font = '')
+    if (-not $Font) { $Font = Get-GuiFontStack -Kind 'ui' }
     $tb = New-Object System.Windows.Controls.TextBlock
     $tb.Text = $Text
     $tb.FontSize = $Size
@@ -5451,9 +6819,11 @@ function Stop-GuiJob {
 
 function Get-GuiLangLabel {
     param([string]$Cat)
-    if ($script:GuiLang -eq 'zh') {
-        if ($script:GuiCatZh.ContainsKey($Cat)) { return [string]$script:GuiCatZh[$Cat] }
-    }
+    # [WinTrash-CN][B5] tra danh mục theo ngôn ngữ đang dùng, thiếu thì lùi 'en' rồi lùi tên gốc
+    $t = $null
+    if ($null -ne $script:GuiCats -and $script:GuiCats.ContainsKey($script:GuiLang)) { $t = $script:GuiCats[$script:GuiLang] }
+    if ($null -eq $t -and $null -ne $script:GuiCats -and $script:GuiCats.ContainsKey('en')) { $t = $script:GuiCats['en'] }
+    if ($null -ne $t -and $t.ContainsKey($Cat)) { return [string]$t[$Cat] }
     return $Cat
 }
 
@@ -5690,7 +7060,7 @@ function Update-GuiBackupList {
         $g.ColumnDefinitions.Add($c1)
         $g.ColumnDefinitions.Add($c2)
         $sp = New-Object System.Windows.Controls.StackPanel
-        [void]$sp.Children.Add((New-GuiText -Text ([string]$d.Name) -Size 13 -Weight 'SemiBold' -Font 'Consolas, Microsoft YaHei UI' -Bottom 2))
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$d.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Bottom 2))
         [void]$sp.Children.Add((New-GuiText -Text ($T.BackupSubRow -f $files.Count, $mb) -Size 12 -Color '#69727D' -Wrap $false))
         [void]$g.Children.Add($sp)
         $btns = New-Object System.Windows.Controls.StackPanel
@@ -5761,7 +7131,7 @@ function Update-GuiIgnoreList {
         if ($parts.Count -ge 1) { $cat = [string]$parts[0] }
         if ($parts.Count -ge 2) { $nm = [string]$parts[1] }
         if ($parts.Count -ge 3) { $tgt = ($parts[2..($parts.Count - 1)] -join '|') }
-        if ($script:GuiLang -eq 'zh' -and $script:GuiCatZh.ContainsKey($cat)) { $cat = [string]$script:GuiCatZh[$cat] }
+        $cat = Get-GuiLangLabel -Cat $cat
         $row = New-Object System.Windows.Controls.Border
         $row.Background = New-GuiBrush '#FFFFFF'
         $row.BorderBrush = New-GuiBrush '#E3E7EC'
@@ -5777,7 +7147,7 @@ function Update-GuiIgnoreList {
         $g.ColumnDefinitions.Add($c2)
         $sp = New-Object System.Windows.Controls.StackPanel
         [void]$sp.Children.Add((New-GuiText -Text $nm -Size 13 -Weight 'SemiBold' -Bottom 2))
-        [void]$sp.Children.Add((New-GuiText -Text ($cat + ' · ' + $tgt) -Size 11.5 -Color '#69727D' -Font 'Consolas, Microsoft YaHei UI'))
+        [void]$sp.Children.Add((New-GuiText -Text ($cat + ' · ' + $tgt) -Size 11.5 -Color '#69727D' -Font (Get-GuiFontStack -Kind 'mono')))
         [void]$g.Children.Add($sp)
         $b = New-Object System.Windows.Controls.Button
         $b.Style = $script:GuiWindow.FindResource('BtnSmallStyle')
@@ -6132,8 +7502,9 @@ function Initialize-GuiGrid {
     $sevX = '<DataTemplate ' + $ns + '><Border Background="{Binding SevBg}" CornerRadius="9" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"><TextBlock Text="{Binding SevLabel}" Foreground="{Binding SevFg}" FontSize="11" FontWeight="SemiBold"/></Border></DataTemplate>'
     $nameX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Margin="8,0" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="#1B1F24" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $catX = '<DataTemplate ' + $ns + '><Border Background="#EEF2F6" CornerRadius="5" Padding="7,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"><TextBlock Text="{Binding CatLabel}" Foreground="#4A5560" FontSize="11"/></Border></DataTemplate>'
-    $targetX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Target}" ToolTip="{Binding Target}" Margin="8,0" VerticalAlignment="Center" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="#2A3138" TextTrimming="CharacterEllipsis"/></DataTemplate>'
-    $sourceX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" Margin="8,0" VerticalAlignment="Center" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11" Foreground="#46525E" TextTrimming="CharacterEllipsis"/></DataTemplate>'
+    $monoFont = Get-GuiFontStack -Kind 'mono'
+    $targetX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Target}" ToolTip="{Binding Target}" Margin="8,0" VerticalAlignment="Center" FontFamily="' + $monoFont + '" FontSize="11.5" Foreground="#2A3138" TextTrimming="CharacterEllipsis"/></DataTemplate>'
+    $sourceX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" Margin="8,0" VerticalAlignment="Center" FontFamily="' + $monoFont + '" FontSize="11" Foreground="#46525E" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $sizeX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="#3D4854"/></DataTemplate>'
     $kindX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding KindLabel}" ToolTip="{Binding KindLabel}" Margin="8,0" VerticalAlignment="Center" FontSize="11.5" Foreground="#3D4854" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $cols = @(
@@ -6191,11 +7562,11 @@ function Initialize-GuiGrid {
 
 function Show-GuiWindowOnce {
     param([string]$Lang)
+    $Lang = Get-LangCode -Code $Lang   # [WinTrash-CN][B5] chuẩn hoá mã ngôn ngữ (zh-tw -> zh-TW)
     $T = Get-GuiLangText -Lang $Lang
     $script:GuiLang = $Lang
     $script:GuiTextCur = $T
-    $script:GuiLangTable = $i18n[$Lang]
-    if ($null -eq $script:GuiLangTable) { $script:GuiLangTable = $i18n['en'] }
+    $script:GuiLangTable = Get-LangTable -Code $Lang
     $script:GuiQueue = [System.Collections.Queue]::Synchronized((New-Object System.Collections.Queue))
     $script:GuiJob = $null
     $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
@@ -6225,6 +7596,15 @@ function Show-GuiWindowOnce {
     $refs = @{}
     foreach ($n in $refNames) { $refs[$n] = $window.FindName($n) }
     $script:GuiRefs = $refs
+
+    # [WinTrash-CN][B5] đặt font theo ngôn ngữ (Ja/Ko/zh-TW cần font CJK tương ứng)
+    try {
+        $uiFont = New-Object System.Windows.Media.FontFamily (Get-GuiFontStack -Kind 'ui')
+        $monoFontFamily = New-Object System.Windows.Media.FontFamily (Get-GuiFontStack -Kind 'mono')
+        $window.FontFamily = $uiFont
+        if ($refs['TxtBusyLog']) { $refs['TxtBusyLog'].FontFamily = $monoFontFamily }
+        if ($refs['TxtConfirmBackupPath']) { $refs['TxtConfirmBackupPath'].FontFamily = $monoFontFamily }
+    } catch { }
 
     $window.Title = $T.Title
     $refs['TxtSubtitle'].Text = $T.Subtitle
@@ -6297,12 +7677,11 @@ function Show-GuiWindowOnce {
 
     $cl = $refs['CmbLang']
     $cl.Items.Clear()
-    $langItems = @(
-        @{ Code = 'zh'; Label = '中文' },
-        @{ Code = 'en'; Label = 'English' },
-        @{ Code = 'vi'; Label = 'Tiếng Việt' },
-        @{ Code = 'ru'; Label = 'Русский' }
-    )
+    # [WinTrash-CN][B5] danh sách ngôn ngữ lấy động từ $script:LangOrder
+    $langItems = @()
+    foreach ($lc in $script:LangOrder) {
+        $langItems += , @{ Code = $lc; Label = (Get-LangName -Code $lc) }
+    }
     $selIdx = 0
     for ($li = 0; $li -lt $langItems.Count; $li++) {
         $item = New-Object System.Windows.Controls.ComboBoxItem
@@ -6573,8 +7952,9 @@ function Invoke-OneAction {
 if ($Action) {
     if (-not $Language) { $Language = 'zh' }   # [WinTrash-CN] 默认中文
     if (-not $Role) { $Role = 'User' }
-    $script:Language = $Language
-    $L = $i18n[$Language]
+    $script:Language = Get-LangCode -Code $Language
+    $L = Get-LangTable -Code $script:Language
+    Write-LangFallbackNotice -Code $script:Language -L $L
     if ($Action -eq 'gui') { Show-WinTrashGui -L $L; return }
     Show-Banner -Tagline $tagline
     Show-Spinner -Label $L.Init
@@ -6589,7 +7969,7 @@ if ($Action) {
 if (-not (Test-Interactive)) {
     $script:Language = if ($Language) { $Language } else { 'vi' }
     Show-Banner -Tagline $tagline
-    Write-Host 'Console 非交互模式。用法: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|ram|license'
+    Write-Host ('Console non-interactive mode. Usage: .\WinTrash.ps1 -Language vi -Role User -Action scan|clean|temp|restore|downloads|schedule|ram|license   (languages: ' + ($script:LangOrder -join ' ') + ')')
     return
 }
 
@@ -6609,17 +7989,26 @@ while ($true) {
     if (-not $langChoice) {
         Show-WizardScreen
         Write-Host $i18n.vi.ChooseLang -ForegroundColor Cyan
-        # [WinTrash-CN] 中文优先（面向国内用户）
-        Write-Host '  1. 中文' -ForegroundColor White
-        Write-Host '  2. English'
-        Write-Host '  3. Tiếng Việt'
-        Write-Host '  4. Русский'
+        # [WinTrash-CN][B5] 中文优先（面向国内用户）；菜单项由 $script:LangOrder 数据驱动
+        $langIdx = 0
+        foreach ($lc in $script:LangOrder) {
+            $langIdx++
+            $lbl = Get-LangName -Code $lc
+            if ($lc -eq 'zh') { Write-Host ('  {0}. {1}' -f $langIdx, $lbl) -ForegroundColor White }
+            else { Write-Host ('  {0}. {1}' -f $langIdx, $lbl) }
+        }
         $choice = Read-Host '>'
-        $langChoice = switch ($choice) { '1' { 'zh' } '2' { 'en' } '3' { 'vi' } '4' { 'ru' } default { $null } }
+        $pick = 0
+        if ([int]::TryParse($choice, [ref]$pick) -and $pick -ge 1 -and $pick -le $script:LangOrder.Count) {
+            $langChoice = $script:LangOrder[$pick - 1]
+        } else {
+            $langChoice = $null
+        }
         if (-not $langChoice) { continue }   # gõ sai -> hỏi lại
     }
-    $script:Language = $langChoice
-    $L = $i18n[$langChoice]
+    $script:Language = Get-LangCode -Code $langChoice
+    $L = Get-LangTable -Code $script:Language
+    Write-LangFallbackNotice -Code $script:Language -L $L
 
     # Kiểm tra cập nhật MỘT lần, ngay sau khi chọn ngôn ngữ
     if (-not $script:updateChecked) {

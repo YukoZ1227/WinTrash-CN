@@ -213,11 +213,31 @@ Describe 'Select-RamAppCandidates' {
 }
 
 Describe 'Bảng i18n' {
-    It '4 ngôn ngữ có cùng tập khóa chuỗi (không được thiếu chuỗi ở ngôn ngữ nào)' {
+    It '7 ngôn ngữ có cùng tập khóa chuỗi (không được thiếu chuỗi ở ngôn ngữ nào)' {
         $viKeys = (@($i18n.vi.Keys) | Sort-Object) -join ','
-        foreach ($lang in 'en', 'zh', 'ru') {
+        foreach ($lang in 'en', 'zh', 'ru', 'ja', 'ko', 'zh-TW') {
             (@($i18n[$lang].Keys) | Sort-Object) -join ',' | Should -Be $viKeys -Because "ngôn ngữ '$lang' phải đủ khóa như 'vi'"
         }
+    }
+    It 'mọi ngôn ngữ khai báo trong LangOrder đều có bảng i18n' {
+        @($script:LangOrder).Count | Should -Be 7
+        foreach ($lang in $script:LangOrder) {
+            $i18n.ContainsKey($lang) | Should -BeTrue -Because "thiếu bảng i18n cho '$lang'"
+        }
+    }
+    It 'Get-LangTable trả về đủ khóa cho mọi ngôn ngữ' {
+        $enKeys = (@($i18n.en.Keys) | Sort-Object) -join ','
+        foreach ($lang in $script:LangOrder) {
+            $t = Get-LangTable -Code $lang
+            (@($t.Keys) | Sort-Object) -join ',' | Should -Be $enKeys -Because "bảng đã chuẩn hoá của '$lang' phải đủ khóa như 'en'"
+        }
+    }
+    It 'Get-LangCode chuẩn hoá mã ngôn ngữ' {
+        Get-LangCode -Code 'zh-tw' | Should -Be 'zh-TW'
+        Get-LangCode -Code 'zh_Hant' | Should -Be 'zh-TW'
+        Get-LangCode -Code 'ja-JP' | Should -Be 'ja'
+        Get-LangCode -Code 'ko-KR' | Should -Be 'ko'
+        Get-LangCode -Code 'zh-cn' | Should -Be 'zh'
     }
 }
 

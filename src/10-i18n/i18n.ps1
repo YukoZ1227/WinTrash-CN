@@ -1,7 +1,9 @@
 # ════════════════════════════ I18N ════════════════════════════
 $i18n = @{
     vi = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: ngôn ngữ {0} thiếu {1} khoá ({2}); dùng fallback tiếng Trung, rồi tiếng Anh.'
+        LangUnsupported = 'Không nhận ra ngôn ngữ "{0}"; dùng tiếng Trung.'
         ChooseRole  = 'Bạn là ai?'
         RoleUser    = 'Người dùng thường'
         RoleDev     = 'Developer (thêm quét toolchain, cài DevRadar + Claudefy)'
@@ -157,7 +159,9 @@ $i18n = @{
         LicLawVN = 'Lưu ý pháp lý: dùng phần mềm không bản quyền là hành vi xâm phạm quyền tác giả và có thể bị xử lý theo pháp luật sở hữu trí tuệ của quốc gia bạn đang sử dụng; doanh nghiệp nên dùng bản quyền hợp lệ.'
     }
     en = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: language {0} is missing {1} key(s) ({2}); using Chinese, then English as fallback.'
+        LangUnsupported = 'Unknown language "{0}"; using Chinese instead.'
         ChooseRole  = 'Who are you?'
         RoleUser    = 'Regular user'
         RoleDev     = 'Developer (adds toolchain scan, DevRadar + Claudefy install)'
@@ -313,7 +317,9 @@ $i18n = @{
         LicLawVN = 'Legal note: using unlicensed software infringes copyright and may be penalized under the intellectual-property law of your jurisdiction; organizations should use properly licensed software.'
     }
     zh = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 语言 {0} 缺少 {1} 个键（{2}）；已回退到中文，其次英文。'
+        LangUnsupported = '无法识别的语言代码 "{0}"；改用中文。'
         ChooseRole  = '您是谁？'
         RoleUser    = '普通用户'
         RoleDev     = '开发者（额外：工具链扫描，安装 DevRadar + Claudefy）'
@@ -468,8 +474,485 @@ $i18n = @{
         LicBuy3 = '在 Windows 中快速自查：设置 > 系统 > 激活。'
         LicLawVN = '法律提示（中国）：依据《中华人民共和国著作权法》第五十三条、《计算机软件保护条例》第二十四条，未经许可使用、复制软件属侵权行为，应承担停止侵害、赔偿损失等民事责任；情节严重的可能构成侵犯著作权罪（《刑法》第二百一十七条）。企业商用请务必使用正版授权。'
     }
+    ja = @{
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 言語 {0} に {1} 個のキーがありません（{2}）。中国語、次に英語へフォールバックしました。'
+        LangUnsupported = '不明な言語コード "{0}"。中国語を使用します。'
+        ChooseRole  = 'あなたはどちらですか？'
+        RoleUser    = '一般ユーザー'
+        RoleDev     = '開発者（ツールチェーン走査、DevRadar + Claudefy のインストールを追加）'
+        MenuTitle   = 'WINTRASH TOOLKIT'
+        MenuScan    = '総合スキャン - 残存物 20 種類（読み取り専用 + HTML レポート）'
+        MenuGui     = 'グラフィカル画面を開く（WPF GUI）'
+        MenuClean   = 'スキャンしてクリーン - Space キーで項目を選択'
+        MenuDl      = 'ダウンロードを整理（プレビュー・グループ選択・取り消し可能）'
+        MenuDevScan = '[Dev] ツールチェーンのキャッシュ走査 + 孤立キャッシュの削除'
+        MenuRadar   = '[Dev] DevRadar をインストール'
+        MenuClaudefy= '[Dev] Claudefy をインストール'
+        MenuExit    = '終了'
+        Prompt      = '番号を入力してください'
+        Invalid     = '無効な選択です。'
+        PressEnter  = 'Enter キーで続行...'
+        Init        = '初期化中'
+        Scanning    = 'スキャン中'
+        PickerHelp  = '↑/↓ 移動  Space 選択切替  A 全選択  N 全解除  F 重要度で絞り込み  I 永久に無視  Enter 確定  Esc キャンセル'
+        MenuTemp    = '一時ファイルの安全な削除（24 時間より古い Temp）'
+        MenuRestore = 'バックアップから復元（前回のクリーンを元に戻す）'
+        MenuSched   = '自動スキャンの有効化/無効化'
+        IgnoredHidden = '無視リストにより {0} 件を非表示 (wintrash.ignore.json)'
+        DiffFirst   = '初回スキャンを基準として保存しました。'
+        DiffNew     = 'スキャン {0} との比較: 新規 {1} 件、消えた {2} 件'
+        RestoreTitle= '利用可能なバックアップ（番号で復元、Enter で終了）:'
+        RestoreNothing = 'WinTrashBackups にバックアップはありません。'
+        RestoreDone = '復元完了: 成功 {0} 件、失敗 {1} 件。'
+        TempTitle   = '一時ファイルの安全な削除 - 24 時間より古いファイルのみ'
+        TempConfirm = '古い一時ファイル {0:N0} MB を削除しますか？[y/N]'
+        TempDone    = '{0:N0} MB を解放しました（{1} ファイル）。'
+        TempNothing = '削除対象の古い一時ファイルはありません。'
+        SchedCreated= '自動スキャンをスケジュールしました: タスク "{0}"（{1}）。'
+        SchedRemoved= '自動スキャンのスケジュールを削除しました。'
+        SchedAskRemove = 'スケジュールは既に存在します。削除しますか？[y/N]'
+        Back        = '戻る'
+        MenuSwitch  = '言語 / モードを変更'
+        UpdateCheck = '更新を確認しています...'
+        UpdateFound = '新しいバージョン {0} があります（現在 {1}）。今すぐ更新しますか？[y/N]'
+        UpdateWhatsNew = '{0} の更新内容（ベトナム語のメモ）:'
+        UpdateMoreNotes = '... 他 {0} 行 - 全文は GitHub の CHANGELOG.md を参照'
+        UpdateDone  = '更新が完了しました - 再起動中...'
+        UpdateFail  = '更新に失敗しました: {0} - 現在のバージョンで続行します。'
+        ElevateAsk  = '{0}/{1} 件は管理者権限が必要です。管理者ウィンドウを開いてすべてクリーンしますか？[y = 昇格 / n = 今できる分だけ]'
+        ElevateLaunched = '管理者ウィンドウを開きました - そこでクリーンが続行されます（再スキャン後、選択した項目をクリーン）。'
+        SkippedAdmin = '管理者権限が必要な {0} 件をスキップしました。'
+        ResumeNothing = '保存された選択に一致する項目がありません（既にクリーン済みの可能性）。'
+        MultiUserAsk = 'この PC には他に {0} 人のユーザーがいます（{1}）。そのプロファイルもスキャンしますか？[y/N]'
+        MultiUserOn  = '他 {0} 人のユーザープロファイル（AppData、スタートアップ、Run キー、ショートカット）もスキャンします。'
+        PickerTitle = 'クリーンする項目の選択（確定するまで何も削除されません）'
+        NothingFound= 'クリーン可能な項目は見つかりませんでした。PC はきれいです！'
+        NothingSel  = '何も選択されていません - 処理は行いません。'
+        ConfirmDel  = '選択した {0} 件を削除しますか？すべて先にバックアップされます。[y/N]'
+        ImpactTitle     = 'クリーン前の影響プレビュー [B4]'
+        ImpactSummary   = '{0} 件をクリーン | 約 {1:N0} MB'
+        ImpactCats      = 'カテゴリ: {0}'
+        ImpactKinds     = '削除方法: {0}'
+        ImpactAdminWarn = '⚠ {0} 件は管理者権限が必要です（確定後に昇格を確認します）'
+        ImpactBigWarn   = '⚠ 大きい項目（1 GB 超、時間がかかります）: {0}'
+        ImpactTrace     = '判断の根拠（削除すべきか判断する材料）:'
+        ImpactTraceMore = '  … 他 {0} 件は HTML / CSV / JSON レポートを参照'
+        ImpactBackup    = '削除前にすべてバックアップ: レジストリは .reg に書き出し、フォルダ/ファイルはゴミ箱かバックアップ先へ、タスクは XML に書き出し。'
+        RemoveKinds     = @{ RecycleDir='フォルダ → ゴミ箱'; RecycleFile='ファイル → ゴミ箱'; RegKey='レジストリ キー'; RegValue='レジストリ値'; RegKeyMulti='レジストリ キー(複数ビュー)'; OfflineRegValue='レジストリ値(オフライン hive)'; ProtocolKey='URL プロトコル'; Service='サービス'; Task='タスク スケジューラ'; Firewall='ファイアウォール規則'; DefenderPath='Defender 除外(パス)'; DefenderProcess='Defender 除外(プロセス)'; PathEntry='PATH の項目'; None='レポートのみ' }
+        Cleaning    = 'クリーン中'
+        CleanDone   = '完了: 成功 {0} 件、失敗 {1} 件。バックアップ: {2}'
+        NeedAdmin   = '（一部の項目は管理者権限が必要 - 失敗した項目は管理者として再実行してください）'
+        ScanNonAdminHint = '【ヒント】管理者権限なしで実行中: サービス、タスク スケジューラ、マシン全体のレジストリ、ファイアウォール、Defender の除外、他ユーザーのプロファイルはスキップまたはアクセス不可になります（Access is denied は正常です）。完全にスキャンするには PowerShell を右クリックして「管理者として実行」してください。'
+        NeedNode    = 'Node.js 18 以上が必要です: https://nodejs.org（または: winget install OpenJS.NodeJS.LTS）'
+        Installing  = 'インストール中'
+        InstallOk   = 'インストールが完了しました。'
+        InstallFail = 'インストールに失敗しました - ログを確認: {0}'
+        NoInteract  = 'コンソールが対話モードではありません - 選択をスキップします（-Action scan でレポートを表示）。'
+        DlTitle     = 'ダウンロードを整理 - 適用するグループを選択'
+        DlNothing   = '整理する散在ファイルはありません。'
+        DlDone      = '{0} 個のファイルを整理しました。取り消し: {1}'
+        ReportSaved = 'HTML レポート: {0}'
+        Found       = '件検出'
+        NoteVi      = '注: レポートの枠組みはバイリンガル（英語/中国語）です。検出項目の詳細は中国語です（M2b）。'
+        MenuRam     = 'メモリをクリーン（やさしい / 強力）'
+        RamTitle    = 'メモリ クリーン - モードを選択'
+        RamStatus   = '空きメモリ: {0:N0} MB / 合計 {1:N0} MB'
+        RamModeDeep = '強力 - 選択したアプリを閉じてから深くクリーン（未保存のデータに注意）'
+        RamModeSoft = 'やさしい - メモリのゴミのみ解放（ワーキング セットの圧縮、スタンバイ キャッシュの消去）。アプリは閉じません'
+        RamKillWarn = '警告: アプリを閉じると未保存のデータが失われる可能性があります。まず穏やかに閉じ（保存の確認が可能）、もう一度同意した場合のみ強制終了します。'
+        RamPickTitle= '閉じるアプリを選択（確定するまで何も閉じません）'
+        RamKillConfirm = '選択した {0} 個のアプリを閉じますか？[y/N]'
+        RamClosed   = '{0} 個のアプリを穏やかに閉じました。'
+        RamForceAsk = '{0} 個のアプリが閉じませんでした（{1}）。今すぐ強制終了しますか - 未保存のデータは失われます。[y/N]'
+        RamForceDone= '{0} 個のアプリを強制終了しました。'
+        RamNoApps   = '閉じられるウィンドウ アプリはありません。'
+        RamCleaning = 'メモリのゴミを解放中'
+        RamNeedAdmin= '管理者として実行していません - アクセス可能なプロセスのワーキング セットのみ圧縮できます。スタンバイ キャッシュの消去には管理者権限が必要です。'
+        RamSwept    = '{0} 個のプロセスのワーキング セットを圧縮しました（{1} 個はアクセス不可）。'
+        RamPurged   = 'システムのスタンバイ キャッシュと変更済みページを消去しました（管理者）。'
+        RamDone     = '空きメモリ: {0:N0} MB -> {1:N0} MB（変化 {2:+#,0;-#,0;0} MB）。'
+        MenuLicense = 'Windows ライセンス監査（海賊版 KMS / MAS / HWID の痕跡を検出）'
+        AdminYes   = '管理者として実行中: すべてのスキャン対象にアクセスできます。'
+        AdminNo    = '管理者として実行していません: サービス、タスク スケジューラ、マシン全体のレジストリ、ファイアウォール、Defender の除外、他ユーザーのプロファイルはスキップされます。'
+        AdminTip   = '完全な結果を得るには、右クリックして「管理者として実行」、または Win+X →「ターミナル(管理者)」からこのスクリプトを起動してください。'
+        MenuExport = 'スキャン結果をエクスポート（CSV + JSON、読み取り専用スキャン）'
+        MenuIgnore = '無視リストの管理（永久無視の項目を表示 / 削除）'
+        ExportDone = '{0} 件の検出をエクスポートしました（CSV / JSON / HTML を生成）'
+        IgnoreTitle= '永久無視リスト: {0} 件（番号を入力して削除、カンマ区切り可、C で全消去、0/Enter で戻る）'
+        IgnoreEmpty= '無視リストは空です（wintrash.ignore.json が無いか項目がありません）。'
+        IgnoreHelp = '番号（例 1,3,5）を入力して削除、C で全消去、0 または Enter で戻ります。'
+        IgnoreCleared= '無視リストを全消去しました。'
+        IgnoreRemoved= '{0} 件の無視記録を削除しました。'
+        LicTitle    = 'WINDOWS ライセンス監査 - 読み取り専用、何も変更しません'
+        LicRunning  = 'Windows のライセンス認証を監査中'
+        LicDetected    = '検出'
+        LicNotDetected = '未検出'
+        LicValid    = '有効'
+        LicInvalid  = '無効'
+        LicClean    = 'コマンド ライン履歴はクリーン'
+        LicNotClean = 'コマンド ライン履歴はクリーンではありません'
+        LicSummaryClean = '結論: {0}/{1} 項目がクリーン - 認証回避の兆候はありません。'
+        LicSummaryBad   = '結論: {0}/{1} 項目に認証回避 / ライセンス改ざんの兆候があります。'
+        LicNeedAdmin = '（ヒント: 管理者として実行すると、サービスやシステム タスクまでより完全に監査できます）'
+        Lic1 = 'KMS 回避 - 不正な KMS サーバー構成'
+        Lic2 = 'MAS / HWID - コマンド ライン履歴'
+        Lic3 = 'KMS38 フック - 認証期限の構造'
+        Lic4 = 'ライセンス ロジック - ライセンス チャネルと BIOS の照合'
+        Lic5 = '海賊版ツールのフォルダ - KMSpico / KMSAuto / KMS Online'
+        Lic6 = '隠しタスク - タスク スケジューラ内の不正な更新タスク'
+        Lic7 = 'レジストリ改ざん - ライセンス検証を妨げるキー'
+        Lic8 = '安全でない認証サーバー - hosts ファイル + KMS ポート 1688'
+        LicGenTitle  = 'ライセンス状態 - 正規品の確認'
+        LicEdition   = 'Windows エディション'
+        LicActStatus = 'ライセンス認証の状態'
+        LicGenVerify = 'Microsoft の検証 (SLWGA)'
+        LicChannel   = 'ライセンス チャネル'
+        LicBiosKey   = 'BIOS 内の OEM キー (OA3)'
+        LicSt0 = 'ライセンスなし (Unlicensed)'
+        LicSt1 = '認証済み (Licensed)'
+        LicSt2 = '未認証 - 初期猶予期間 (OOB Grace)'
+        LicSt3 = '再認証が必要 - ハードウェア変更 (OOT Grace)'
+        LicSt4 = '正規品ではない - 猶予期間内 (Non-Genuine Grace)'
+        LicSt5 = '通知モード - 認証が無効 (Notification)'
+        LicSt6 = '延長猶予期間 (Extended Grace)'
+        LicGenGenuine  = '正規品 - ライセンスは正常'
+        LicGenInvalid  = '正規品ではない - ライセンスが無効'
+        LicGenTampered = '正規品ではない - ライセンスが改ざんされています (Tampered)'
+        LicGenOffline  = '検証できませんでした（オフライン）- 認証状態で判断します'
+        LicGenApiFail  = '検証 API が利用できません - 認証状態で判断します'
+        LicOemYes = 'あり（{0}）- 出荷時に Windows ライセンスが付属'
+        LicOemNo  = 'なし - 出荷時に OEM ライセンスは付属していません'
+        LicUnknown = '不明'
+        LicVerdictGenuine    = 'お使いの Windows は正規品です - 安心してご利用ください。'
+        LicVerdictTraces     = 'Windows は正規に認証されていますが、クラック ツールの痕跡が残っています（上の赤い項目）- 安全と法的リスクを避けるため削除してください。'
+        LicVerdictNotGenuine = 'Windows に有効なライセンスがありません - 法的・セキュリティ上のリスクを避けるため正規ライセンスの購入をご検討ください。'
+        LicBuy1 = '正規品は Microsoft 公式の窓口（microsoft.com の Microsoft Store）でのみ購入するか、PC メーカーがプリインストールした Windows をお使いください。'
+        LicBuy2 = '異常に安いキー（数百円程度）にご注意ください。多くはグレー市場の OEM / ボリューム ライセンス キーで、Microsoft がいつでも無効化できます。'
+        LicBuy3 = 'Windows での簡単な自己確認: 設定 > システム > ライセンス認証。'
+        LicLawVN = '法的注意: ライセンスのないソフトウェアの使用は著作権侵害にあたり、お住まいの地域の知的財産法により処罰される可能性があります。企業での利用は必ず正規ライセンスをご使用ください。'
+    }
+    ko = @{
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 언어 {0}에 키 {1}개({2})가 없습니다. 중국어, 그다음 영어로 대체했습니다.'
+        LangUnsupported = '알 수 없는 언어 코드 "{0}"; 중국어를 사용합니다.'
+        ChooseRole  = '어떤 사용자이신가요?'
+        RoleUser    = '일반 사용자'
+        RoleDev     = '개발자 (툴체인 검사, DevRadar + Claudefy 설치 추가)'
+        MenuTitle   = 'WINTRASH TOOLKIT'
+        MenuScan    = '전체 검사 - 잔여물 20 종 (읽기 전용 + HTML 보고서)'
+        MenuGui     = '그래픽 인터페이스 열기 (WPF GUI)'
+        MenuClean   = '검사 후 정리 - Space 키로 항목 선택'
+        MenuDl      = '다운로드 폴더 정리 (미리보기, 그룹 선택, 실행 취소 가능)'
+        MenuDevScan = '[Dev] 툴체인 캐시 검사 + 고아 캐시 정리'
+        MenuRadar   = '[Dev] DevRadar 설치'
+        MenuClaudefy= '[Dev] Claudefy 설치'
+        MenuExit    = '종료'
+        Prompt      = '번호를 입력하세요'
+        Invalid     = '잘못된 선택입니다.'
+        PressEnter  = 'Enter 를 눌러 계속...'
+        Init        = '초기화 중'
+        Scanning    = '검사 중'
+        PickerHelp  = '↑/↓ 이동  Space 선택  A 전체  N 없음  F 심각도 필터  I 영구 무시  Enter 확인  Esc 취소'
+        MenuTemp    = '임시 파일 안전 정리 (24시간 지난 Temp)'
+        MenuRestore = '백업에서 복원 (이전 정리 되돌리기)'
+        MenuSched   = '자동 검사 사용/사용 안 함'
+        IgnoredHidden = '무시 목록으로 {0} 개 항목 숨김 (wintrash.ignore.json)'
+        DiffFirst   = '첫 검사를 기준으로 저장했습니다.'
+        DiffNew     = '검사 {0} 와 비교: 새 항목 {1} 개, 사라진 항목 {2} 개'
+        RestoreTitle= '사용 가능한 백업 (번호로 복원, Enter 로 종료):'
+        RestoreNothing = 'WinTrashBackups 에 백업이 없습니다.'
+        RestoreDone = '복원 완료: 성공 {0} 개, 실패 {1} 개.'
+        TempTitle   = '임시 파일 안전 정리 - 24시간이 지난 파일만'
+        TempConfirm = '오래된 임시 파일 {0:N0} MB 를 삭제할까요? [y/N]'
+        TempDone    = '{0:N0} MB 를 확보했습니다 ({1} 개 파일).'
+        TempNothing = '정리할 오래된 임시 파일이 없습니다.'
+        SchedCreated= '자동 검사를 예약했습니다: 작업 "{0}" ({1}).'
+        SchedRemoved= '자동 검사 예약을 삭제했습니다.'
+        SchedAskRemove = '예약이 이미 있습니다. 삭제할까요? [y/N]'
+        Back        = '뒤로'
+        MenuSwitch  = '언어 / 모드 변경'
+        UpdateCheck = '업데이트 확인 중...'
+        UpdateFound = '새 버전 {0} 이 있습니다 (현재 {1}). 지금 업데이트할까요? [y/N]'
+        UpdateWhatsNew = '{0} 의 업데이트 내용 (베트남어 설명):'
+        UpdateMoreNotes = '... 그 외 {0} 줄 - 전체 내용은 GitHub 의 CHANGELOG.md 참조'
+        UpdateDone  = '업데이트 완료 - 다시 시작하는 중...'
+        UpdateFail  = '업데이트 실패: {0} - 현재 버전으로 계속합니다.'
+        ElevateAsk  = '{0}/{1} 개 항목에 관리자 권한이 필요합니다. 관리자 창을 열어 모두 정리할까요? [y = 권한 상승 / n = 지금 가능한 것만]'
+        ElevateLaunched = '관리자 창을 열었습니다 - 거기서 정리가 계속됩니다 (빠른 재검사 후 선택한 항목 정리).'
+        SkippedAdmin = '관리자 권한이 필요한 {0} 개 항목을 건너뛰었습니다.'
+        ResumeNothing = '저장된 선택과 일치하는 항목이 없습니다 (이미 정리되었을 수 있음).'
+        MultiUserAsk = '이 PC 에 다른 사용자가 {0} 명 있습니다 ({1}). 그 프로필도 검사할까요? [y/N]'
+        MultiUserOn  = '다른 사용자 {0} 명의 프로필 (AppData, 시작 프로그램, Run 키, 바로 가기) 도 검사합니다.'
+        PickerTitle = '정리할 항목 선택 (확인하기 전에는 아무것도 삭제되지 않습니다)'
+        NothingFound= '정리할 항목이 없습니다. PC 가 깨끗합니다!'
+        NothingSel  = '선택한 항목이 없습니다 - 아무 동작도 하지 않습니다.'
+        ConfirmDel  = '선택한 {0} 개 항목을 삭제할까요? 모두 먼저 백업됩니다. [y/N]'
+        ImpactTitle     = '정리 전 영향 미리보기 [B4]'
+        ImpactSummary   = '{0} 개 항목 정리 | 약 {1:N0} MB'
+        ImpactCats      = '분류: {0}'
+        ImpactKinds     = '삭제 방식: {0}'
+        ImpactAdminWarn = '⚠ {0} 개 항목에 관리자 권한이 필요합니다 (확인 후 권한 상승을 물어봅니다)'
+        ImpactBigWarn   = '⚠ 큰 항목 (1 GB 초과, 정리에 시간이 걸림): {0}'
+        ImpactTrace     = '판단 근거 (삭제 여부를 결정하는 데 도움이 됩니다):'
+        ImpactTraceMore = '  … 나머지 {0} 개는 HTML / CSV / JSON 보고서 참조'
+        ImpactBackup    = '삭제 전 모두 백업합니다: 레지스트리는 .reg 로 내보내고, 폴더/파일은 휴지통 또는 백업 폴더로, 예약 작업은 XML 로 내보냅니다.'
+        RemoveKinds     = @{ RecycleDir='폴더 → 휴지통'; RecycleFile='파일 → 휴지통'; RegKey='레지스트리 키'; RegValue='레지스트리 값'; RegKeyMulti='레지스트리 키(여러 뷰)'; OfflineRegValue='레지스트리 값(오프라인 hive)'; ProtocolKey='URL 프로토콜'; Service='서비스'; Task='작업 스케줄러'; Firewall='방화벽 규칙'; DefenderPath='Defender 제외(경로)'; DefenderProcess='Defender 제외(프로세스)'; PathEntry='PATH 항목'; None='보고서만' }
+        Cleaning    = '정리 중'
+        CleanDone   = '완료: 성공 {0} 개, 실패 {1} 개. 백업: {2}'
+        NeedAdmin   = '(일부 항목에 관리자 권한이 필요합니다 - 실패한 항목은 관리자로 다시 실행하세요)'
+        ScanNonAdminHint = '[힌트] 관리자 권한 없이 실행 중: 서비스, 작업 스케줄러, 시스템 전체 레지스트리, 방화벽, Defender 제외 항목, 다른 사용자 프로필은 건너뛰거나 접근할 수 없습니다 (Access is denied 메시지는 정상입니다). 전체 검사를 하려면 PowerShell 을 마우스 오른쪽 버튼으로 클릭하고 "관리자 권한으로 실행"을 선택하세요.'
+        NeedNode    = 'Node.js 18 이상이 필요합니다: https://nodejs.org (또는: winget install OpenJS.NodeJS.LTS)'
+        Installing  = '설치 중'
+        InstallOk   = '설치가 완료되었습니다.'
+        InstallFail = '설치 실패 - 로그 확인: {0}'
+        NoInteract  = '콘솔이 대화형이 아닙니다 - 선택을 건너뜁니다 (-Action scan 으로 보고서 확인).'
+        DlTitle     = '다운로드 폴더 정리 - 적용할 그룹 선택'
+        DlNothing   = '정리할 흩어진 파일이 없습니다.'
+        DlDone      = '{0} 개 파일을 정리했습니다. 실행 취소: {1}'
+        ReportSaved = 'HTML 보고서: {0}'
+        Found       = '개 발견'
+        NoteVi      = '참고: 보고서 틀은 이중 언어 (영어/중국어)이며, 발견 항목의 세부 정보는 중국어입니다 (M2b).'
+        MenuRam     = '메모리 정리 (부드럽게 / 강력하게)'
+        RamTitle    = '메모리 정리 - 모드 선택'
+        RamStatus   = '사용 가능한 메모리: {0:N0} MB / 전체 {1:N0} MB'
+        RamModeDeep = '강력 - 선택한 앱을 닫은 뒤 심층 정리 (저장하지 않은 데이터 주의)'
+        RamModeSoft = '부드럽게 - 메모리 쓰레기만 정리 (작업 집합 압축, 대기 캐시 비우기), 앱은 닫지 않습니다'
+        RamKillWarn = '경고: 앱을 닫으면 저장하지 않은 데이터가 사라질 수 있습니다. 앱은 먼저 정상 종료되며(저장 확인 가능), 한 번 더 동의해야 강제 종료합니다.'
+        RamPickTitle= '닫을 앱 선택 (확인하기 전에는 아무것도 닫지 않습니다)'
+        RamKillConfirm = '선택한 {0} 개 앱을 닫을까요? [y/N]'
+        RamClosed   = '{0} 개 앱을 정상적으로 닫았습니다.'
+        RamForceAsk = '{0} 개 앱이 닫히지 않았습니다 ({1}). 지금 강제 종료할까요 - 저장하지 않은 데이터가 사라집니다. [y/N]'
+        RamForceDone= '{0} 개 앱을 강제 종료했습니다.'
+        RamNoApps   = '닫을 창 앱이 없습니다.'
+        RamCleaning = '메모리 쓰레기 정리 중'
+        RamNeedAdmin= '관리자로 실행하지 않았습니다 - 접근 가능한 프로세스의 작업 집합만 압축합니다. 대기 캐시 비우기는 관리자 권한이 필요합니다.'
+        RamSwept    = '{0} 개 프로세스의 작업 집합을 압축했습니다 ({1} 개는 접근 불가).'
+        RamPurged   = '시스템 대기 캐시와 수정된 페이지를 비웠습니다 (관리자).'
+        RamDone     = '사용 가능한 메모리: {0:N0} MB -> {1:N0} MB (변화 {2:+#,0;-#,0;0} MB).'
+        MenuLicense = 'Windows 라이선스 점검 (불법 KMS / MAS / HWID 흔적 탐지)'
+        AdminYes   = '관리자로 실행 중: 모든 검사 위치를 사용할 수 있습니다.'
+        AdminNo    = '관리자로 실행하지 않았습니다: 서비스, 작업 스케줄러, 시스템 전체 레지스트리, 방화벽, Defender 제외 항목, 다른 사용자 프로필은 건너뜁니다.'
+        AdminTip   = '완전한 결과를 보려면 마우스 오른쪽 버튼으로 "관리자 권한으로 실행"하거나 Win+X → "터미널(관리자)"에서 이 스크립트를 실행하세요.'
+        MenuExport = '검사 결과 내보내기 (CSV + JSON, 읽기 전용 검사)'
+        MenuIgnore = '무시 목록 관리 (영구 무시 항목 보기 / 제거)'
+        ExportDone = '{0} 개 발견 항목을 내보냈습니다 (CSV / JSON / HTML 생성)'
+        IgnoreTitle= '영구 무시 목록: {0} 개 (번호 입력으로 제거, 쉼표 구분, C 로 전체 지우기, 0/Enter 로 뒤로)'
+        IgnoreEmpty= '무시 목록이 비어 있습니다 (wintrash.ignore.json 이 없거나 항목이 없음).'
+        IgnoreHelp = '번호(예 1,3,5)를 입력해 제거, C 로 전체 지우기, 0 또는 Enter 로 뒤로.'
+        IgnoreCleared= '무시 목록을 전체 지웠습니다.'
+        IgnoreRemoved= '{0} 개 무시 기록을 제거했습니다.'
+        LicTitle    = 'WINDOWS 라이선스 점검 - 읽기 전용, 아무것도 변경하지 않습니다'
+        LicRunning  = 'Windows 정품 인증 상태 점검 중'
+        LicDetected    = '탐지됨'
+        LicNotDetected = '탐지되지 않음'
+        LicValid    = '유효'
+        LicInvalid  = '무효'
+        LicClean    = '명령 줄 기록이 깨끗함'
+        LicNotClean = '명령 줄 기록이 깨끗하지 않음'
+        LicSummaryClean = '결론: {0}/{1} 개 검사 깨끗 - 인증 우회 흔적 없음.'
+        LicSummaryBad   = '결론: {0}/{1} 개 검사에서 우회 / 라이선스 변조 흔적 발견.'
+        LicNeedAdmin = '(힌트: 관리자로 실행하면 서비스와 시스템 작업까지 더 완전하게 점검합니다)'
+        Lic1 = 'KMS 우회 - 불법 KMS 서버 구성'
+        Lic2 = 'MAS / HWID - 명령 줄 기록'
+        Lic3 = 'KMS38 후크 - 인증 만료 구조'
+        Lic4 = '라이선스 논리 - 라이선스 채널과 BIOS 대조'
+        Lic5 = '불법 도구 폴더 - KMSpico / KMSAuto / KMS Online'
+        Lic6 = '숨은 작업 - 작업 스케줄러의 불법 갱신 작업'
+        Lic7 = '레지스트리 변조 - 라이선스 검증을 막는 키'
+        Lic8 = '안전하지 않은 인증 서버 - hosts 파일 + KMS 포트 1688'
+        LicGenTitle  = '라이선스 상태 - 정품 확인'
+        LicEdition   = 'Windows 버전'
+        LicActStatus = '정품 인증 상태'
+        LicGenVerify = 'Microsoft 확인 (SLWGA)'
+        LicChannel   = '라이선스 채널'
+        LicBiosKey   = 'BIOS 의 OEM 키 (OA3)'
+        LicSt0 = '라이선스 없음 (Unlicensed)'
+        LicSt1 = '인증됨 (Licensed)'
+        LicSt2 = '미인증 - 초기 유예 기간 (OOB Grace)'
+        LicSt3 = '재인증 필요 - 하드웨어 변경 (OOT Grace)'
+        LicSt4 = '정품 아님 - 유예 기간 (Non-Genuine Grace)'
+        LicSt5 = '알림 모드 - 인증 무효 (Notification)'
+        LicSt6 = '연장 유예 기간 (Extended Grace)'
+        LicGenGenuine  = '정품 - 라이선스 정상'
+        LicGenInvalid  = '정품 아님 - 라이선스 무효'
+        LicGenTampered = '정품 아님 - 라이선스가 변조됨 (Tampered)'
+        LicGenOffline  = '확인하지 못했습니다 (오프라인) - 인증 상태로 판단합니다'
+        LicGenApiFail  = '확인 API 를 사용할 수 없습니다 - 인증 상태로 판단합니다'
+        LicOemYes = '있음 ({0}) - 출하 시 Windows 라이선스 포함'
+        LicOemNo  = '없음 - 출하 시 OEM 라이선스가 없습니다'
+        LicUnknown = '알 수 없음'
+        LicVerdictGenuine    = '사용 중인 Windows 는 정품입니다 - 안심하고 사용하세요.'
+        LicVerdictTraces     = 'Windows 는 정품 인증되었지만 크랙 도구 흔적이 남아 있습니다 (위의 빨간 항목) - 보안과 법적 위험을 피하려면 정리하세요.'
+        LicVerdictNotGenuine = 'Windows 에 유효한 라이선스가 없습니다 - 법적 및 보안 위험을 피하려면 정품 라이선스 구매를 고려하세요.'
+        LicBuy1 = '정품은 Microsoft 공식 채널 (microsoft.com 의 Microsoft Store) 에서만 구매하거나, PC 제조사가 미리 설치한 Windows 를 사용하세요.'
+        LicBuy2 = '비정상적으로 저렴한 키 (몇천 원 수준) 를 주의하세요. 대부분 회색 시장의 OEM / 볼륨 라이선스 키로, Microsoft 가 언제든 무효화할 수 있습니다.'
+        LicBuy3 = 'Windows 에서 간단히 자체 확인: 설정 > 시스템 > 정품 인증.'
+        LicLawVN = '법적 안내: 라이선스 없는 소프트웨어 사용은 저작권 침해이며, 거주 지역의 지식재산권법에 따라 처벌될 수 있습니다. 기업에서는 반드시 정품 라이선스를 사용하세요.'
+    }
+
+    'zh-TW' = @{
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: 語言 {0} 缺少 {1} 個鍵（{2}）；已回退到中文，其次英文。'
+        LangUnsupported = '無法辨識的語言代碼 "{0}"；改用中文。'
+        ChooseRole  = '您是哪一種使用者？'
+        RoleUser    = '一般使用者'
+        RoleDev     = '開發者（額外：工具鏈掃描，安裝 DevRadar + Claudefy）'
+        MenuTitle   = 'WINTRASH TOOLKIT'
+        MenuScan    = '完整掃描 - 20 類殘留（唯讀 + HTML 報告）'
+        MenuGui     = '開啟圖形介面（WPF GUI）'
+        MenuClean   = '掃描並清理 - 用空白鍵逐項選擇'
+        MenuDl      = '整理下載資料夾（預覽、選群組、可復原）'
+        MenuDevScan = '[Dev] 工具鏈快取掃描 + 清理孤立快取'
+        MenuRadar   = '[Dev] 安裝 DevRadar'
+        MenuClaudefy= '[Dev] 安裝 Claudefy'
+        MenuExit    = '離開'
+        Prompt      = '請輸入編號'
+        Invalid     = '無效的選擇。'
+        PressEnter  = '按 Enter 繼續...'
+        Init        = '正在初始化'
+        Scanning    = '正在掃描'
+        PickerHelp  = '↑/↓ 移動  空白鍵 選擇  A 全選  N 全不選  F 依等級篩選  I 永久忽略  Enter 確認  Esc 取消'
+        MenuTemp    = '安全清理暫存檔（超過 24 小時）'
+        MenuRestore = '從備份還原（復原上次清理）'
+        MenuSched   = '啟用/停用自動掃描'
+        IgnoredHidden = '已依忽略清單隱藏 {0} 項（wintrash.ignore.json）'
+        DiffFirst   = '首次掃描已儲存，供下次比對。'
+        DiffNew     = '與 {0} 的掃描相比：新增 {1} 項，消失 {2} 項'
+        RestoreTitle= '可用備份（輸入編號還原，Enter 離開）：'
+        RestoreNothing = 'WinTrashBackups 中沒有備份。'
+        RestoreDone = '還原完成：{0} 成功，{1} 失敗。'
+        TempTitle   = '安全清理暫存檔 - 僅刪除超過 24 小時的檔案'
+        TempConfirm = '刪除 {0:N0} MB 舊暫存檔？[y/N]'
+        TempDone    = '已釋放 {0:N0} MB（{1} 個檔案）。'
+        TempNothing = '沒有明顯的舊暫存檔。'
+        SchedCreated= '已建立自動掃描排程：工作「{0}」（{1}）。'
+        SchedRemoved= '已刪除自動掃描排程。'
+        SchedAskRemove = '排程已存在。要刪除嗎？[y/N]'
+        Back        = '返回'
+        MenuSwitch  = '變更語言 / 角色'
+        UpdateCheck = '正在檢查更新...'
+        UpdateFound = '發現新版本 {0}（目前 {1}）。要立即更新嗎？[y/N]'
+        UpdateWhatsNew = '{0} 版本更新內容（越南文說明）：'
+        UpdateMoreNotes = '... 還有 {0} 行 - 完整內容見 GitHub 上的 CHANGELOG.md'
+        UpdateDone  = '更新成功 - 正在重新啟動...'
+        UpdateFail  = '更新失敗：{0} - 繼續使用目前版本。'
+        ElevateAsk  = '{0}/{1} 項需要系統管理員權限。開啟管理員視窗清理全部？[y = 提權 / n = 僅清理目前可行的]'
+        ElevateLaunched = '已開啟管理員視窗 - 清理將在那裡繼續（快速重新掃描後清理您選擇的項目）。'
+        SkippedAdmin = '已略過 {0} 個需要系統管理員權限的項目。'
+        ResumeNothing = '沒有符合已儲存選擇的項目（可能已被清理）。'
+        MultiUserAsk = '本機有 {0} 個其他使用者（{1}）。要一併掃描他們的設定檔嗎？[y/N]'
+        MultiUserOn  = '將同時掃描 {0} 個其他使用者的設定檔（AppData、啟動項目、Run 機碼、捷徑）。'
+        PickerTitle = '選擇要清理的項目（確認前不會刪除任何內容）'
+        NothingFound= '未發現可清理的項目。您的電腦很乾淨！'
+        NothingSel  = '未選擇任何項目 - 不執行任何動作。'
+        ConfirmDel  = '刪除選取的 {0} 項？所有內容都會先備份。[y/N]'
+        ImpactTitle     = '清理前影響面預覽 [B4]'
+        ImpactSummary   = '將清理 {0} 項 | 約 {1:N0} MB'
+        ImpactCats      = '類別: {0}'
+        ImpactKinds     = '刪除方式: {0}'
+        ImpactAdminWarn = '⚠ 有 {0} 項需要系統管理員權限（確認後將詢問是否提權）'
+        ImpactBigWarn   = '⚠ 大型項目（>1 GB，清理耗時較長）: {0}'
+        ImpactTrace     = '溯源依據（協助判斷是否該刪）:'
+        ImpactTraceMore = '  … 其餘 {0} 項溯源見 HTML / CSV / JSON 報告'
+        ImpactBackup    = '刪除前全部先備份：登錄匯出 .reg，目錄/檔案進資源回收筒或備份目錄，排程工作匯出 XML。'
+        RemoveKinds     = @{ RecycleDir='目錄 → 資源回收筒'; RecycleFile='檔案 → 資源回收筒'; RegKey='登錄機碼'; RegValue='登錄值'; RegKeyMulti='登錄機碼(多檢視)'; OfflineRegValue='登錄值(離線 hive)'; ProtocolKey='URL 通訊協定'; Service='系統服務'; Task='排程工作'; Firewall='防火牆規則'; DefenderPath='Defender 排除(路徑)'; DefenderProcess='Defender 排除(處理程序)'; PathEntry='PATH 項目'; None='僅報告' }
+        Cleaning    = '正在清理'
+        CleanDone   = '完成：{0} 成功，{1} 失敗。備份位置：{2}'
+        NeedAdmin   = '（部分項目需要系統管理員權限 - 失敗的項目請以系統管理員身分重新執行）'
+        ScanNonAdminHint = '【提示】目前非系統管理員權限：服務、排程工作、系統層級登錄、防火牆、Defender 排除項目、其他使用者設定檔等位置會被略過或無法存取（出現 Access is denied 提示屬正常現象）。如需完整掃描，請以滑鼠右鍵點擊 PowerShell 並選擇「以系統管理員身分執行」。'
+        NeedNode    = '需要 Node.js >= 18：https://nodejs.org（或：winget install OpenJS.NodeJS.LTS）'
+        Installing  = '正在安裝'
+        InstallOk   = '安裝完成。'
+        InstallFail = '安裝失敗 - 查看記錄檔：{0}'
+        NoInteract  = '主控台無法互動 - 略過選擇（使用 -Action scan 查看報告）。'
+        DlTitle     = '整理下載資料夾 - 選擇要套用的群組'
+        DlNothing   = '沒有需要整理的散落檔案。'
+        DlDone      = '已整理 {0} 個檔案。復原：{1}'
+        ReportSaved = 'HTML 報告：{0}'
+        Found       = '發現'
+        NoteVi      = '註：報告框架為雙語（英/中）；發現項目的技術細節已中文化（M2b）。'
+        MenuRam     = '清理記憶體（溫和 / 強力）'
+        RamTitle    = '清理記憶體 - 選擇模式'
+        RamStatus   = '可用記憶體：{0:N0} MB / 共 {1:N0} MB'
+        RamModeDeep = '強力 - 關閉您選擇的應用程式後深度清理（注意未儲存的資料）'
+        RamModeSoft = '溫和 - 只清理記憶體垃圾（壓縮工作集、清空待命快取），不關閉任何應用程式'
+        RamKillWarn = '警告：關閉應用程式可能遺失未儲存的資料。應用程式會先被溫和關閉（可提示儲存）；只有您再次同意才會強制結束。'
+        RamPickTitle= '選擇要關閉的應用程式（確認前不會關閉任何內容）'
+        RamKillConfirm = '關閉選取的 {0} 個應用程式？[y/N]'
+        RamClosed   = '已溫和關閉 {0} 個應用程式。'
+        RamForceAsk = '{0} 個應用程式未自行關閉（{1}）。立即強制結束 - 未儲存的資料將遺失？[y/N]'
+        RamForceDone= '已強制結束 {0} 個應用程式。'
+        RamNoApps   = '沒有可關閉的視窗應用程式。'
+        RamCleaning = '正在清理記憶體垃圾'
+        RamNeedAdmin= '未以系統管理員執行 - 只能壓縮可存取處理程序的工作集；清空待命快取需要系統管理員權限。'
+        RamSwept    = '已壓縮 {0} 個處理程序的工作集（{1} 個無法存取）。'
+        RamPurged   = '已清空系統待命快取和已修改頁面（系統管理員）。'
+        RamDone     = '可用記憶體：{0:N0} MB -> {1:N0} MB（變化 {2:+#,0;-#,0;0} MB）。'
+        MenuLicense = 'Windows 授權檢查（偵測盜版 KMS / MAS / HWID 痕跡）'
+        AdminYes   = '目前以系統管理員身分執行：全部掃描位置皆可用。'
+        AdminNo    = '目前非系統管理員執行：服務 / 排程工作 / 全機登錄 / 防火牆 / Defender 排除項目 / 其他使用者設定會被略過。'
+        AdminTip   = '需要完整結果：以滑鼠右鍵點擊並選擇「以系統管理員身分執行」，或用 Win+X →「終端機(系統管理員)」開啟後執行本腳本。'
+        MenuExport = '匯出掃描結果（CSV + JSON，唯讀掃描）'
+        MenuIgnore = '忽略清單管理（檢視 / 移除永久忽略項目）'
+        ExportDone = '已匯出 {0} 筆發現（CSV / JSON / HTML 均已產生）'
+        IgnoreTitle= '永久忽略清單：{0} 項（輸入編號可移除，多個用逗號分隔；C 清空；0/Enter 返回）'
+        IgnoreEmpty= '忽略清單為空（wintrash.ignore.json 不存在或沒有項目）。'
+        IgnoreHelp = '輸入編號（如 1,3,5）移除對應項目；C 清空全部；0 或 Enter 返回。'
+        IgnoreCleared= '已清空忽略清單。'
+        IgnoreRemoved= '已移除 {0} 筆忽略記錄。'
+        LicTitle    = 'WINDOWS 授權檢查 - 唯讀，不做任何變更'
+        LicRunning  = '正在檢查 Windows 啟用狀態'
+        LicDetected    = '偵測到'
+        LicNotDetected = '未偵測到'
+        LicValid    = '有效'
+        LicInvalid  = '無效'
+        LicClean    = '命令列歷程乾淨'
+        LicNotClean = '命令列歷程不乾淨'
+        LicSummaryClean = '結論：{0}/{1} 項檢查乾淨 - 未發現啟用破解跡象。'
+        LicSummaryBad   = '結論：{0}/{1} 項檢查發現破解 / 篡改授權的跡象。'
+        LicNeedAdmin = '（提示：以系統管理員身分執行可進行更全面的檢查 - 服務、系統排程工作）'
+        Lic1 = 'KMS 破解 - 盜版 KMS 伺服器設定'
+        Lic2 = 'MAS / HWID - 命令列歷程'
+        Lic3 = 'KMS38 掛鉤 - 啟用期限結構'
+        Lic4 = '授權邏輯 - 授權通道與 BIOS 對照'
+        Lic5 = '盜版工具目錄 - KMSpico / KMSAuto / KMS Online'
+        Lic6 = '隱藏工作 - 排程工作內的非法續期工作'
+        Lic7 = '登錄篡改 - 阻止授權驗證的機碼值'
+        Lic8 = '不安全的啟用伺服器 - hosts 檔案 + KMS 1688 連接埠'
+        LicGenTitle  = '授權狀態 - 正版驗證'
+        LicEdition   = 'Windows 版本'
+        LicActStatus = '啟用狀態'
+        LicGenVerify = 'Microsoft 驗證 (SLWGA)'
+        LicChannel   = '授權通道'
+        LicBiosKey   = 'BIOS 中的 OEM 金鑰 (OA3)'
+        LicSt0 = '無授權 (Unlicensed)'
+        LicSt1 = '已啟用 (Licensed)'
+        LicSt2 = '未啟用 - 初始寬限期 (OOB Grace)'
+        LicSt3 = '需要重新啟用 - 硬體已變更 (OOT Grace)'
+        LicSt4 = '非正版 - 寬限期內 (Non-Genuine Grace)'
+        LicSt5 = '通知模式 - 啟用無效 (Notification)'
+        LicSt6 = '延長寬限期 (Extended Grace)'
+        LicGenGenuine  = '正版 - 授權完好'
+        LicGenInvalid  = '非正版 - 授權無效'
+        LicGenTampered = '非正版 - 授權已被篡改 (Tampered)'
+        LicGenOffline  = '無法驗證（離線）- 以啟用狀態為準'
+        LicGenApiFail  = '驗證 API 無法使用 - 以啟用狀態為準'
+        LicOemYes = '有（{0}）- 機器出廠內建 Windows 授權'
+        LicOemNo  = '無 - 機器出廠未附帶 OEM 授權'
+        LicUnknown = '未知'
+        LicVerdictGenuine    = '您的 Windows 為正版授權 - 請安心使用。'
+        LicVerdictTraces     = 'Windows 已正版啟用，但仍殘留破解工具痕跡（上方紅色項目）- 建議清除以避免安全與法律風險。'
+        LicVerdictNotGenuine = 'Windows 沒有有效授權 - 建議購買正版授權以避免法律與安全風險。'
+        LicBuy1 = '僅透過 Microsoft 官方管道購買正版：microsoft.com（Microsoft Store），或使用電腦製造商預先安裝的 Windows（OEM 隨機版）。'
+        LicBuy2 = '請警惕異常低價的金鑰（數百元以下）：多為灰色管道的 OEM/大量授權金鑰，Microsoft 隨時可能撤銷。'
+        LicBuy3 = '在 Windows 中快速自行檢查：設定 > 系統 > 啟用。'
+        LicLawVN = '法律提示：未經授權使用軟體可能構成著作權侵權，並可能依您所在地區的智慧財產權法受罰；企業使用請務必取得合法授權。'
+    }
     ru = @{
-        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык:'
+        ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
+        LangFallback = 'i18n: в языке {0} отсутствуют {1} ключ(ей) ({2}); используется китайский, затем английский.'
+        LangUnsupported = 'Неизвестный язык "{0}"; используется китайский.'
         ChooseRole  = 'Кто вы?'
         RoleUser    = 'Обычный пользователь'
         RoleDev     = 'Разработчик (плюс сканирование тулчейнов, DevRadar + Claudefy)'
@@ -626,3 +1109,158 @@ $i18n = @{
     }
 }
 
+# ════════════════════ LANGUAGE RUNTIME (B5) ════════════════════
+# Ngôn ngữ hỗ trợ + chiến lược fallback:
+#   - Thứ tự hiển thị trong menu: zh, en, vi, ru, ja, ko, zh-TW
+#   - Khoá thiếu -> lấy từ 'zh' trước, sau đó 'en' (không bao giờ để trống)
+#   - Cảnh báo console chỉ in 1 lần cho mỗi ngôn ngữ
+$script:LangOrder = @('zh', 'en', 'vi', 'ru', 'ja', 'ko', 'zh-TW')
+$script:LangNames = @{
+    'zh'    = '中文'
+    'en'    = 'English'
+    'vi'    = 'Tiếng Việt'
+    'ru'    = 'Русский'
+    'ja'    = '日本語'
+    'ko'    = '한국어'
+    'zh-TW' = '繁體中文'
+}
+$script:LangFallbackChain = @('zh', 'en')
+$script:LangResolved = @{}
+$script:LangMissing = @{}
+$script:LangUnknown = @{}
+$script:LangNotified = @{}
+$script:LangNoNotice = $false   # B6: -Quiet (JSON-only output) sets this to suppress notices
+
+function Get-LangCode {
+    # Chuẩn hoá mã ngôn ngữ: 'zh-tw' / 'zh_Hant' / 'ja-JP' -> mã chuẩn trong $script:LangOrder
+    param([string]$Code)
+    if (-not $Code) { return '' }
+    $c = $Code.Trim()
+    switch -Regex ($c) {
+        '^(zh|cmn)[-_](tw|hk|hant|cht)$' { return 'zh-TW' }
+        '^(zh|cmn)[-_](cn|sg|hans)?$'    { return 'zh' }
+        '^(ja|jpn)([-_].*)?$'             { return 'ja' }
+        '^(ko|kor)([-_].*)?$'             { return 'ko' }
+        '^(vi|vie)([-_].*)?$'             { return 'vi' }
+        '^(ru|rus)([-_].*)?$'             { return 'ru' }
+        '^(en|eng)([-_].*)?$'             { return 'en' }
+    }
+    return $c
+}
+
+function Get-LangName {
+    param([string]$Code)
+    $c = Get-LangCode -Code $Code
+    if ($script:LangNames.ContainsKey($c)) { return $script:LangNames[$c] }
+    return $Code
+}
+
+function Merge-LangHashtable {
+    # Hợp nhất bảng ngôn ngữ với bảng gốc 'en'.
+    #   khoá có trong $Own  -> dùng bản dịch của ngôn ngữ đó
+    #   khoá thiếu          -> lấy theo $Fallbacks (cùng đường dẫn), cuối cùng là bản 'en'
+    # Bảng con (ví dụ RemoveKinds) được hợp nhất đệ quy theo cùng quy tắc.
+    param(
+        [hashtable]$Base,
+        [hashtable]$Own,
+        [string]$Code,
+        [System.Collections.Generic.List[string]]$Missing,
+        [object[]]$Fallbacks = @()
+    )
+    $out = @{}
+    if ($null -eq $Base) { return $out }
+    foreach ($k in @($Base.Keys)) {
+        $refVal = $Base[$k]
+        $hasOwn = ($null -ne $Own -and $Own.ContainsKey($k))
+        $ownVal = $null
+        if ($hasOwn) { $ownVal = $Own[$k] }
+        if ($hasOwn -and $null -ne $ownVal) {
+            if ($refVal -is [hashtable] -and $ownVal -is [hashtable]) {
+                $out[$k] = Merge-LangHashtable -Base $refVal -Own $ownVal -Code $Code -Missing $Missing -Fallbacks $Fallbacks
+            } else {
+                $out[$k] = $ownVal
+            }
+            continue
+        }
+        $fbVal = $null
+        $found = $false
+        foreach ($fb in $Fallbacks) {
+            if ($fb -is [hashtable] -and $fb.ContainsKey($k)) {
+                $cand = $fb[$k]
+                if ($null -ne $cand) { $fbVal = $cand; $found = $true; break }
+            }
+        }
+        if (-not $found) { $fbVal = $refVal }
+        if ($refVal -is [hashtable]) {
+            $childFallbacks = @()
+            foreach ($fb in $Fallbacks) {
+                if ($fb -is [hashtable] -and $fb.ContainsKey($k) -and $fb[$k] -is [hashtable]) {
+                    $childFallbacks += , $fb[$k]
+                }
+            }
+            if ($fbVal -is [hashtable]) {
+                $out[$k] = Merge-LangHashtable -Base $refVal -Own $fbVal -Code $Code -Missing $Missing -Fallbacks $childFallbacks
+            } else {
+                $out[$k] = $refVal
+            }
+        } else {
+            $out[$k] = $fbVal
+        }
+        if ($null -ne $Missing) { [void]$Missing.Add([string]$k) }
+    }
+    return $out
+}
+
+function Get-LangTable {
+    # Bảng ngôn ngữ đã chuẩn hoá (luôn đủ khoá của 'en'):
+    #   khoá có trong $i18n[$Code] -> bản dịch của $Code
+    #   khoá thiếu                 -> 'zh' trước, sau đó 'en'
+    param([string]$Code)
+    $c = Get-LangCode -Code $Code
+    if (-not $c) { $c = 'zh' }
+    if ($script:LangResolved.ContainsKey($c)) { return $script:LangResolved[$c] }
+    if (-not $i18n.ContainsKey($c)) {
+        $script:LangUnknown[$c] = $true
+        $c = 'zh'
+        if ($script:LangResolved.ContainsKey($c)) { return $script:LangResolved[$c] }
+    }
+    $own = $i18n[$c]
+    $fallbacks = @()
+    foreach ($fb in $script:LangFallbackChain) {
+        if ($fb -eq $c) { continue }
+        if ($i18n.ContainsKey($fb)) { $fallbacks += , $i18n[$fb] }
+    }
+    $missing = New-Object 'System.Collections.Generic.List[string]'
+    $resolved = Merge-LangHashtable -Base $i18n['en'] -Own $own -Code $c -Missing $missing -Fallbacks $fallbacks
+    if ($missing.Count -gt 0) { $script:LangMissing[$c] = @($missing) }
+    $script:LangResolved[$c] = $resolved
+    return $resolved
+}
+
+function Write-LangFallbackNotice {
+    # Cảnh báo 1 lần trên console khi ngôn ngữ thiếu khoá hoặc mã ngôn ngữ lạ
+    param([string]$Code, [hashtable]$L)
+    if ($script:LangNoNotice) { return }
+    $c = Get-LangCode -Code $Code
+    if (-not $c) { return }
+    if ($script:LangNotified.ContainsKey($c)) { return }
+    $miss = @()
+    if ($script:LangMissing.ContainsKey($c)) { $miss = @($script:LangMissing[$c]) }
+    $unknown = $script:LangUnknown.ContainsKey($c)
+    if (-not $unknown -and $miss.Count -eq 0) { return }
+    $msg = ''
+    if ($null -ne $L) {
+        if ($unknown -and $L.ContainsKey('LangUnsupported')) { $msg = [string]$L.LangUnsupported }
+        elseif ($miss.Count -gt 0 -and $L.ContainsKey('LangFallback')) { $msg = [string]$L.LangFallback }
+    }
+    if (-not $msg) {
+        if ($unknown) { $msg = 'Unknown language "{0}"; using Chinese instead.' }
+        else { $msg = 'i18n: language {0} is missing {1} key(s) ({2}); using Chinese, then English as fallback.' }
+    }
+    $script:LangNotified[$c] = $true
+    if ($unknown) {
+        Write-Host ($msg -f $c) -ForegroundColor Yellow
+    } else {
+        Write-Host ($msg -f $c, $miss.Count, ($miss -join ', ')) -ForegroundColor Yellow
+    }
+}

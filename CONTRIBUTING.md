@@ -25,7 +25,7 @@ Dùng mẫu **Báo lỗi** khi tạo issue. Ba thông tin quan trọng nhất (�
 - **Không dùng `.GetNewClosure()`.** Closure bị buộc vào dynamic module nên mất khả năng gọi hàm ở script scope — lỗi chỉ hiện khi chạy `.\WinTrash.ps1` trực tiếp (issue #1). Có test AST chặn sẵn.
 - **Test cả hai kiểu chạy**: `powershell -File WinTrash.ps1` VÀ gõ `.\WinTrash.ps1` trong console. Hai kiểu này đặt hàm vào scope khác nhau (global vs script).
 - **In ra console khi spinner nền đang quay phải qua `Invoke-WithSpinnerPaused`**, không `Write-Host` thẳng — nếu không frame spinner sẽ vẽ đè dòng của bạn.
-- **Chuỗi UI mới phải đủ 4 ngôn ngữ** (vi/en/zh/ru) trong bảng `$i18n`.
+- **Chuỗi UI mới phải đủ 7 ngôn ngữ** (zh/en/vi/ru/ja/ko/zh-TW) trong bảng `$i18n`; bảng con (ví dụ `RemoveKinds`) cũng phải dịch đủ.
 - **Không bao giờ tự động xóa.** Mọi thao tác xóa phải đi qua danh sách checkbox + xác nhận y/N + backup (.reg/.xml/Recycle Bin) — đây là nguyên tắc thiết kế cốt lõi của tool.
 - Gọi exe native có tham số chứa nháy kép (schtasks...) cần lưu ý `PSNativeCommandArgumentPassing` trên pwsh 7.3+ (xem các đoạn đã có trong code làm mẫu).
 - Tự tham chiếu file script dùng `$PSCommandPath`, không ghép cứng tên file.
@@ -40,4 +40,15 @@ Dùng mẫu **Báo lỗi** khi tạo issue. Ba thông tin quan trọng nhất (�
 
 ## Dịch thuật
 
-UI hiện có tiếng Việt, English, 中文, Русский. Muốn thêm ngôn ngữ mới: thêm một khóa vào bảng `$i18n` với đầy đủ các chuỗi (lấy khóa `en` làm gốc) và cập nhật menu chọn ngôn ngữ.
+UI hiện có 7 ngôn ngữ: 中文, English, Tiếng Việt, Русский, 日本語, 한국어, 繁體中文. Cấu trúc:
+
+- Bảng console `$i18n` trong `src/10-i18n/i18n.ps1` — mỗi ngôn ngữ là một khối `zh = @{ ... }` cùng tập khóa với `en` (bản gốc); khóa thiếu sẽ tự fallback `zh` → `en` và in cảnh báo một lần.
+- Bảng GUI `$script:GuiText` / `$script:GuiCats` trong `src/70-extras/gui.ps1` — cùng cơ chế, key lấy từ khối `en`.
+
+Muốn thêm ngôn ngữ mới:
+
+1. Thêm mã vào `$script:LangOrder` + `$script:LangNames` trong `src/10-i18n/i18n.ps1`, và vào `[ValidateSet(...)]` của tham số `-Language` trong `src/00-header.ps1`.
+2. Thêm một khối ngôn ngữ đầy đủ các chuỗi vào `$i18n` (lấy khóa `en` làm gốc) và tương ứng thêm `$script:GuiText['<mã>']` + `$script:GuiCats['<mã>']`.
+3. Nhớ font: GUI dùng font stack theo ngôn ngữ — thêm fallback cho chữ mới trong `Get-GuiFontStack` (`src/70-extras/gui.ps1`).
+
+Kiểm tra nhanh khi không có mạng (Pester 5 chưa cài): `powershell -NoProfile -ExecutionPolicy Bypass -File build/_minipester.ps1` — chạy test bằng harness tối giản đi kèm repo.
