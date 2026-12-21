@@ -826,3 +826,46 @@ Describe 'C4: so sanh anh chup & rollback (snapshot center)' {
     }
 }
 
+
+Describe 'C5: GUI chon dong (fix tick khong co phan hoi - v1.8.7)' {
+    It 'Click handler lay CheckBox tu OriginalSource, khong dung sender' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\$e\.OriginalSource'
+        $src | Should -Not -Match '\$s -is \[System\.Windows\.Controls\.CheckBox\]'
+    }
+    It 'CheckBox binding co UpdateSourceTrigger=PropertyChanged' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'UpdateSourceTrigger=PropertyChanged'
+    }
+    It 'ResultsGrid IsReadOnly=False de commit duoc cell' {
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'AutoGenerateColumns="False"'
+        $src | Should -Match 'IsReadOnly="False"'
+    }
+    It 'co WinTrash.GuiRow (INotifyPropertyChanged) va Refresh-GuiRowTint' {
+        (Get-Command Initialize-GuiRowModel -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        (Get-Command Refresh-GuiRowTint -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        Initialize-GuiRowModel | Should -BeTrue
+        ('WinTrash.GuiRow' -as [type]) | Should -Not -BeNullOrEmpty
+    }
+    It 'New-GuiRow tao dong, gan IsSelected / IsRemovable doc' {
+        Initialize-GuiRowModel | Out-Null
+        $row = New-GuiRow
+        $row | Should -Not -BeNullOrEmpty
+        $row.IsSelected = $true
+        $row.IsSelected | Should -BeTrue
+        $row.IsRemovable = $false
+        $row.IsRemovable | Should -BeFalse
+    }
+    It 'GuiRow implement INotifyPropertyChanged va bao IsSelected' {
+        Initialize-GuiRowModel | Out-Null
+        $row = New-GuiRow
+        ($row -is [System.ComponentModel.INotifyPropertyChanged]) | Should -BeTrue
+        $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Notify\("IsSelected"\)'
+    }
+}

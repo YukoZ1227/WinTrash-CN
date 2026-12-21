@@ -2,6 +2,29 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.8.7] - 2026-12-21
+
+修复图形界面（GUI）扫描结果表格的勾选失效：v1.8.6 及之前版本中，用鼠标逐行点击复选框没有任何反应（勾选框不翻转、已选条目数不变、清理按钮不启用），只有「全选」「清空」两个按钮能正确显示勾选状态。v1.8.7 起可逐条勾选单个或多个条目。
+
+### 修复
+
+- **根因 1（主因）——`Click` 是冒泡事件，`sender` 是 DataGrid 本身**：处理器挂在 `ResultsGrid` 上，事件冒泡到 DataGrid 时 `$s`（`sender`）就是 DataGrid，而不是被点中的 CheckBox；原判定 `if ($s -is [System.Windows.Controls.CheckBox])` 恒为假，点勾选时一行代码都没有被执行。现改取 `$e.OriginalSource`（真正的 CheckBox），非 CheckBox 直接 `return`。
+- **根因 2（次因）——行模型的 `Mode=TwoWay` 绑定不回写源属性**：绑定到 `[pscustomobject]` 行模型时，`IsSelected` 没有 setter、也没有 `INotifyPropertyChanged`，绑定能读、也能把勾选框的 UI 改掉，但回写永远不生效；同时模板列的单元格提交被 `IsReadOnly=True` 挡住，结果是「界面变了、数据没变」。
+
+### 变更
+
+- **行模型改为 C# 类 `WinTrash.GuiRow`**（`src/70-extras/gui.ps1`）：实现 `INotifyPropertyChanged`，`IsSelected` / `IsRemovable` / `Ignored` / `RowTip` 可由绑定回写并触发界面刷新，其余列在扫描收尾时一次性写入；类型不可用时退回 `[pscustomobject]`，保证扫描流程不中断。
+- **勾选框绑定加 `UpdateSourceTrigger=PropertyChanged`**：`IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"`，勾选框一翻转就回写行模型，不等 DataGrid 的单元格提交。
+- **`ResultsGrid` 改为 `IsReadOnly="False"`**，并显式 `AutoGenerateColumns="False"` + `CanUserAddRows="False"`，模板列的单元格提交不再被只读属性挡住。
+- **Click handler 显式兜底回写**：除绑定外再执行 `$it.IsSelected = [bool]$src.IsChecked`，并同步行底色与「已选条目数 / 占用」面板。
+- **新增 `Refresh-GuiRowTint`**：按行模型的 `IsSelected` 重刷行底色。「全选」「清空」不经鼠标、看不到勾选框翻转，只靠 `PropertyChanged` 刷不到已实体化行的底色，由该函数在「全选 / 清空」与 `CurrentCellChanged` 时统一重刷（滚动时由 `LoadingRow` 补上）。
+- 版本号升至 1.8.7。
+
+### 验证
+
+- 真机端到端 UI 检查 7 项全通过（真实代码 + 真实 XAML）：初始已选 0 项、清理按钮 disabled；点第 2 行勾选后已选 1 项、约 3.5 MB、清理按钮 enabled、行模型 `IsSelected=True`；再点一次取消后已选 0 项、清理按钮 disabled；点第 3 行已选 1 项；「全选」已选 8 项、约 28 MB、勾选框状态 True；「清空」已选 0 项、勾选框状态 False、清理按钮 disabled；不可清理（`RemoveKind=None`）行的勾选框 `IsEnabled=False`。
+- 重建产物 `WinTrash.ps1` 631144 字节、AST 解析零错误；minipester 112 条用例全通过（新增 6 条 GUI 勾选回归用例）。
+
 ## [1.8.6] - 2026-12-16
 
 实施打包分发（exe 版）：功能面此前已全部完成（20 类扫描 / B 档 B1-B6 / C1 GUI / C2 一键体检 / C4 快照回滚），本版把交付形态从「单个 .ps1」扩展到「免安装 exe」。

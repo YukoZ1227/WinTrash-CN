@@ -1812,7 +1812,7 @@ $script:GuiXaml = @'
             <Button x:Name="BtnSelectNone" Grid.Column="3" Style="{StaticResource BtnSmallStyle}" Margin="6,0,0,0"/>
           </Grid>
           <Border Grid.Row="3" Margin="18,0,18,0" Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9">
-            <DataGrid x:Name="ResultsGrid" Style="{StaticResource GridStyle}"/>
+            <DataGrid x:Name="ResultsGrid" Style="{StaticResource GridStyle}" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="False"/>
           </Border>
           <Grid Grid.Row="4" Margin="18,10,18,12">
             <Grid.ColumnDefinitions>
@@ -2320,6 +2320,79 @@ function Get-GuiSelectedItems {
     return $list
 }
 
+# ── 行模型：可绑定属性（WPF 绑定到 [pscustomobject] 是单向的） ──
+# 说明：PSCustomObject 的属性没有 setter 也没有 INotifyPropertyChanged，
+# Binding 可以读、可以写目标（CheckBox.IsChecked 会变），但 TwoWay 的回写永远不生效；
+# 并且模板列里 DataGrid 的自动提交被 IsReadOnly=True 挡住，所以点勾选只动 UI 不动数据。
+# 这里用 C# 类承载行数据：IsSelected / IsRemovable / RowTip / Ignored 由绑定回写，
+# 其余列在扫描收尾时一次性写入，避免逐行通知的开销。
+function Initialize-GuiRowModel {
+    if ('WinTrash.GuiRow' -as [type]) { return $true }
+    $src = @'
+using System.ComponentModel;
+
+namespace WinTrash {
+    public class GuiRow : INotifyPropertyChanged {
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        private bool _isSelected;
+        private bool _isRemovable;
+        private bool _ignored;
+        private string _rowTip = "";
+
+        public bool IsSelected {
+            get { return _isSelected; }
+            set { if (_isSelected != value) { _isSelected = value; Notify("IsSelected"); } }
+        }
+        public bool IsRemovable {
+            get { return _isRemovable; }
+            set { if (_isRemovable != value) { _isRemovable = value; Notify("IsRemovable"); } }
+        }
+        public bool Ignored {
+            get { return _ignored; }
+            set { if (_ignored != value) { _ignored = value; Notify("Ignored"); } }
+        }
+        public string RowTip {
+            get { return _rowTip; }
+            set { if (_rowTip != value) { _rowTip = value ?? ""; Notify("RowTip"); } }
+        }
+
+        public string Category { get; set; }
+        public string Severity { get; set; }
+        public string Name { get; set; }
+        public string Target { get; set; }
+        public string Detail { get; set; }
+        public double SizeMB { get; set; }
+        public string RemoveKind { get; set; }
+        public object RemoveData { get; set; }
+        public string Source { get; set; }
+        public string Id { get; set; }
+        public string CatLabel { get; set; }
+        public string KindLabel { get; set; }
+        public bool NeedsAdmin { get; set; }
+        public string SizeText { get; set; }
+        public string SevLabel { get; set; }
+        public string SevBg { get; set; }
+        public string SevFg { get; set; }
+
+        private void Notify(string name) {
+            PropertyChangedEventHandler h = PropertyChanged;
+            if (h != null) { h(this, new PropertyChangedEventArgs(name)); }
+        }
+    }
+}
+'@
+    try { Add-Type -TypeDefinition $src -ErrorAction Stop } catch { }
+    return [bool]('WinTrash.GuiRow' -as [type])
+}
+
+# 新建一行（C# 模型不可用时退回 PSCustomObject，保证扫描流程不因绑定类编译失败而中断）
+function New-GuiRow {
+    $t = 'WinTrash.GuiRow' -as [type]
+    if ($null -ne $t) { return (New-Object $t.FullName) }
+    return [pscustomobject]@{}
+}
+
 function Sync-GuiFindings {
     $script:findings = [System.Collections.Generic.List[object]]::new()
     foreach ($it in $script:GuiItems) {
@@ -2499,6 +2572,15 @@ function Set-GuiSelectionAll {
         if ($it.Ignored -or -not $it.IsRemovable) { $it.IsSelected = $false; continue }
         $it.IsSelected = $Select
     }
+    # 差异3：C# 行模型靠 PropertyChanged 自动刷新勾选框；PSCustomObject 退路没有通知机制，
+    # 必须让 DataGrid 重建单元格才能把新的 IsSelected 显示出来。
+    $refs = $script:GuiRefs
+    if ($null -ne $refs -and $null -ne $refs['ResultsGrid']) {
+        if ($null -eq ('WinTrash.GuiRow' -as [type])) {
+            try { $refs['ResultsGrid'].Items.Refresh() } catch { }
+        }
+    }
+    Refresh-GuiRowTint
     Update-GuiSelection
 }
 
@@ -3457,8 +3539,11 @@ function Initialize-GuiGrid {
     param($Window, [hashtable]$T)
     $grid = $Window.FindName('ResultsGrid')
     $grid.Columns.Clear()
+    [void](Initialize-GuiRowModel)
     $ns = 'xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
-    $checkX = '<DataTemplate ' + $ns + '><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding IsRemovable}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="{Binding RowTip}"/></DataTemplate>'
+    # UpdateSourceTrigger=PropertyChanged：勾选框一翻转就回写行模型，不等 DataGrid 的单元格提交
+    # （模板列的提交依赖可编辑单元格，最初两个疑点都栽在这里：只改 UI 不改数据）
+    $checkX = '<DataTemplate ' + $ns + '><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsRemovable}" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="{Binding RowTip}"/></DataTemplate>'
     $sevX = '<DataTemplate ' + $ns + '><Border Background="{Binding SevBg}" CornerRadius="9" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"><TextBlock Text="{Binding SevLabel}" Foreground="{Binding SevFg}" FontSize="11" FontWeight="SemiBold"/></Border></DataTemplate>'
     $nameX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Margin="8,0" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="#1B1F24" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $catX = '<DataTemplate ' + $ns + '><Border Background="#EEF2F6" CornerRadius="5" Padding="7,2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0"><TextBlock Text="{Binding CatLabel}" Foreground="#4A5560" FontSize="11"/></Border></DataTemplate>'
@@ -3494,22 +3579,24 @@ function Initialize-GuiGrid {
     }
     $grid.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
         param($s, $e)
-        if ($s -is [System.Windows.Controls.CheckBox]) {
-            $it = $s.DataContext
-            if ($null -ne $it -and $it.IsRemovable) {
-                $it.IsSelected = [bool]$s.IsChecked
-                $p = $s
-                $guard = 0
-                while ($null -ne $p -and -not ($p -is [System.Windows.Controls.DataGridRow]) -and $guard -lt 20) {
-                    $p = [System.Windows.Media.VisualTreeHelper]::GetParent($p)
-                    $guard++
-                }
-                if ($null -ne $p) {
-                    if ($it.IsSelected) { $p.Background = New-GuiBrush '#EDF7F8' } else { $p.ClearValue([System.Windows.Controls.Control]::BackgroundProperty) }
-                }
-                Update-GuiSelection
-            }
+        # 差异1：Click 是冒泡事件，sender 是挂着处理器的 DataGrid，真正的 CheckBox 在 OriginalSource。
+        # 原写法 `if ($s -is [CheckBox])` 永远为假 → 勾选后没有任何代码被执行，这就是「勾选无反应」的根因。
+        $src = $e.OriginalSource
+        if (-not ($src -is [System.Windows.Controls.CheckBox])) { return }
+        $it = $src.DataContext
+        if ($null -eq $it -or -not $it.IsRemovable) { return }
+        # 差异2：显式回写行模型，不依赖绑定（PSCustomObject 的 TwoWay 绑定不会回写）
+        $it.IsSelected = [bool]$src.IsChecked
+        $p = $src
+        $guard = 0
+        while ($null -ne $p -and -not ($p -is [System.Windows.Controls.DataGridRow]) -and $guard -lt 20) {
+            $p = [System.Windows.Media.VisualTreeHelper]::GetParent($p)
+            $guard++
         }
+        if ($null -ne $p) {
+            if ($it.IsSelected) { $p.Background = New-GuiBrush '#EDF7F8' } else { $p.ClearValue([System.Windows.Controls.Control]::BackgroundProperty) }
+        }
+        Update-GuiSelection
     }, $true)
     $grid.add_LoadingRow({
         param($s, $e)
@@ -3518,6 +3605,37 @@ function Initialize-GuiGrid {
         $it = $row.Item
         if ($null -ne $it -and $it.IsSelected) { $row.Background = New-GuiBrush '#EDF7F8' } else { $row.ClearValue([System.Windows.Controls.Control]::BackgroundProperty) }
     })
+    # “全选/清空”不经鼠标，看不到勾选框翻转，只能靠 PropertyChanged 刷新行底色
+    $grid.add_CurrentCellChanged({
+        param($s, $e)
+        Refresh-GuiRowTint
+    })
+}
+
+# 按行模型的 IsSelected 重刷底色：只处理虚拟化下已真实存在的行（滚动时由 LoadingRow 补上）
+function Refresh-GuiRowTint {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $grid = $refs['ResultsGrid']
+    if ($null -eq $grid) { return }
+    $rows = New-Object System.Collections.ArrayList
+    $q = New-Object System.Collections.Queue
+    try { $q.Enqueue($grid) } catch { return }
+    $guard = 0
+    while ($q.Count -gt 0 -and $guard -lt 20000) {
+        $cur = $q.Dequeue()
+        $guard++
+        if ($cur -is [System.Windows.Controls.DataGridRow]) { [void]$rows.Add($cur); continue }
+        $n = 0
+        try { $n = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($cur) } catch { $n = 0 }
+        for ($k = 0; $k -lt $n; $k++) {
+            try { $q.Enqueue([System.Windows.Media.VisualTreeHelper]::GetChild($cur, $k)) } catch { }
+        }
+    }
+    foreach ($row in $rows) {
+        $it = $row.Item
+        if ($null -ne $it -and $it.IsSelected) { $row.Background = New-GuiBrush '#EDF7F8' } else { $row.ClearValue([System.Windows.Controls.Control]::BackgroundProperty) }
+    }
 }
 
 function Show-GuiWindowOnce {
@@ -3808,29 +3926,28 @@ function Update-GuiQueue {
             $ignoreHash = @{}
             foreach ($id in @(Get-IgnoreList)) { $ignoreHash[[string]$id] = $true }
             foreach ($f in $arr) {
-                $item = [pscustomobject]@{
-                    Category = [string]$f.Category
-                    Severity = [string]$f.Severity
-                    Name = [string]$f.Name
-                    Target = [string]$f.Target
-                    Detail = [string]$f.Detail
-                    SizeMB = [double]$f.SizeMB
-                    RemoveKind = [string]$f.RemoveKind
-                    RemoveData = $f.RemoveData
-                    Source = [string]$f.Source
-                    Id = ([string]$f.Category + '|' + [string]$f.Name + '|' + [string]$f.Target)
-                    IsSelected = $false
-                    IsRemovable = ([string]$f.RemoveKind -ne 'None')
-                    CatLabel = (Get-GuiLangLabel ([string]$f.Category))
-                    KindLabel = (Get-GuiKindLabel ([string]$f.RemoveKind))
-                    NeedsAdmin = [bool](Test-FindingNeedsAdmin -Finding $f)
-                    SizeText = ([math]::Round([double]$f.SizeMB, 1)).ToString('0.#')
-                    SevLabel = ''
-                    SevBg = '#EEF2F6'
-                    SevFg = '#4A5560'
-                    RowTip = ''
-                    Ignored = $false
-                }
+                $item = New-GuiRow
+                $item.Category = [string]$f.Category
+                $item.Severity = [string]$f.Severity
+                $item.Name = [string]$f.Name
+                $item.Target = [string]$f.Target
+                $item.Detail = [string]$f.Detail
+                $item.SizeMB = [double]$f.SizeMB
+                $item.RemoveKind = [string]$f.RemoveKind
+                $item.RemoveData = $f.RemoveData
+                $item.Source = [string]$f.Source
+                $item.Id = ([string]$f.Category + '|' + [string]$f.Name + '|' + [string]$f.Target)
+                $item.IsSelected = $false
+                $item.IsRemovable = ([string]$f.RemoveKind -ne 'None')
+                $item.CatLabel = (Get-GuiLangLabel ([string]$f.Category))
+                $item.KindLabel = (Get-GuiKindLabel ([string]$f.RemoveKind))
+                $item.NeedsAdmin = [bool](Test-FindingNeedsAdmin -Finding $f)
+                $item.SizeText = ([math]::Round([double]$f.SizeMB, 1)).ToString('0.#')
+                $item.SevLabel = ''
+                $item.SevBg = '#EEF2F6'
+                $item.SevFg = '#4A5560'
+                $item.RowTip = ''
+                $item.Ignored = $false
                 $sev = [string]$f.Severity
                 if ($sev -eq 'High') {
                     $item.SevLabel = $T.SevHigh
