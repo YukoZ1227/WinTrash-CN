@@ -1,4 +1,4 @@
-# WinTrash-CN
+# WinTrash-CN — Windows 清理注册表与卸载残留工具箱
 
 **Windows 清理注册表与残留清理工具箱 —— 扫描只读 · 逐项确认 · 备份后清理**
 
