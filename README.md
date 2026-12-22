@@ -1,6 +1,6 @@
 # WinTrash-CN
 
-**Windows 残留清理工具箱 —— 扫描只读 · 逐项确认 · 备份后清理**
+**Windows 清理注册表与残留清理工具箱 —— 扫描只读 · 逐项确认 · 备份后清理**
 
 面向中国用户增强的 [WinTrash](https://github.com/hasoftware/WinTrash) 分支：内置 **45 家国产软件**残留规则、浏览器扩展清理、WPF 图形界面、7 种界面语言。
 
