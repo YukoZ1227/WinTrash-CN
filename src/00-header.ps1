@@ -1,16 +1,16 @@
 <#
 .SYNOPSIS
-    WinTrash Toolkit - ALL-IN-ONE. Quét 20 loại tàn dư ứng dụng Windows,
+    WinTrash Toolkit - ALL-IN-ONE. Quét 22 loại tàn dư ứng dụng Windows,
     cho CHỌN TỪNG MỤC bằng phím Space rồi mới dọn (luôn backup trước khi xóa).
 
 .DESCRIPTION
     Một file duy nhất gồm:
       - Menu đa ngôn ngữ (中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文)
       - 2 vai trò: User / Developer
-      - 20 module quét (PATH, EnvVars, Folders, Services, Startup, Tasks,
+      - 22 module quét (PATH, EnvVars, Folders, Services, Startup, Tasks,
         Uninstall, AppPaths, Shortcuts, Firewall, Defender, Certs, IFEO,
         NativeMsg, Protocols, VendorReg, Docker, WSL,
-        BrowserExt, CnVendor [WinTrash-CN])
+        BrowserExt, CnVendor, ShellExt, NetConfig [WinTrash-CN])
       - Dọn dẹp TƯƠNG TÁC: danh sách checkbox, ↑↓ di chuyển, Space chọn,
         A chọn hết, N bỏ hết, Enter xác nhận, Esc hủy
       - Mọi thao tác xóa đều backup (.reg / .xml / Recycle Bin / log)
@@ -37,11 +37,21 @@
 .PARAMETER NoGui
     Không mở GUI: quay lại menu console (mặc định chạy không có -Action sẽ mở GUI).
 
+.PARAMETER GuiCachePath
+    [nội bộ] File cache kết quả quét do GUI truyền lại khi tự khởi động lại với quyền
+    Administrator (UAC không kế thừa biến môi trường, nên truyền qua tham số dòng lệnh).
+
 .PARAMETER QuietPath
     Ghi thêm bản JSON của chế độ im lặng vào file này (tùy chọn).
 
 .PARAMETER ScanOtherUsers
     Quét luôn hồ sơ của user khác (cần chạy với quyền Administrator).
+
+.PARAMETER RestorePoint
+    [S4] Tạo điểm khôi phục hệ thống (System Restore point) trước khi dọn dẹp.
+    Mặc định TẮT (opt-in): chỉ có tác dụng khi truyền cờ này (CLI) hoặc tick ô
+    trong hộp thoại xác nhận (GUI). Cần quyền Administrator và System Protection
+    đang bật; nếu tạo thất bại chỉ cảnh báo, KHÔNG chặn quá trình dọn.
 
 .EXAMPLE
     .\WinTrash.ps1
@@ -63,7 +73,9 @@ param(
     [switch]$Quiet,
     [string]$QuietPath,
     [switch]$ScanOtherUsers,
-    [switch]$NoGui
+    [switch]$RestorePoint,
+    [switch]$NoGui,
+    [string]$GuiCachePath
 )
 
 $ErrorActionPreference = 'Continue'
@@ -72,7 +84,8 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.8.7'
+$script:WinTrashVersion = [version]'1.9.0'
+$script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 

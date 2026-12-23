@@ -175,6 +175,16 @@ function Invoke-ScanBrowserExt {
            Exe = @((Join-Path $programFiles 'Vivaldi\Application\vivaldi.exe'), (Join-Path $localAppData 'Vivaldi\Application\vivaldi.exe')) }
         @{ Name = 'Opera'; Proc = 'opera'; UserData = (Join-Path $appData 'Opera Software\Opera Stable');
            Exe = @((Join-Path $programFiles 'Opera\opera.exe'), (Join-Path $localAppData 'Programs\Opera\opera.exe')) }
+        # [S2] 国产 Chromium 浏览器（360 安全 / 360 极速 / QQ 浏览器 / 2345）：
+        # Cn=$true 启用三条防误报规则（见下方 canJudgeOrphan / 已卸载不报）。
+        @{ Name = '360安全浏览器'; Proc = '360se'; Cn = $true; UserData = (Join-Path $appData '360se6\User Data');
+           Exe = @((Join-Path $programFiles '360\360se6\Application\360se.exe'), (Join-Path $programFilesX86 '360\360se6\Application\360se.exe'), (Join-Path $appData '360se6\Application\360se.exe')) }
+        @{ Name = '360极速浏览器'; Proc = '360chrome'; Cn = $true; UserData = (Join-Path $localAppData '360Chrome\Chrome\User Data');
+           Exe = @((Join-Path $programFiles '360\360Chrome\Chrome\Application\360chrome.exe'), (Join-Path $programFilesX86 '360\360Chrome\Chrome\Application\360chrome.exe'), (Join-Path $localAppData '360Chrome\Chrome\Application\360chrome.exe')) }
+        @{ Name = 'QQ浏览器'; Proc = 'QQBrowser'; Cn = $true; UserData = (Join-Path $localAppData 'Tencent\QQBrowser\User Data');
+           Exe = @((Join-Path $programFiles 'Tencent\QQBrowser\QQBrowser.exe'), (Join-Path $programFilesX86 'Tencent\QQBrowser\QQBrowser.exe')) }
+        @{ Name = '2345浏览器'; Proc = '2345Explorer'; Cn = $true; UserData = (Join-Path $localAppData '2345Explorer\User Data');
+           Exe = @((Join-Path $programFiles '2345Soft\2345Explorer\2345Explorer.exe'), (Join-Path $programFilesX86 '2345Soft\2345Explorer\2345Explorer.exe')) }
     )
     foreach ($b in $browsers) {
         $ud = $b.UserData
@@ -183,6 +193,9 @@ function Invoke-ScanBrowserExt {
         foreach ($exePath in $b.Exe) { if ($exePath -and (Test-Path -LiteralPath $exePath)) { $exeAlive = $true; break } }
         $running = @(Get-Process -Name $b.Proc -ErrorAction SilentlyContinue).Count -gt 0
         if (-not $exeAlive) {
+            # [S2] 国产浏览器安装路径多变：找不到 exe 不代表已卸载，绝不报"浏览器已卸载"；
+            # 主程序已卸载的场景由 CnVendor 的文件夹规则覆盖
+            if ($b.Cn) { continue }
             $dup = @($script:findings | Where-Object { $_.Target -eq $ud }).Count -gt 0
             if (-not $dup) {
                 Add-Finding -Category 'BrowserExt' -Name ("{0}（浏览器已卸载）" -f $b.Name) -Target $ud -Detail '浏览器本体已卸载但用户数据目录仍残留——含全部 Profile 与扩展数据，可整体删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $ud) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $ud } -Source '浏览器主程序 exe 不存在（Program Files / LocalAppData 判定）'
@@ -202,14 +215,25 @@ function Invoke-ScanBrowserExt {
             if (Test-Path -LiteralPath $extRoot) {
                 $onDisk = @(Get-ChildItem -LiteralPath $extRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[a-p]{32}$' })
             }
+            # [S2] 国产浏览器可能使用别的登记文件：Preferences 解析不出任何登记（Count=0）
+            # 时不能判孤儿目录（否则所有扩展都会被误报成孤儿）；旧版本堆积不依赖登记表，照常判定
+            $canJudgeOrphan = (-not $b.Cn) -or ($registered.Count -gt 0)
             foreach ($extDir in $onDisk) {
                 $id = $extDir.Name
                 $shortId = $id.Substring(0, 8)
                 $versions = @(Get-ChildItem -LiteralPath $extDir.FullName -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
                 if (-not $registered.ContainsKey($id)) {
-                    Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}…" -f $b.Name, $profile.Name, $shortId) -Target $extDir.FullName -Detail '扩展目录存在但浏览器 Preferences 无登记（卸载残留 / 策略移除 / 切换 Profile）——可安全删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $extDir.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $extDir.FullName } -Source 'Preferences / Secure Preferences extensions.settings 无此 ID'
-                    foreach ($dp in (Get-BrowserExtOrphanData -ProfileDir $profile.FullName -ExtId $id)) {
-                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… 扩展数据" -f $b.Name, $profile.Name, $shortId) -Target $dp -Detail '孤儿扩展的关联存储（IndexedDB / 扩展本地设置）——随扩展目录一并清理' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $dp) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dp } -Source '随孤儿扩展目录判定（Preferences 无登记）'
+                    if ($canJudgeOrphan) {
+                        Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}…" -f $b.Name, $profile.Name, $shortId) -Target $extDir.FullName -Detail '扩展目录存在但浏览器 Preferences 无登记（卸载残留 / 策略移除 / 切换 Profile）——可安全删除' -Severity 'High' -SizeMB (Get-DirSizeMB -Path $extDir.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $extDir.FullName } -Source 'Preferences / Secure Preferences extensions.settings 无此 ID'
+                        foreach ($dp in (Get-BrowserExtOrphanData -ProfileDir $profile.FullName -ExtId $id)) {
+                            Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… 扩展数据" -f $b.Name, $profile.Name, $shortId) -Target $dp -Detail '孤儿扩展的关联存储（IndexedDB / 扩展本地设置）——随扩展目录一并清理' -Severity 'Medium' -SizeMB (Get-DirSizeMB -Path $dp) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $dp } -Source '随孤儿扩展目录判定（Preferences 无登记）'
+                        }
+                    }
+                    if ($versions.Count -gt 1) {
+                        $newest = $versions[0].Name
+                        foreach ($v in ($versions | Select-Object -Skip 1)) {
+                            Add-Finding -Category 'BrowserExt' -Name ("{0} {1}: {2}… v{3}" -f $b.Name, $profile.Name, $shortId, $v.Name) -Target $v.FullName -Detail ("旧版本扩展目录（浏览器只加载最新版本 {0}）——可安全删除" -f $newest) -Severity 'Info' -SizeMB (Get-DirSizeMB -Path $v.FullName) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $v.FullName } -Source ("目录内并存多版本，最新版 {0}，此为旧版" -f $newest)
+                        }
                     }
                 } elseif ($versions.Count -gt 1) {
                     $newest = $versions[0].Name

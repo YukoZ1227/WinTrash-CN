@@ -10,13 +10,13 @@
 
 > 本项目 fork 自 [hasoftware/WinTrash](https://github.com/hasoftware/WinTrash)（MIT License），属二次创作。上游版权见 [LICENSE](LICENSE)，衍生声明见 [NOTICE.md](NOTICE.md)，本 fork 变更见 [CHANGELOG-CN.md](CHANGELOG-CN.md)。
 
-> ⚠️ **安全软件误报提示**：火绒等安全软件可能将 `WinTrash.ps1` 配合 `-ExecutionPolicy Bypass` 运行误报为 `TrojanDownloader/PS.NetLoader.hc`，属 PowerShell 行为特征启发式误报。请仅从本仓库 [Releases](https://github.com/YukoZ1227/WinTrash/releases/latest) 下载；v1.8.6+ 的 exe 已改为进程内加载运行时，不派生 `powershell.exe`、不带 `Bypass`。[详细说明 ↓](#-安全软件误报说明)
+> ⚠️ **安全软件误报提示**：火绒等安全软件可能将 `WinTrash.ps1` 配合 `-ExecutionPolicy Bypass` 运行误报为 `TrojanDownloader/PS.NetLoader.hc`，属 PowerShell 行为特征启发式误报。请仅从本仓库 [Releases](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 下载；v1.8.6+ 的 exe 已改为进程内加载运行时，不派生 `powershell.exe`、不带 `Bypass`。[详细说明 ↓](#-安全软件误报说明)
 
 ![WinTrash-CN 图形界面](assets/win-trash-gui-preview.png)
 
 ## 为什么选择 WinTrash-CN
 
-- **20 类残留扫描**：启动项、服务、计划任务、注册表、PATH、防火墙、证书、Docker / WSL 等常见残留位置。
+- **22 类残留扫描**：启动项、服务、计划任务、注册表、PATH、防火墙、证书、Docker / WSL 等常见残留位置。
 - **国产软件专项适配**：45 家国产软件规则（腾讯系、办公文档、网盘下载、浏览器、输入法、远程控制、安全软件、模拟器等）。
 - **浏览器扩展残留清理**：Chrome / Edge / Brave / Vivaldi / Opera 与 Firefox 孤儿扩展、旧版本堆积、幽灵登记。
 - **安全清理流程**：只读扫描 → 人工勾选 → 影响面预览 → 二次确认 → 强制备份后删除。
@@ -104,7 +104,7 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 
 ---
 
-## 扫描能力（20 个模块）
+## 扫描能力（22 个模块）
 
 <details>
 <summary>展开完整模块列表</summary>
@@ -114,7 +114,10 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 | 分类 | 模块 | 扫描内容 |
 |---|---|---|
 | 国产软件 | `CnVendor` | 国产软件卸载后的目录 / 注册表 / 服务 / 协议残留 |
-| 浏览器 | `BrowserExt` | Chromium 系与 Firefox 扩展残留 |
+| 浏览器 | `BrowserExt` | Chrome / Edge / Brave / Vivaldi / Opera / Firefox 扩展残留 |
+| 浏览器（国产） | `BrowserExt` | 360 安全 / 360 极速 / QQ / 2345 浏览器扩展残留（带防误报保护） |
+| 右键菜单 | `ShellExt` | 右键菜单扩展与覆盖图标指向已不存在的 DLL（程序卸载残留） |
+| 网络代理 | `NetConfig` | 指向已失效本机端口的系统代理 / PAC 自动代理脚本残留 |
 
 **启动项与常见残留**
 
@@ -173,7 +176,13 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 
 - **Chromium 系**：浏览器整体残留（高危）、孤儿扩展目录（高危）、扩展关联数据（中危）、幽灵登记（中危，只报告不改配置）、旧版本堆积（提示）。
 - **Firefox**：按 Profile 检查孤儿 `.xpi` / 目录、幽灵登记、安装中断残留、孤儿存储；正在运行的 Profile 自动跳过。
+- **国产 Chromium 浏览器**：360 安全浏览器、360 极速浏览器、QQ 浏览器、2345 浏览器。三条防误报保护：`Preferences` 解析不出任何登记时跳过孤儿判定；找不到主程序 exe 不报「浏览器已卸载」（安装路径多变，卸载残留由 `CnVendor` 覆盖）；旧版本堆积判定独立于登记表。
 - **安全约束**：永不改写浏览器 `Preferences`（存在 HMAC 校验）。
+
+### 右键菜单与网络代理残留
+
+- **`ShellExt`**：扫描 6 类 `ContextMenuHandlers` 位置（文件 / 目录 / 目录背景 / 所有文件系统对象 / 驱动器 / 文件夹）与 `ShellIconOverlayIdentifiers`（网盘同步覆盖图标）。从 handler → CLSID → `InprocServer32` 取 DLL 路径，仅在 DLL 确实不存在时报告。删除时只删 handler 子键或覆盖图标值，不动 CLSID（可能被多处共用）。覆盖 HKLM 64 位、Wow6432Node、HKCU 三个注册表视图，同名同 DLL 合并。
+- **`NetConfig`**：只判定两类可确定的残留——`ProxyEnable=1` 且代理只指向本机回环地址、端口 200ms 探测无响应（提示级别，默认不勾选，文案提示「仍在使用代理软件请保留」）；`AutoConfigURL` 指向不存在的本地 PAC 文件或连不上的本机端口（中危）。不探测任何外网地址。
 
 ---
 
@@ -188,6 +197,9 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 
 # 静默扫描，输出 JSON（CI / 脚本）
 .\WinTrash.ps1 -Language zh -Action scan -Quiet | ConvertFrom-Json
+
+# 清理前先创建系统还原点（需管理员，默认关闭）
+.\WinTrash.ps1 -Language zh -Action clean -RestorePoint
 
 # 一键体检 / 快照回滚中心 / 自动扫描计划
 .\WinTrash.ps1 -Action health

@@ -2,6 +2,53 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.9.0] - 2026-12-23
+
+拓展版本：新增两个扫描模块（右键菜单残留 `ShellExt`、网络代理残留 `NetConfig`），浏览器扩展扫描扩到国产浏览器，清理前可选创建系统还原点，GUI 增加右键菜单 / 列头排序 / 偏好记忆 / 带耗时的扫描进度。设计目标是**不拖慢原有扫描**：新模块默认进全量扫描，但都是快速退出、只读、不联网、不并行。
+
+### 新增
+
+- **`ShellExt` 扫描模块**（`src/40-scan/ShellExt.ps1`，Medium）
+  - 扫描 6 类 `ContextMenuHandlers` 位置（`*` / `Directory` / `Directory\Background` / `AllFilesystemObjects` / `Drive` / `Folder`）与 `ShellIconOverlayIdentifiers`（覆盖图标）。
+  - 判定链：handler 默认值（CLSID 格式）→ `CLSID\{guid}\InprocServer32` 默认值 → 解析 DLL 路径（支持引号 + 参数、未加引号带参数、`%SystemRoot%` 环境变量、`\\?\` 前缀）→ `Test-Path` 确认缺失才报；DLL 存在、InprocServer32 为空、非 CLSID 一律跳过。
+  - 覆盖 HKLM 64 位 Classes、HKLM `WOW6432Node\Classes`、HKCU Classes 三个视图（不碰 HKCR 合并视图）；同名同 DLL 合并为 `RegKeyMulti` 一条，单路径为 `RegKey`，覆盖图标为 `RegValue`；**只删 handler 子键或覆盖图标值，不删 CLSID**。
+  - 实现全部改用 `.NET RegistryKey` 直接读写：本机实测 PowerShell 注册表 provider 的 `Test-Path` 查询一个不存在的长路径要 2–5 秒/次，同查询 .NET API 仅 1–3ms，否则单模块耗时 53 秒。
+- **`NetConfig` 扫描模块**（`src/40-scan/NetConfig.ps1`）
+  - 失效本地代理：`ProxyEnable=1` 且 `ProxyServer` 全部为回环地址（`127.0.0.1` / `localhost` / `::1`），200ms TCP 探测全部连不上 → **Info**（默认不勾选，文案提示仍在使用代理请保留）。混有外网地址或任一端口存活则不报。
+  - 失效 PAC：`AutoConfigURL` 为 `file:///` 本地文件或盘符路径且文件不存在，或指向回环 http 端口且探测不通 → **Medium**。
+  - 不探测任何外网地址；不做 Winsock LSP / `HKCU\Network` 映射 / WinHTTP。
+  - 清理引擎新增 `RegValues` 删除类型（同一键下多值：整键 `.reg` 导出备份后逐个删除），代理删除带 `ProxyEnable` + `ProxyServer`，PAC 删除 `AutoConfigURL`。
+- **`BrowserExt` 扩到国产浏览器**：`360安全浏览器`、`360极速浏览器`、`QQ浏览器`、`2345浏览器`（`Cn = $true`）。三条防误报规则：`Preferences` 解析不出任何登记（`extensions.settings` 为空）时跳过孤儿目录判定；找不到主程序 exe 不报「浏览器已卸载」（卸载残留由 `CnVendor` 覆盖）；旧版本堆积判定独立于登记表照常运行。
+- **清理前系统还原点（S4，opt-in）**：`Invoke-PreCleanRestorePoint`（`src/30-core/shared.ps1`）+ `Remove-SelectedFindings -RestorePoint`。默认关闭；CLI 用 `-RestorePoint` 开关，GUI 在确认面板勾选「清理前创建系统还原点（需管理员，约 10–30 秒）」。失败（系统保护关闭 / 24 小时内已创建过 / 非管理员 / 组件异常）只黄色警告 + 提示「清理继续（备份与快照仍可恢复）」，不阻断；pwsh 7 无 `Checkpoint-Computer` 时借 Windows PowerShell 子进程执行（仅勾选时才走）。扫描阶段零开销。
+- **GUI 体验包（S6）**
+  - 结果行右键菜单：忽略此项（写入忽略列表并刷新）、打开所在目录（文件/目录/注册表分别定位）、复制溯源（复制名称/类别/目标/详情/来源/处理方式）。
+  - 列头排序：点列头按严重度 / 名称 / 类别 / 目标 / 溯源 / 体积 / 处理方式排序，同列再点切换升序 → 降序 → 取消恢复扫描顺序；新一次扫描自动取消排序。
+  - 「全选」只选中当前筛选后可见的行（清空仍清全部）。
+  - 扫描进度条显示当前模块名与已用秒数（`模块 i/n：Name · Ns`），耗时按 120ms 定时器实时刷新。
+  - 记住窗口尺寸/最大化、上次搜索词、严重度、类别筛选与还原点勾选（`wintrash.gui.json`，只存 UI 偏好）。
+- **7 种语言文案**：`ShellExt` / `NetConfig` 类别名，以及右键菜单、还原点勾选与提示、进度耗时等新文案均补齐 7 种语言。
+
+### 修复
+
+- **提权重启不再全量重扫**：已完成的扫描结果在点击「以管理员身份重启」或「清理需要管理员权限的项」时写入临时缓存，通过命令行参数 `-GuiCachePath` 传给提权后的新实例（`Start-Process -Verb RunAs` 经 UAC 提权不会继承自定义环境变量，环境变量 `WINTRASH_GUI_CACHE` 仅作同进程兜底；缓存读取后即删），提权后的窗口直接载入上次结果、筛选与勾选，只补扫 `AdminExtra` 模块（`Defender` / `IFEO`，其余模块在普通权限下结果一致），合并去重后即可操作；扫描尚未完成或没有结果时仍正常全量扫描。
+- **扫描耗时实时刷新**：新增 `Update-GuiScanProgressLive`，由 120ms 定时器按「模块起始耗时 + 已过时间」刷新 `[i/n] 模块 · 已用 Ns`，不再只在模块切换时跳一次；同时修正 `init` 进度事件被显示成 `[0/0]` 的问题。
+- `_registry.ps1` 为 `Defender` / `IFEO` 增加 `AdminExtra = $true` 标记；`gui.ps1` 的扫描 runspace 支持第三个参数 `$AdminSupplement` 只跑这些模块；入口参数新增内部用的 `-GuiCachePath`（提权续扫缓存路径）。
+
+### 变更
+
+- `$scanModules` 20 → 22；`build/manifest.json` 增加两个新文件；版本号升至 1.9.0。
+- `removal.ps1` 新增 `RegValues` 分支；`flows.ps1` 的 `clean` / `health` / `clean-resume` 传递 `-RestorePoint:$script:RestorePoint`。
+- `Get-GuiOpenLocation` 等新助手位于 `gui.ps1`；`Show-GuiConfirm` 新增 `ChkRestorePoint`。
+- README 模块表、浏览器章节、命令行示例同步更新。
+
+### 验证
+
+- 单测：minipester `PASS=141 FAIL=0`（原有 112 条 + v1.9.0 新增 23 条 + 本次修复新增 6 条：`AdminExtra` 标记、runspace 过滤、定时器与 7 语言文案、缓存写入、未完成/进行中不写缓存、`-GuiCachePath` 命令行传参；模块接线、ShellExt 路径解析/缺失判定、NetConfig 代理端点解析/PAC 目标/回环探测/端口存活与关闭、还原点返回值、7 语言文案计数与 GUI 接线）。旧用例「20 个模块」更新为 22。
+- 性能：与提交版 v1.8.7 交替跑 3 轮完整只读扫描（`-Action scan -Quiet`）：旧/新 = 50.35/50.52s（+0.17s）、52.00/47.46s（-4.54s）、46.66/46.66s（0.00s），差值在噪声范围内，无实质增长。单模块：`ShellExt` 冷 0.186s / 热 0.067s，`NetConfig` 0.029s。
+- 真机实扫（本机普通用户）：JSON 输出 930 条，`ShellExt` 命中 2 条（豆包扩展 DLL 已删、WPS `qkdesktopshellext` DLL 缺失），`NetConfig` 0 条（当前无失效代理），`-QuietPath` 落盘正常。
+- 合并产物 `WinTrash.ps1` 682112 字节，AST 解析 0 错误；管理员补充扫描实测 1.36s（`Defender` 0.04s + `IFEO` 1.26s），实时耗时经 1.3s 间隔验证由 2s 刷新为 3s。
+- 未做：注册表注入式实时验收（未获确认，未改注册表）；GUI 交互点击为静态/解析检查，未在桌面会话逐项点击；还原点创建成功路径需管理员 + 系统保护开启，仅单测了返回结构与非管理员分支。
+
 ## [1.8.7] - 2026-12-21
 
 修复图形界面（GUI）扫描结果表格的勾选失效：v1.8.6 及之前版本中，用鼠标逐行点击复选框没有任何反应（勾选框不翻转、已选条目数不变、清理按钮不启用），只有「全选」「清空」两个按钮能正确显示勾选状态。v1.8.7 起可逐条勾选单个或多个条目。

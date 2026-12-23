@@ -223,7 +223,7 @@ function Invoke-FlowClean {
             if ($selected.Count -eq 0) { return }
         }
     }
-    Remove-SelectedFindings -Selected $selected -L $L
+    Remove-SelectedFindings -Selected $selected -L $L -RestorePoint:$script:RestorePoint
 }
 
 function Invoke-FlowCleanResume {
@@ -241,7 +241,7 @@ function Invoke-FlowCleanResume {
     }
     $selected = @($script:findings | Where-Object { $_.RemoveKind -ne 'None' -and $ids -contains (Get-FindingId $_) })
     if ($selected.Count -eq 0) { Write-Host $L.ResumeNothing -ForegroundColor Yellow; return }
-    Remove-SelectedFindings -Selected $selected -L $L
+    Remove-SelectedFindings -Selected $selected -L $L -RestorePoint:$script:RestorePoint
 }
 
 function Invoke-FlowHealth {
@@ -273,7 +273,7 @@ function Invoke-FlowHealth {
         if ($targets.Count -eq 0) { continue }
         $ans = Read-Host (([string]$L.HealthCleanStep) -f $targets.Count)
         if ($ans -notmatch '^[yY]') { continue }
-        Remove-SelectedFindings -Selected $targets -L $L
+        Remove-SelectedFindings -Selected $targets -L $L -RestorePoint:$script:RestorePoint
     }
     Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
 }

@@ -184,12 +184,14 @@ Describe 'ConvertTo-PaddedVersion' {
 }
 
 Describe 'Danh sách module quét' {
-    It 'có đúng 20 module, gồm Docker / WSL / BrowserExt / CnVendor' {
-        @($scanModules).Count | Should -Be 20
+    It 'có đúng 22 module, gồm Docker / WSL / BrowserExt / CnVendor / ShellExt / NetConfig' {
+        @($scanModules).Count | Should -Be 22
         @($scanModules | ForEach-Object { $_.Name }) | Should -Contain 'Docker'
         @($scanModules | ForEach-Object { $_.Name }) | Should -Contain 'WSL'
         @($scanModules | ForEach-Object { $_.Name }) | Should -Contain 'BrowserExt'
         @($scanModules | ForEach-Object { $_.Name }) | Should -Contain 'CnVendor'
+        @($scanModules | ForEach-Object { $_.Name }) | Should -Contain 'ShellExt'
+        @($scanModules | ForEach-Object { $_.Name }) | Should -Contain 'NetConfig'
     }
 }
 
@@ -867,5 +869,245 @@ Describe 'C5: GUI chon dong (fix tick khong co phan hoi - v1.8.7)' {
         $product = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
         $src = [System.IO.File]::ReadAllText($product, [System.Text.Encoding]::UTF8)
         $src | Should -Match 'Notify\("IsSelected"\)'
+    }
+}
+
+Describe 'v1.9 模块接线' {
+    It 'scanModules co 22 module, gom ShellExt va NetConfig' {
+        @($scanModules).Count | Should -Be 22
+        @($scanModules | Where-Object { $_.Name -eq 'ShellExt' }).Count | Should -Be 1
+        @($scanModules | Where-Object { $_.Name -eq 'NetConfig' }).Count | Should -Be 1
+    }
+    It 'ham quet cua hai module moi ton tai' {
+        (Get-Command Invoke-ScanShellExt -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+        (Get-Command Invoke-ScanNetConfig -ErrorAction SilentlyContinue) | Should -Not -BeNullOrEmpty
+    }
+    It 'manifest co du 40+ file va hai file moi' {
+        $mf = Join-Path (Split-Path -Parent $PSScriptRoot) 'build/manifest.json'
+        $list = @(Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json)
+        $list | Should -Contain 'src/40-scan/ShellExt.ps1'
+        $list | Should -Contain 'src/40-scan/NetConfig.ps1'
+    }
+    It 'BrowserExt co 4 trinh duyet noi dia (Cn = $true)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'src/40-scan/BrowserExt.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        ([regex]::Matches($src, 'Cn = \$true')).Count | Should -Be 4
+    }
+    It 'removal engine ho tro RegValues' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "'RegValues' \{"
+        $src | Should -Match '-RestorePoint:'
+    }
+}
+
+Describe 'ShellExt helpers' {
+    It 'ConvertTo-ShellExtDllPath: duong dan co ngoac kep + tham so' {
+        $p = ConvertTo-ShellExtDllPath -Raw '"C:\Windows\System32\shell32.dll",0'
+        $p | Should -Be 'C:\Windows\System32\shell32.dll'
+    }
+    It 'ConvertTo-ShellExtDllPath: duong dan khong ngoac kep + tham so' {
+        $p = ConvertTo-ShellExtDllPath -Raw 'C:\Program Files\X\ext.dll /automation'
+        $p | Should -Be 'C:\Program Files\X\ext.dll'
+    }
+    It 'ConvertTo-ShellExtDllPath: mo rong bien moi truong' {
+        $p = ConvertTo-ShellExtDllPath -Raw '%SystemRoot%\System32\shell32.dll'
+        $p | Should -Be (Join-Path $env:SystemRoot 'System32\shell32.dll')
+    }
+    It 'ConvertTo-ShellExtDllPath: chuoi rac -> null' {
+        (ConvertTo-ShellExtDllPath -Raw 'not a path') | Should -BeNullOrEmpty
+        (ConvertTo-ShellExtDllPath -Raw '') | Should -BeNullOrEmpty
+        (ConvertTo-ShellExtDllPath -Raw '\\?\rel\dll') | Should -BeNullOrEmpty
+    }
+    It 'Test-ShellExtDllMissing: file ton tai -> false, file mat -> true' {
+        $exist = Join-Path $env:SystemRoot 'System32\shell32.dll'
+        Test-ShellExtDllMissing -Raw $exist | Should -BeFalse
+        Test-ShellExtDllMissing -Raw 'C:\NoSuchDir_WinTrash_9f3a\missing.dll' | Should -BeTrue
+        (Test-ShellExtDllMissing -Raw 'garbage') | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'NetConfig helpers' {
+    It 'Get-ProxyServerEndpoints: dang don gian' {
+        $eps = @(Get-ProxyServerEndpoints -ProxyServer '127.0.0.1:7890')
+        $eps.Count | Should -Be 1
+        $eps[0].Host | Should -Be '127.0.0.1'
+        $eps[0].Port | Should -Be 7890
+    }
+    It 'Get-ProxyServerEndpoints: dang http=...;https=...' {
+        $eps = @(Get-ProxyServerEndpoints -ProxyServer 'http=127.0.0.1:7890;https=localhost:7891;socks=::1:1080')
+        $eps.Count | Should -Be 3
+        $eps[0].Port | Should -Be 7890
+        $eps[1].Host | Should -Be 'localhost'
+        $eps[2].Host | Should -Be '::1'
+    }
+    It 'Get-ProxyServerEndpoints: rong -> mang rong' {
+        @(Get-ProxyServerEndpoints -ProxyServer '').Count | Should -Be 0
+    }
+    It 'Test-IsLoopbackHost phan biet loopback va host ngoai' {
+        Test-IsLoopbackHost -Name '127.0.0.1' | Should -BeTrue
+        Test-IsLoopbackHost -Name 'localhost' | Should -BeTrue
+        Test-IsLoopbackHost -Name '::1' | Should -BeTrue
+        Test-IsLoopbackHost -Name '[::1]' | Should -BeTrue
+        Test-IsLoopbackHost -Name '10.0.0.1' | Should -BeFalse
+        Test-IsLoopbackHost -Name 'proxy.corp.example' | Should -BeFalse
+    }
+    It 'Get-PacLocalTarget: file:/// va duong dan truc tiep' {
+        $t = Get-PacLocalTarget -AutoConfigUrl 'file:///C:/proxy.pac'
+        $t.Kind | Should -Be 'file'
+        $t.Path | Should -Be 'C:\proxy.pac'
+        $t2 = Get-PacLocalTarget -AutoConfigUrl 'C:\dir\my pac.pac'
+        $t2.Kind | Should -Be 'file'
+        $t2.Path | Should -Be 'C:\dir\my pac.pac'
+    }
+    It 'Get-PacLocalTarget: http loopback vs remote' {
+        $t = Get-PacLocalTarget -AutoConfigUrl 'http://127.0.0.1:8080/p.pac'
+        $t.Kind | Should -Be 'loopback'
+        $t.Port | Should -Be 8080
+        (Get-PacLocalTarget -AutoConfigUrl 'http://example.com/p.pac') | Should -BeNullOrEmpty
+    }
+    It 'Test-PacLocalDead: file ton tai / thieu / remote' {
+        $f = Join-Path $env:TEMP ('wt-pac-' + [guid]::NewGuid().ToString('N') + '.pac')
+        Set-Content -LiteralPath $f -Value 'function FindProxyForURL(){return "DIRECT";}' -Encoding ASCII
+        try {
+            Test-PacLocalDead -AutoConfigUrl ('file:///' + ($f -replace '\\', '/')) | Should -BeFalse
+        } finally {
+            Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+        }
+        Test-PacLocalDead -AutoConfigUrl 'file:///C:/NoSuchDir_WinTrash_9f3a/p.pac' | Should -BeTrue
+        (Test-PacLocalDead -AutoConfigUrl 'http://example.com/p.pac') | Should -BeNullOrEmpty
+    }
+    It 'Test-LocalTcpAlive: cong dang mo / da dong' {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        try {
+            Test-LocalTcpAlive -HostName '127.0.0.1' -Port $port -TimeoutMs 500 | Should -BeTrue
+        } finally { $listener.Stop() }
+        Test-LocalTcpAlive -HostName '127.0.0.1' -Port $port -TimeoutMs 200 | Should -BeFalse
+    }
+    It 'Test-LoopbackProxyDead: chet / song / co host ngoai' {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        try {
+            Test-LoopbackProxyDead -ProxyServer ("127.0.0.1:" + $port) | Should -BeFalse
+        } finally { $listener.Stop() }
+        Test-LoopbackProxyDead -ProxyServer ("127.0.0.1:" + $port) | Should -BeTrue
+        Test-LoopbackProxyDead -ProxyServer '10.0.0.5:8080' | Should -BeFalse
+        Test-LoopbackProxyDead -ProxyServer ("127.0.0.1:" + $port + ';10.0.0.5:8080') | Should -BeFalse
+    }
+}
+
+Describe 'v1.9 GUI va restore point' {
+    It 'Invoke-PreCleanRestorePoint tra ve Ok/Skipped/Message' {
+        $r = Invoke-PreCleanRestorePoint -Description 'test'
+        $r | Should -Not -BeNullOrEmpty
+        ($r.ContainsKey('Ok') -and $r.ContainsKey('Skipped') -and $r.ContainsKey('Message')) | Should -BeTrue
+        if (-not (Test-IsAdmin)) { $r.Skipped | Should -BeTrue }
+    }
+    It 'hop thoai xac nhan co o chon restore point + luu tuy chon GUI' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Name="ChkRestorePoint"'
+        $src | Should -Match 'wintrash\.gui\.json'
+        $src | Should -Match 'ChkRestorePoint' 
+    }
+    It '7 ngon ngu deu co nhan ShellExt / NetConfig / CtxIgnore' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        ([regex]::Matches($src, "'ShellExt' = ")).Count | Should -Be 7
+        ([regex]::Matches($src, "'NetConfig' = ")).Count | Should -Be 7
+        ([regex]::Matches($src, 'CtxIgnore = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'ConfirmRestorePoint = ')).Count | Should -Be 7
+    }
+    It 'GUI co context menu, sap xep cot, tien do co thoi gian' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Get-GuiOpenLocation'
+        $src | Should -Match 'add_Sorting'
+        $src | Should -Match 'ScanBusyModuleElapsed'
+        $src | Should -Match 'GuiVisible'
+    }
+}
+
+Describe 'v1.9.0-fix: quet lai khi elevate + thoi gian quet realtime' {
+    It 'chi Defender va IFEO duoc danh dau AdminExtra' {
+        $names = @($scanModules | Where-Object { $_.AdminExtra } | ForEach-Object { $_.Name })
+        $names | Should -Be @('Defender', 'IFEO')
+    }
+    It 'runspace quet loc theo AdminSupplement' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'param\(\$ScriptPath, \$Queue, \$AdminSupplement\)'
+        $src | Should -Match 'if \(\$AdminSupplement\) \{ \$mods = @\(\$mods \| Where-Object \{ \$_.AdminExtra \}\) \}'
+    }
+    It 'timer goi Update-GuiScanProgressLive va co 7 ngon ngu ScanAdminSupplement' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Update-GuiQueue\s+Update-GuiScanProgressLive'
+        ([regex]::Matches($src, 'ScanAdminSupplement = ')).Count | Should -Be 7
+        $src | Should -Match 'function Update-GuiScanProgressLive'
+        $src | Should -Match 'function Start-GuiAdminSupplementScan'
+    }
+    It 'Save-GuiScanCacheForElevate ghi dung JSON va SelectedIds' {
+        $oldScanned = $script:GuiScanned
+        $oldJob = $script:GuiJob
+        $oldItems = $script:GuiItems
+        $oldElapsed = $script:GuiScanElapsed
+        $oldEnv = $env:WINTRASH_GUI_CACHE
+        $file = ''
+        try {
+            $script:GuiScanned = $true
+            $script:GuiJob = $null
+            $script:GuiScanElapsed = 12.5
+            $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
+            $script:GuiItems.Add([pscustomobject]@{
+                Category = 'ShellExt'; Severity = 'Medium'; Name = 'demo'; Target = 'HKCU:\X'; Detail = 'd'
+                SizeMB = 0.0; RemoveKind = 'RegKey'; RemoveData = @{ PSPath = 'HKCU:\X' }; Source = 's'
+                Id = 'ShellExt|demo|HKCU:\X'; IsSelected = $true; IsRemovable = $true; Ignored = $false
+            })
+            $file = Save-GuiScanCacheForElevate -IncludeSelection $true
+            $file | Should -Not -BeNullOrEmpty
+            (Test-Path -LiteralPath $file) | Should -BeTrue
+            $env:WINTRASH_GUI_CACHE | Should -Be $file
+            $raw = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+            $raw.Elapsed | Should -Be 12.5
+            @($raw.Findings).Count | Should -Be 1
+            @($raw.SelectedIds).Count | Should -Be 1
+            @($raw.SelectedIds)[0] | Should -Be 'ShellExt|demo|HKCU:\X'
+        } finally {
+            if ($file) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+            $script:GuiScanned = $oldScanned
+            $script:GuiJob = $oldJob
+            $script:GuiItems = $oldItems
+            $script:GuiScanElapsed = $oldElapsed
+            if ($null -eq $oldEnv) { Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue } else { $env:WINTRASH_GUI_CACHE = $oldEnv }
+        }
+    }
+    It 'Save-GuiScanCacheForElevate: dang quet / chua quet -> khong tao cache' {
+        $oldScanned = $script:GuiScanned
+        $oldJob = $script:GuiJob
+        try {
+            $script:GuiScanned = $false
+            $script:GuiJob = $null
+            (Save-GuiScanCacheForElevate) | Should -BeNullOrEmpty
+            $script:GuiScanned = $true
+            $script:GuiJob = @{ Type = 'scan' }
+            (Save-GuiScanCacheForElevate) | Should -BeNullOrEmpty
+        } finally {
+            $script:GuiScanned = $oldScanned
+            $script:GuiJob = $oldJob
+            Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
+        }
+    }
+    It 'cache duoc truyen qua tham so dong lenh -GuiCachePath (UAC khong ke thua env)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\[string\]\$GuiCachePath'
+        $pat = '\$argList \+= @\(''-GuiCachePath'', \(''"'' \+ \$cacheFile \+ ''"''\)\)'
+        ([regex]::Matches($src, $pat)).Count | Should -Be 2
+        $src | Should -Match 'if \(\$script:GuiCacheArg -and \(Test-Path -LiteralPath \$script:GuiCacheArg\)\) \{ \$script:GuiCacheFile = \$script:GuiCacheArg \}'
+        $src | Should -Match "Get-Variable -Name 'GuiCachePath'"
     }
 }

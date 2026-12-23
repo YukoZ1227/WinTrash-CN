@@ -5,6 +5,47 @@
 
 $script:GuiSelfPath = $PSCommandPath
 $script:GuiRoot = $PSScriptRoot
+# [fix] 提权续扫缓存路径：UAC 提权（Start-Process -Verb RunAs）不会继承自定义环境变量，
+# 因此优先用命令行参数 -GuiCachePath 传入；环境变量 WINTRASH_GUI_CACHE 仅作兜底。
+$script:GuiCacheArg = ''
+try {
+    $gcv = Get-Variable -Name 'GuiCachePath' -ErrorAction Stop
+    if ($gcv -and $gcv.Value) { $script:GuiCacheArg = [string]$gcv.Value }
+} catch { }
+
+# [S6] GUI 偏好持久化（窗口尺寸 / 上次筛选 / 还原点勾选）—— 仅 UI 偏好，不存扫描结果
+$script:GuiPrefsFile = Join-Path $script:GuiRoot 'wintrash.gui.json'
+function Get-GuiPrefs {
+    $def = @{ Width = 0; Height = 0; Maximized = $false; Search = ''; Severity = 0; Category = ''; RestorePoint = $false }
+    if (-not (Test-Path -LiteralPath $script:GuiPrefsFile)) { return $def }
+    try {
+        $raw = Get-Content -LiteralPath $script:GuiPrefsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -eq $raw) { return $def }
+        if ($null -ne $raw.Width) { $def.Width = [double]$raw.Width }
+        if ($null -ne $raw.Height) { $def.Height = [double]$raw.Height }
+        if ($null -ne $raw.Maximized) { $def.Maximized = [bool]$raw.Maximized }
+        if ($null -ne $raw.Search) { $def.Search = [string]$raw.Search }
+        if ($null -ne $raw.Severity) { $def.Severity = [int]$raw.Severity }
+        if ($null -ne $raw.Category) { $def.Category = [string]$raw.Category }
+        if ($null -ne $raw.RestorePoint) { $def.RestorePoint = [bool]$raw.RestorePoint }
+    } catch { }
+    return $def
+}
+function Save-GuiPrefs {
+    param([hashtable]$Prefs)
+    try {
+        $obj = [ordered]@{
+            Width        = [int]$Prefs.Width
+            Height       = [int]$Prefs.Height
+            Maximized    = [bool]$Prefs.Maximized
+            Search       = [string]$Prefs.Search
+            Severity     = [int]$Prefs.Severity
+            Category     = [string]$Prefs.Category
+            RestorePoint = [bool]$Prefs.RestorePoint
+        }
+        ($obj | ConvertTo-Json) | Set-Content -LiteralPath $script:GuiPrefsFile -Encoding UTF8
+    } catch { }
+}
 
 $script:GuiText = @{
     zh = @{
@@ -62,6 +103,14 @@ $script:GuiText = @{
         ConfirmMore = '… 还有 {0} 项'
         ConfirmBackup = '备份位置：'
         ConfirmNote = '清理前会自动备份；目录与文件进入回收站，超过 4 GB 的目录进入备份目录而非回收站。可随时用「备份与恢复」撤销。'
+        ScanBusyModuleElapsed = '[{0}/{1}] {2} · 已用 {3:N0}s'
+        ScanAdminSupplement = '正在补充管理员权限扫描（Defender / IFEO）…'
+        ConfirmRestorePoint = '清理前创建系统还原点（需管理员，约 10–30 秒）'
+        RpFailToast = '还原点未创建：{0}（清理继续，备份仍可恢复）'
+        RpCreatedToast = '已创建系统还原点'
+        CtxIgnore = '忽略此项'
+        CtxOpenFolder = '打开所在目录'
+        CtxCopySource = '复制溯源'
         Cancel = '取消'
         ConfirmClean = '确认清理'
         BackupTitle = '备份与恢复'
@@ -245,6 +294,14 @@ the impact will be summarized here."
         ConfirmMore = '… {0} more'
         ConfirmBackup = 'Backup location:'
         ConfirmNote = 'Backup is automatic before cleaning; folders/files go to the Recycle Bin, folders over 4 GB go to the backup dir instead. Undo anytime from Backup & restore.'
+        ScanBusyModuleElapsed = '[{0}/{1}] {2} · {3:N0}s elapsed'
+        ScanAdminSupplement = 'Supplementing admin-only scan (Defender / IFEO)…'
+        ConfirmRestorePoint = 'Create a System Restore point before cleaning (admin, ~10–30 s)'
+        RpFailToast = 'Restore point not created: {0} (cleaning continues, backup still available)'
+        RpCreatedToast = 'System Restore point created'
+        CtxIgnore = 'Ignore this item'
+        CtxOpenFolder = 'Open containing folder'
+        CtxCopySource = 'Copy trace'
         Cancel = 'Cancel'
         ConfirmClean = 'Confirm clean'
         BackupTitle = 'Backup & restore'
@@ -431,6 +488,14 @@ $script:GuiText['ja'] = @{
     ConfirmMore = '… 他 {0} 件'
     ConfirmBackup = 'バックアップ先:'
     ConfirmNote = 'クリーン前に自動でバックアップします。フォルダ/ファイルはゴミ箱へ、4 GB を超えるフォルダは代わりにバックアップ先へ移動します。「バックアップと復元」からいつでも元に戻せます。'
+    ScanBusyModuleElapsed = '[{0}/{1}] {2} · 経過 {3:N0}s'
+    ScanAdminSupplement = '管理者権限が必要な項目を追加スキャン中 (Defender / IFEO)…'
+    ConfirmRestorePoint = 'クリーン前にシステムの復元ポイントを作成（管理者権限、約 10〜30 秒）'
+    RpFailToast = '復元ポイントを作成できませんでした：{0}（クリーンは続行、バックアップは利用可能）'
+    RpCreatedToast = 'システムの復元ポイントを作成しました'
+    CtxIgnore = 'この項目を無視'
+    CtxOpenFolder = 'フォルダーを開く'
+    CtxCopySource = 'トレースをコピー'
     Cancel = 'キャンセル'
     ConfirmClean = 'クリーンを実行'
     BackupTitle = 'バックアップと復元'
@@ -615,6 +680,14 @@ $script:GuiText['ko'] = @{
     ConfirmMore = '… 나머지 {0} 개'
     ConfirmBackup = '백업 위치:'
     ConfirmNote = '정리 전에 자동으로 백업합니다. 폴더/파일은 휴지통으로, 4 GB 를 넘는 폴더는 대신 백업 폴더로 이동합니다. "백업 및 복원"에서 언제든지 되돌릴 수 있습니다.'
+    ScanBusyModuleElapsed = '[{0}/{1}] {2} · 경과 {3:N0}초'
+    ScanAdminSupplement = '관리자 권한 항목 추가 스캔 중 (Defender / IFEO)…'
+    ConfirmRestorePoint = '정리 전에 시스템 복원 지점 만들기 (관리자 권한, 약 10–30초)'
+    RpFailToast = '복원 지점을 만들지 못했습니다: {0} (정리는 계속되며 백업으로 복구할 수 있습니다)'
+    RpCreatedToast = '시스템 복원 지점을 만들었습니다'
+    CtxIgnore = '이 항목 무시'
+    CtxOpenFolder = '포함된 폴더 열기'
+    CtxCopySource = '추적 정보 복사'
     Cancel = '취소'
     ConfirmClean = '정리 실행'
     BackupTitle = '백업 및 복원'
@@ -799,6 +872,14 @@ $script:GuiText['zh-TW'] = @{
     ConfirmMore = '… 還有 {0} 項'
     ConfirmBackup = '備份位置：'
     ConfirmNote = '清理前會自動備份；目錄與檔案進入資源回收筒，超過 4 GB 的目錄改進入備份目錄。可隨時從「備份與還原」復原。'
+    ScanBusyModuleElapsed = '[{0}/{1}] {2} · 已用 {3:N0}s'
+    ScanAdminSupplement = '正在補充系統管理員權限掃描（Defender / IFEO）…'
+    ConfirmRestorePoint = '清理前建立系統還原點（需管理員，約 10–30 秒）'
+    RpFailToast = '還原點未建立：{0}（清理繼續，備份仍可復原）'
+    RpCreatedToast = '已建立系統還原點'
+    CtxIgnore = '忽略此項'
+    CtxOpenFolder = '開啟所在資料夾'
+    CtxCopySource = '複製溯源'
     Cancel = '取消'
     ConfirmClean = '確認清理'
     BackupTitle = '備份與還原'
@@ -950,6 +1031,8 @@ $script:GuiCats = @{
     'Docker' = 'Docker'
     'WSL' = 'WSL'
     'BrowserExt' = '浏览器扩展'
+    'ShellExt' = '右键菜单残留'
+    'NetConfig' = '网络代理残留'
     'CnVendor' = '国产软件'
     'DevTrash' = '开发工具缓存'
     }
@@ -973,6 +1056,8 @@ $script:GuiCats = @{
         'Docker' = 'Docker'
         'WSL' = 'WSL'
         'BrowserExt' = 'Browser extensions'
+        'ShellExt' = 'Shell extensions'
+        'NetConfig' = 'Proxy leftovers'
         'CnVendor' = 'Chinese vendor apps'
         'DevTrash' = 'Dev tool caches'
     }
@@ -998,6 +1083,8 @@ $script:GuiCats['ja'] = @{
     'Docker' = 'Docker'
     'WSL' = 'WSL'
     'BrowserExt' = 'ブラウザ拡張機能'
+    'ShellExt' = 'シェル拡張'
+    'NetConfig' = 'プロキシ残留'
     'CnVendor' = '中国系ソフトウェア'
     'DevTrash' = '開発ツールのキャッシュ'
 }
@@ -1022,6 +1109,8 @@ $script:GuiCats['ko'] = @{
     'Docker' = 'Docker'
     'WSL' = 'WSL'
     'BrowserExt' = '브라우저 확장 프로그램'
+    'ShellExt' = '셸 확장'
+    'NetConfig' = '프록시 잔재'
     'CnVendor' = '중국어 소프트웨어'
     'DevTrash' = '개발 도구 캐시'
 }
@@ -1046,6 +1135,8 @@ $script:GuiCats['zh-TW'] = @{
     'Docker' = 'Docker'
     'WSL' = 'WSL'
     'BrowserExt' = '瀏覽器擴充功能'
+    'ShellExt' = '右鍵選單殘留'
+    'NetConfig' = '網路代理殘留'
     'CnVendor' = '中國軟體'
     'DevTrash' = '開發工具快取'
 }
@@ -1105,6 +1196,14 @@ $script:GuiText['vi'] = @{
     ConfirmMore = '… còn {0} mục nữa'
     ConfirmBackup = 'Vị trí backup:'
     ConfirmNote = 'Backup tự động trước khi dọn; thư mục/tệp vào Recycle Bin, thư mục trên 4 GB chuyển vào thư mục backup thay thế. Hoàn tác bất cứ lúc nào trong mục Backup và khôi phục.'
+    ScanBusyModuleElapsed = '[{0}/{1}] {2} · đã chạy {3:N0}s'
+    ScanAdminSupplement = 'Đang quét bổ sung các mục cần quyền Administrator (Defender / IFEO)…'
+    ConfirmRestorePoint = 'Tạo điểm khôi phục hệ thống trước khi dọn (cần quyền admin, ~10–30 giây)'
+    RpFailToast = 'Không tạo được điểm khôi phục: {0} (vẫn tiếp tục dọn, backup vẫn khôi phục được)'
+    RpCreatedToast = 'Đã tạo điểm khôi phục hệ thống'
+    CtxIgnore = 'Bỏ qua mục này'
+    CtxOpenFolder = 'Mở thư mục chứa'
+    CtxCopySource = 'Sao chép nguồn'
     Cancel = 'Hủy'
     ConfirmClean = 'Xác nhận dọn'
     BackupTitle = 'Backup và khôi phục'
@@ -1253,6 +1352,8 @@ $script:GuiCats['vi'] = @{
     'Docker' = 'Docker'
     'WSL' = 'WSL'
     'BrowserExt' = 'Tiện ích trình duyệt'
+    'ShellExt' = 'Tiện ích Shell'
+    'NetConfig' = 'Proxy mạng'
     'CnVendor' = 'Phần mềm Trung Quốc'
     'DevTrash' = 'Bộ nhớ đệm công cụ phát triển'
 }
@@ -1311,6 +1412,14 @@ $script:GuiText['ru'] = @{
     ConfirmMore = '… ещё {0}'
     ConfirmBackup = 'Расположение бэкапа:'
     ConfirmNote = 'Бэкап выполняется автоматически перед очисткой; папки и файлы отправляются в корзину, папки больше 4 ГБ — в каталог бэкапа. Отменить можно в любой момент в разделе «Бэкап и восстановление».'
+    ScanBusyModuleElapsed = '[{0}/{1}] {2} · прошло {3:N0}с'
+    ScanAdminSupplement = 'Дополнительное сканирование с правами администратора (Defender / IFEO)…'
+    ConfirmRestorePoint = 'Создать точку восстановления системы перед очисткой (нужны права администратора, ~10–30 с)'
+    RpFailToast = 'Точка восстановления не создана: {0} (очистка продолжается, резервная копия доступна)'
+    RpCreatedToast = 'Точка восстановления системы создана'
+    CtxIgnore = 'Игнорировать этот элемент'
+    CtxOpenFolder = 'Открыть папку'
+    CtxCopySource = 'Копировать источник'
     Cancel = 'Отмена'
     ConfirmClean = 'Подтвердить очистку'
     BackupTitle = 'Бэкап и восстановление'
@@ -1459,21 +1568,24 @@ $script:GuiCats['ru'] = @{
     'Docker' = 'Docker'
     'WSL' = 'WSL'
     'BrowserExt' = 'Расширения браузеров'
+    'ShellExt' = 'Расширения оболочки'
+    'NetConfig' = 'Прокси-остатки'
     'CnVendor' = 'Программы китайских поставщиков'
     'DevTrash' = 'Кэши инструментов разработки'
 }
 
 $script:GuiScanRunspaceScript = @'
-param($ScriptPath, $Queue)
+param($ScriptPath, $Queue, $AdminSupplement)
 try {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $Queue.Enqueue(@{ Type = 'progress'; Text = 'init' })
     . $ScriptPath
     $mods = @($scanModules)
+    if ($AdminSupplement) { $mods = @($mods | Where-Object { $_.AdminExtra }) }
     $i = 0
     foreach ($m in $mods) {
         $i++
-        $Queue.Enqueue(@{ Type = 'progress'; Index = $i; Total = $mods.Count; Name = [string]$m.Name })
+        $Queue.Enqueue(@{ Type = 'progress'; Index = $i; Total = $mods.Count; Name = [string]$m.Name; Elapsed = [double]$sw.Elapsed.TotalSeconds })
         try { & $m.Fn } catch { }
     }
     $sw.Stop()
@@ -1498,7 +1610,7 @@ try {
 '@
 
 $script:GuiCleanRunspaceScript = @'
-param($ScriptPath, $Lang, $Queue, $FindingsJson)
+param($ScriptPath, $Lang, $Queue, $FindingsJson, $RestorePoint)
 try {
     . $ScriptPath
     $items = @()
@@ -1510,7 +1622,7 @@ try {
         param($ev)
         $Queue.Enqueue($ev)
     }
-    Remove-SelectedFindings -Selected $items -L $tbl -Progress $Progress
+    Remove-SelectedFindings -Selected $items -L $tbl -Progress $Progress -RestorePoint:([bool]$RestorePoint)
 } catch {
     $Queue.Enqueue(@{ Type = 'error'; Message = [string]$_.Exception.Message })
 }
@@ -2151,6 +2263,7 @@ $script:GuiXaml = @'
             </StackPanel>
           </Border>
           <TextBlock x:Name="TxtConfirmNote" Margin="0,8,0,0" Foreground="#4B5763" FontSize="12" TextWrapping="Wrap"/>
+          <CheckBox x:Name="ChkRestorePoint" Margin="0,10,0,0" Foreground="#3F4A55" FontSize="12"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="BtnCancelClean" Style="{StaticResource BtnStyle}" Margin="0,0,8,0"/>
             <Button x:Name="BtnConfirmClean" Style="{StaticResource BtnPrimaryStyle}"/>
@@ -2412,6 +2525,200 @@ function Sync-GuiFindings {
     }
 }
 
+# ── [v1.9.0-fix] 提权续扫：缓存上次扫描结果，新实例直接载入，只补扫管理员专属模块 ──
+function New-GuiRowFromFinding {
+    param($Finding, [hashtable]$IgnoreHash, [hashtable]$T)
+    $item = New-GuiRow
+    $item.Category = [string]$Finding.Category
+    $item.Severity = [string]$Finding.Severity
+    $item.Name = [string]$Finding.Name
+    $item.Target = [string]$Finding.Target
+    $item.Detail = [string]$Finding.Detail
+    $item.SizeMB = [double]$Finding.SizeMB
+    $item.RemoveKind = [string]$Finding.RemoveKind
+    $item.RemoveData = $Finding.RemoveData
+    $item.Source = [string]$Finding.Source
+    $item.Id = ([string]$Finding.Category + '|' + [string]$Finding.Name + '|' + [string]$Finding.Target)
+    $item.IsSelected = $false
+    $item.IsRemovable = ([string]$Finding.RemoveKind -ne 'None')
+    $item.CatLabel = (Get-GuiLangLabel ([string]$Finding.Category))
+    $item.KindLabel = (Get-GuiKindLabel ([string]$Finding.RemoveKind))
+    $item.NeedsAdmin = [bool](Test-FindingNeedsAdmin -Finding $Finding)
+    $item.SizeText = ([math]::Round([double]$Finding.SizeMB, 1)).ToString('0.#')
+    $item.SevLabel = ''
+    $item.SevBg = '#EEF2F6'
+    $item.SevFg = '#4A5560'
+    $item.RowTip = ''
+    $item.Ignored = $false
+    $sev = [string]$Finding.Severity
+    if ($sev -eq 'High') {
+        $item.SevLabel = $T.SevHigh
+        $item.SevBg = '#FDE8EC'
+        $item.SevFg = '#A3243D'
+    } elseif ($sev -eq 'Medium') {
+        $item.SevLabel = $T.SevMed
+        $item.SevBg = '#FDF1DF'
+        $item.SevFg = '#8A5308'
+    } else {
+        $item.SevLabel = $T.SevInfo
+        $item.SevBg = '#EEF2F6'
+        $item.SevFg = '#4A5560'
+    }
+    if (-not $item.IsRemovable) { $item.RowTip = $T.NotRemovableTip }
+    if ($IgnoreHash.ContainsKey([string]$item.Id)) { $item.Ignored = $true }
+    return $item
+}
+
+function Set-GuiItemsFromFindings {
+    param([object[]]$Findings)
+    $ignoreHash = @{}
+    foreach ($id in @(Get-IgnoreList)) { $ignoreHash[[string]$id] = $true }
+    $list = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($f in @($Findings)) {
+        if ($null -eq $f) { continue }
+        [void]$list.Add((New-GuiRowFromFinding -Finding $f -IgnoreHash $ignoreHash -T $script:GuiTextCur))
+    }
+    $script:GuiItems = $list
+}
+
+function Merge-GuiFindings {
+    param([object[]]$Findings)
+    $have = @{}
+    foreach ($it in $script:GuiItems) { $have[[string]$it.Id] = $true }
+    $ignoreHash = @{}
+    foreach ($id in @(Get-IgnoreList)) { $ignoreHash[[string]$id] = $true }
+    $added = 0
+    foreach ($f in @($Findings)) {
+        if ($null -eq $f) { continue }
+        $row = New-GuiRowFromFinding -Finding $f -IgnoreHash $ignoreHash -T $script:GuiTextCur
+        if (-not $have.ContainsKey([string]$row.Id)) {
+            [void]$script:GuiItems.Add($row)
+            $have[[string]$row.Id] = $true
+            $added++
+        }
+    }
+    return $added
+}
+
+function Restore-GuiFilterPrefs {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $gp = Get-GuiPrefs
+    $script:GuiFilterCat = ''
+    $wantCat = [string]$gp.Category
+    if ($wantCat) {
+        foreach ($it in $script:GuiItems) { if ([string]$it.Category -eq $wantCat -and -not $it.Ignored) { $script:GuiFilterCat = $wantCat; break } }
+    }
+    $script:GuiFilterSev = ''
+    $sevIdx = [int]$gp.Severity
+    if ($sevIdx -lt 0 -or $sevIdx -gt 3) { $sevIdx = 0 }
+    $refs['CmbSev'].SelectedIndex = $sevIdx
+    $refs['TxtSearch'].Text = [string]$gp.Search
+    $script:GuiSearch = ([string]$gp.Search).Trim().ToLowerInvariant()
+    $script:GuiSortKey = ''
+    $script:GuiSortAsc = $true
+    try { foreach ($c in $refs['ResultsGrid'].Columns) { $c.SortDirection = $null } } catch { }
+}
+
+function Save-GuiScanCacheForElevate {
+    # 已完成的扫描结果写入临时缓存并通过环境变量传给提权后的新实例；未扫描完 / 无结果返回 ''
+    param([bool]$IncludeSelection = $true)
+    if (-not $script:GuiScanned -or $null -eq $script:GuiItems) { return '' }
+    if ($null -ne $script:GuiJob) { return '' }
+    try {
+        $list = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($it in $script:GuiItems) {
+            $list.Add([pscustomobject]@{
+                Category = [string]$it.Category
+                Severity = [string]$it.Severity
+                Name = [string]$it.Name
+                Target = [string]$it.Target
+                Detail = [string]$it.Detail
+                SizeMB = [double]$it.SizeMB
+                RemoveKind = [string]$it.RemoveKind
+                RemoveData = $it.RemoveData
+                Source = [string]$it.Source
+            })
+        }
+        $selIds = @()
+        if ($IncludeSelection) {
+            foreach ($it in $script:GuiItems) { if ($it.IsSelected) { $selIds += [string]$it.Id } }
+        }
+        $obj = [pscustomobject]@{
+            Version = 1
+            SavedAt = (Get-Date).ToString('o')
+            Elapsed = [double]$script:GuiScanElapsed
+            SelectedIds = @($selIds)
+            Findings = @($list.ToArray())
+        }
+        $file = Join-Path ([IO.Path]::GetTempPath()) ('wintrash-gui-cache-' + [guid]::NewGuid().ToString('N') + '.json')
+        ($obj | ConvertTo-Json -Depth 8 -Compress) | Set-Content -LiteralPath $file -Encoding UTF8
+        $env:WINTRASH_GUI_CACHE = $file
+        return $file
+    } catch {
+        return ''
+    }
+}
+
+function Import-GuiScanCache {
+    param([string]$Path)
+    $raw = $null
+    try { $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $raw = $null }
+    try { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue } catch { }
+    $script:GuiCacheFile = ''
+    if ($null -eq $raw) { return $false }
+    try {
+        $arr = @($raw.Findings | Where-Object { $null -ne $_ })
+        Set-GuiItemsFromFindings -Findings $arr
+        $script:GuiScanElapsed = [double]$raw.Elapsed
+        $script:GuiCacheSelectedIds = @($raw.SelectedIds | Where-Object { $_ })
+        if (@($script:GuiCacheSelectedIds).Count -gt 0) {
+            $selHash = @{}
+            foreach ($id in $script:GuiCacheSelectedIds) { $selHash[[string]$id] = $true }
+            foreach ($it in $script:GuiItems) {
+                if ($it.IsRemovable -and $selHash.ContainsKey([string]$it.Id)) { $it.IsSelected = $true }
+            }
+        }
+        $script:GuiScanned = $true
+        Restore-GuiFilterPrefs
+        Update-GuiChips
+        Update-GuiTable
+        Update-GuiSelection
+        Update-GuiScanStats
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Start-GuiAdminSupplementScan {
+    # 提权后只补扫 AdminExtra 模块（Defender / IFEO），其余结果直接沿用缓存
+    if (-not (Test-IsAdmin)) { Start-GuiScan; return }
+    if ($null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $script:GuiScanProg = $null
+    Set-GuiBusy -Visible $true -Title $T.ScanBusyTitle -Log $T.ScanAdminSupplement
+    $job = Start-GuiBackground -ScriptText $script:GuiScanRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiQueue, $true)
+    $job.Type = 'scan-admin'
+    $script:GuiJob = $job
+}
+
+function Update-GuiScanProgressLive {
+    # 计时器每 120ms 调用一次：模块耗时按真实时间平滑刷新，而不是只在模块切换时跳一下
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    if ($null -eq $script:GuiScanProg) { return }
+    if ($null -eq $script:GuiJob) { return }
+    $jt = [string]$script:GuiJob.Type
+    if ($jt -ne 'scan' -and $jt -ne 'scan-admin') { return }
+    $T = $script:GuiTextCur
+    $fmt = [string]$T.ScanBusyModuleElapsed
+    if ([string]::IsNullOrEmpty($fmt)) { return }
+    $p = $script:GuiScanProg
+    $elapsed = [double]$p.Base + ([DateTime]::UtcNow - [DateTime]$p.At).TotalSeconds
+    $refs['TxtBusyLog'].Text = ($fmt -f [int]$p.Index, [int]$p.Total, [string]$p.Name, $elapsed)
+}
+
 function Update-GuiChips {
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
@@ -2451,6 +2758,27 @@ function Update-GuiTable {
         }
         [void]$filtered.Add($it)
     }
+    # [S6] 列头排序：点击列头按 严重度 / 名称 / 类别 / 目标 / 溯源 / 体积 / 处理方式 排序
+    $sortKey = [string]$script:GuiSortKey
+    if ($sortKey) {
+        $desc = -not [bool]$script:GuiSortAsc
+        $expr = switch ($sortKey) {
+            'Severity'   { { switch ([string]$_.Severity) { 'High' { 0 } 'Medium' { 1 } default { 2 } } } }
+            'Name'       { { ([string]$_.Name).ToLowerInvariant() } }
+            'Category'   { { ([string]$_.CatLabel).ToLowerInvariant() } }
+            'Target'     { { ([string]$_.Target).ToLowerInvariant() } }
+            'Source'     { { ([string]$_.Source).ToLowerInvariant() } }
+            'SizeMB'     { { [double]$_.SizeMB } }
+            'RemoveKind' { { ([string]$_.KindLabel).ToLowerInvariant() } }
+            default      { $null }
+        }
+        if ($null -ne $expr) {
+            $list = @($filtered.ToArray() | Sort-Object -Property @{ Expression = $expr; Descending = $desc })
+            $filtered = New-Object 'System.Collections.Generic.List[object]'
+            foreach ($x in $list) { [void]$filtered.Add($x) }
+        }
+    }
+    $script:GuiVisible = $filtered
     $grid.ItemsSource = $filtered
 }
 
@@ -2568,9 +2896,19 @@ function Update-GuiImpactBody {
 
 function Set-GuiSelectionAll {
     param([bool]$Select)
-    foreach ($it in $script:GuiItems) {
-        if ($it.Ignored -or -not $it.IsRemovable) { $it.IsSelected = $false; continue }
-        $it.IsSelected = $Select
+    # [S6] 全选只作用于「当前筛选后可见的行」；清空作用于全部（含被筛掉的）
+    if ($Select) {
+        $vis = $script:GuiVisible
+        if ($null -eq $vis) { $vis = $script:GuiItems }
+        foreach ($it in $script:GuiItems) {
+            if ($it.Ignored -or -not $it.IsRemovable) { $it.IsSelected = $false; continue }
+            $it.IsSelected = ($vis -contains $it)
+        }
+    } else {
+        foreach ($it in $script:GuiItems) {
+            if ($it.Ignored -or -not $it.IsRemovable) { $it.IsSelected = $false; continue }
+            $it.IsSelected = $false
+        }
     }
     # 差异3：C# 行模型靠 PropertyChanged 自动刷新勾选框；PSCustomObject 退路没有通知机制，
     # 必须让 DataGrid 重建单元格才能把新的 IsSelected 显示出来。
@@ -3298,6 +3636,8 @@ function Start-GuiScan {
     $T = $script:GuiTextCur
     Set-GuiBusy -Visible $true -Title $T.ScanBusyTitle -Log $T.ScanBusyPrep
     $script:GuiScanned = $false
+    $script:GuiScanProg = $null
+    $script:GuiCacheSelectedIds = @()
     $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
     Update-GuiChips
     Update-GuiTable
@@ -3309,7 +3649,7 @@ function Start-GuiScan {
 }
 
 function Start-GuiCleanJob {
-    param([object[]]$Items)
+    param([object[]]$Items, [bool]$RestorePoint = $false)
     if ($null -ne $script:GuiJob) { return }
     $T = $script:GuiTextCur
     $payload = New-Object 'System.Collections.Generic.List[object]'
@@ -3334,7 +3674,7 @@ function Start-GuiCleanJob {
         return
     }
     Set-GuiBusy -Visible $true -Title $T.CleanBusyTitle -Log $T.CleanBusyPrep
-    $job = Start-GuiBackground -ScriptText $script:GuiCleanRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue, $json)
+    $job = Start-GuiBackground -ScriptText $script:GuiCleanRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue, $json, [bool]$RestorePoint)
     $job.Type = 'clean'
     $script:GuiJob = $job
 }
@@ -3372,6 +3712,7 @@ function Show-GuiConfirm {
     $refs['TxtConfirmBackupLabel'].Text = $T.ConfirmBackup
     $refs['TxtConfirmBackupPath'].Text = 'WinTrashBackups' + [IO.Path]::DirectorySeparatorChar + (Get-Date -Format 'yyyyMMdd_HHmmss')
     $refs['TxtConfirmNote'].Text = $T.ConfirmNote
+    $refs['ChkRestorePoint'].Content = $T.ConfirmRestorePoint
     $refs['ConfirmOverlay'].Visibility = [System.Windows.Visibility]::Visible
 }
 
@@ -3379,6 +3720,7 @@ function Confirm-GuiClean {
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
     $T = $script:GuiTextCur
+    $wantRestorePoint = ($refs['ChkRestorePoint'].IsChecked -eq $true)
     $refs['ConfirmOverlay'].Visibility = [System.Windows.Visibility]::Collapsed
     if ($null -ne $script:GuiJob) { return }
     $sel = @(Get-GuiSelectedItems)
@@ -3386,6 +3728,7 @@ function Confirm-GuiClean {
     $adminSel = @()
     foreach ($it in $sel) { if ($it.NeedsAdmin) { $adminSel += $it } }
     if (-not (Test-IsAdmin) -and $adminSel.Count -gt 0) {
+        $cacheFile = ''
         try {
             $dir = Join-Path $script:GuiRoot 'WinTrashBackups'
             if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -3393,32 +3736,44 @@ function Confirm-GuiClean {
             foreach ($it in $adminSel) { $ids += [string]$it.Id }
             $file = Join-Path $dir 'pending-clean.json'
             ConvertTo-Json -InputObject @($ids) | Set-Content -LiteralPath $file -Encoding UTF8
+            # 已扫完的结果带过去：提权后不再重扫全量，只补扫管理员专属模块
+            $cacheFile = Save-GuiScanCacheForElevate -IncludeSelection $false
             $exe = (Get-Process -Id $PID).Path
             $argList = @()
             if ((Split-Path $exe -Leaf) -match '^pwsh') { $argList += '-STA' }
             $argList += @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script:GuiSelfPath + '"'), '-Action', 'gui', '-Language', $script:GuiLang)
+            if ($cacheFile) { $argList += @('-GuiCachePath', ('"' + $cacheFile + '"')) }
             Start-Process -FilePath $exe -Verb RunAs -ArgumentList $argList | Out-Null
             Show-GuiToast ($T.ElevateAsk -f $adminSel.Count) 4
             $script:GuiWindow.Close()
         } catch {
+            if ($cacheFile) { try { Remove-Item -LiteralPath $cacheFile -Force -ErrorAction SilentlyContinue } catch { } }
             Show-GuiToast ($T.ElevateFail -f $_.Exception.Message) 5
+        } finally {
+            Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
         }
         return
     }
-    Start-GuiCleanJob -Items $sel
+    Start-GuiCleanJob -Items $sel -RestorePoint $wantRestorePoint
 }
 
 function Start-GuiElevate {
     $T = $script:GuiTextCur
+    $cacheFile = ''
     try {
+        $cacheFile = Save-GuiScanCacheForElevate -IncludeSelection $true
         $exe = (Get-Process -Id $PID).Path
         $argList = @()
         if ((Split-Path $exe -Leaf) -match '^pwsh') { $argList += '-STA' }
         $argList += @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script:GuiSelfPath + '"'), '-Action', 'gui', '-Language', $script:GuiLang)
+        if ($cacheFile) { $argList += @('-GuiCachePath', ('"' + $cacheFile + '"')) }
         Start-Process -FilePath $exe -Verb RunAs -ArgumentList $argList | Out-Null
         $script:GuiWindow.Close()
     } catch {
+        if ($cacheFile) { try { Remove-Item -LiteralPath $cacheFile -Force -ErrorAction SilentlyContinue } catch { } }
         [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.ElevateFail -f $_.Exception.Message), $T.Title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+    } finally {
+        Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
     }
 }
 
@@ -3535,6 +3890,58 @@ function Check-GuiPendingClean {
     if ($count -gt 0) { Show-GuiConfirm }
 }
 
+# [S6] 右键「打开所在目录」：把一条发现的 Target / RemoveData 解析成可打开的本地位置
+function Get-GuiOpenLocation {
+    param($Item)
+    if ($null -eq $Item) { return $null }
+    $target = [string]$Item.Target
+    $rd = $Item.RemoveData
+    # 1) 文件 / 目录类：优先 RemoveData.Path
+    if ($null -ne $rd) {
+        $p = ''
+        try { if ($rd.Path) { $p = [string]$rd.Path } } catch { }
+        if ($p -and (Test-Path -LiteralPath $p)) {
+            if (Test-Path -LiteralPath $p -PathType Container) { return @{ Kind = 'folder'; Path = $p } }
+            return @{ Kind = 'select'; Path = $p }
+        }
+    }
+    # 2) Target 本身是文件或目录
+    if ($target -match '^[A-Za-z]:\\' -or $target.StartsWith('\\')) {
+        $t = $target.Trim('"')
+        if (Test-Path -LiteralPath $t) {
+            if (Test-Path -LiteralPath $t -PathType Container) { return @{ Kind = 'folder'; Path = $t } }
+            return @{ Kind = 'select'; Path = $t }
+        }
+        $parent = Split-Path $t -Parent -ErrorAction SilentlyContinue
+        if ($parent -and (Test-Path -LiteralPath $parent)) { return @{ Kind = 'folder'; Path = $parent } }
+        return $null
+    }
+    # 3) 注册表类：RemoveData 里的注册表路径或 Target 本身（去掉末尾注释括号）
+    $regPath = ''
+    if ($null -ne $rd) {
+        try {
+            if ($rd.PSPath) { $regPath = [string]$rd.PSPath }
+            elseif ($rd.Paths) { $first = @($rd.Paths)[0]; if ($first) { $regPath = [string]$first } }
+        } catch { }
+    }
+    if (-not $regPath -and $target -match '^(HKLM:|HKCU:|HKCR:|HKU:|Registry::|Microsoft\.PowerShell\.Core\\Registry::)') {
+        $regPath = ($target -replace '\s+\([^)]*\)\s*$', '')
+    }
+    if ($regPath) {
+        $exePath = (ConvertTo-RegExePath -PSPath $regPath) -replace '\s+\([^)]*\)\s*$', ''
+        $hivePs = $regPath -replace '^Registry::', '' -replace '^Microsoft\.PowerShell\.Core\\Registry::', ''
+        $hivePs = $hivePs -replace '^HKEY_LOCAL_MACHINE\\', 'HKLM:\' -replace '^HKEY_CURRENT_USER\\', 'HKCU:\'
+        try {
+            if (-not (Test-Path -Path $hivePs)) {
+                $cut = $hivePs.LastIndexOf('\')
+                if ($cut -gt 0) { $hivePs = $hivePs.Substring(0, $cut) }
+            }
+        } catch { }
+        return @{ Kind = 'reg'; Path = $exePath }
+    }
+    return $null
+}
+
 function Initialize-GuiGrid {
     param($Window, [hashtable]$T)
     $grid = $Window.FindName('ResultsGrid')
@@ -3553,20 +3960,22 @@ function Initialize-GuiGrid {
     $sizeX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="#3D4854"/></DataTemplate>'
     $kindX = '<DataTemplate ' + $ns + '><TextBlock Text="{Binding KindLabel}" ToolTip="{Binding KindLabel}" Margin="8,0" VerticalAlignment="Center" FontSize="11.5" Foreground="#3D4854" TextTrimming="CharacterEllipsis"/></DataTemplate>'
     $cols = @(
-        @{ H = ''; W = 34; X = $checkX; Star = $false; RO = $false },
-        @{ H = $T.ColSev; W = 60; X = $sevX; Star = $false; RO = $true },
-        @{ H = $T.ColName; W = 140; X = $nameX; Star = $false; RO = $true },
-        @{ H = $T.ColCat; W = 86; X = $catX; Star = $false; RO = $true },
-        @{ H = $T.ColTarget; W = 150; X = $targetX; Star = $true; RO = $true },
-        @{ H = $T.ColSource; W = 150; X = $sourceX; Star = $false; RO = $true },
-        @{ H = $T.ColSize; W = 58; X = $sizeX; Star = $false; RO = $true },
-        @{ H = $T.ColKind; W = 92; X = $kindX; Star = $false; RO = $true }
+        @{ H = ''; W = 34; X = $checkX; Star = $false; RO = $false; Key = '' },
+        @{ H = $T.ColSev; W = 60; X = $sevX; Star = $false; RO = $true; Key = 'Severity' },
+        @{ H = $T.ColName; W = 140; X = $nameX; Star = $false; RO = $true; Key = 'Name' },
+        @{ H = $T.ColCat; W = 86; X = $catX; Star = $false; RO = $true; Key = 'Category' },
+        @{ H = $T.ColTarget; W = 150; X = $targetX; Star = $true; RO = $true; Key = 'Target' },
+        @{ H = $T.ColSource; W = 150; X = $sourceX; Star = $false; RO = $true; Key = 'Source' },
+        @{ H = $T.ColSize; W = 58; X = $sizeX; Star = $false; RO = $true; Key = 'SizeMB' },
+        @{ H = $T.ColKind; W = 92; X = $kindX; Star = $false; RO = $true; Key = 'RemoveKind' }
     )
     foreach ($cd in $cols) {
         $col = New-Object System.Windows.Controls.DataGridTemplateColumn
         $col.Header = $cd.H
         $col.CellTemplate = [System.Windows.Markup.XamlReader]::Parse($cd.X)
         $col.IsReadOnly = [bool]$cd.RO
+        # [S6] 列头排序：SortMemberPath 作为排序键，真正的排序在 Sorting 事件里手工做
+        if ($cd.Key) { $col.SortMemberPath = $cd.Key } else { $col.CanUserSort = $false }
         if ($cd.Star) {
             $col.Width = [System.Windows.Controls.DataGridLength]::new([double]1, [System.Windows.Controls.DataGridLengthUnitType]::Star)
             $col.MinWidth = 150
@@ -3577,6 +3986,103 @@ function Initialize-GuiGrid {
         }
         $grid.Columns.Add($col)
     }
+    # [S6] 列头排序：点同一列 asc -> desc -> 取消排序（恢复扫描顺序）
+    $grid.add_Sorting({
+        param($s, $e)
+        $e.Handled = $true
+        $key = [string]$e.Column.SortMemberPath
+        if (-not $key) { return }
+        if ([string]$script:GuiSortKey -eq $key) {
+            if ($script:GuiSortAsc) { $script:GuiSortAsc = $false } else { $script:GuiSortKey = '' }
+        } else {
+            $script:GuiSortKey = $key
+            $script:GuiSortAsc = $true
+        }
+        $g = $script:GuiRefs['ResultsGrid']
+        foreach ($c in $g.Columns) { $c.SortDirection = $null }
+        if ([string]$script:GuiSortKey) {
+            $dir = if ($script:GuiSortAsc) { [System.ComponentModel.ListSortDirection]::Ascending } else { [System.ComponentModel.ListSortDirection]::Descending }
+            $e.Column.SortDirection = $dir
+        }
+        Update-GuiTable
+    })
+    # [S6] 结果行右键菜单：忽略此项 / 打开所在目录 / 复制溯源
+    $menu = New-Object System.Windows.Controls.ContextMenu
+    $miIgnore = New-Object System.Windows.Controls.MenuItem
+    $miIgnore.Header = [string]$T.CtxIgnore
+    $miIgnore.Add_Click({
+        $g = $script:GuiRefs['ResultsGrid']
+        $it = $g.SelectedItem
+        if ($null -eq $it) { return }
+        try {
+            Add-ToIgnoreList -Ids @([string]$it.Id)
+            Refresh-GuiIgnoreState
+            Update-GuiIgnoreList
+        } catch { }
+    })
+    [void]$menu.Items.Add($miIgnore)
+    $miOpen = New-Object System.Windows.Controls.MenuItem
+    $miOpen.Header = [string]$T.CtxOpenFolder
+    $miOpen.Add_Click({
+        $g = $script:GuiRefs['ResultsGrid']
+        $it = $g.SelectedItem
+        if ($null -eq $it) { return }
+        $loc = Get-GuiOpenLocation -Item $it
+        if (-not $loc) { return }
+        try {
+            if ($loc.Kind -eq 'folder') {
+                Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + [string]$loc.Path + '"') | Out-Null
+            } elseif ($loc.Kind -eq 'select') {
+                Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + [string]$loc.Path + '"') | Out-Null
+            } elseif ($loc.Kind -eq 'reg') {
+                Start-Process -FilePath 'regedit.exe' -ArgumentList ('"' + [string]$loc.Path + '"') | Out-Null
+            }
+        } catch { }
+    })
+    [void]$menu.Items.Add($miOpen)
+    $miCopy = New-Object System.Windows.Controls.MenuItem
+    $miCopy.Header = [string]$T.CtxCopySource
+    $miCopy.Add_Click({
+        $g = $script:GuiRefs['ResultsGrid']
+        $it = $g.SelectedItem
+        if ($null -eq $it) { return }
+        $lines = @(
+            [string]$it.Name,
+            [string]$it.CatLabel,
+            [string]$it.Target,
+            [string]$it.Detail,
+            [string]$it.Source,
+            ('RemoveKind: ' + [string]$it.RemoveKind)
+        )
+        try { [System.Windows.Clipboard]::SetText([string]::Join([Environment]::NewLine, $lines)) } catch { }
+    })
+    [void]$menu.Items.Add($miCopy)
+    $menu.Add_Opened({
+        $g = $script:GuiRefs['ResultsGrid']
+        $it = $g.SelectedItem
+        foreach ($mi in $g.ContextMenu.Items) { $mi.IsEnabled = ($null -ne $it) }
+        if ($null -ne $it) {
+            $openMi = $g.ContextMenu.Items[1]
+            $openMi.IsEnabled = [bool](Get-GuiOpenLocation -Item $it)
+        }
+    })
+    $grid.ContextMenu = $menu
+    # 右键点到哪一行就选中哪一行（WPF 默认不选中）；点空白处清掉选中，避免误操作旧行
+    $grid.AddHandler([System.Windows.UIElement]::PreviewMouseRightButtonDownEvent, [System.Windows.Input.MouseButtonEventHandler]{
+        param($s, $e)
+        $g = $script:GuiRefs['ResultsGrid']
+        if ($null -eq $g) { return }
+        $g.SelectedItem = $null
+        try {
+            $dep = $e.OriginalSource
+            $guard = 0
+            while ($null -ne $dep -and -not ($dep -is [System.Windows.Controls.DataGridRow]) -and $guard -lt 30) {
+                $dep = [System.Windows.Media.VisualTreeHelper]::GetParent($dep)
+                $guard++
+            }
+            if ($dep -is [System.Windows.Controls.DataGridRow]) { $g.SelectedItem = $dep.Item }
+        } catch { }
+    }, $true)
     $grid.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
         param($s, $e)
         # 差异1：Click 是冒泡事件，sender 是挂着处理器的 DataGrid，真正的 CheckBox 在 OriginalSource。
@@ -3654,11 +4160,31 @@ function Show-GuiWindowOnce {
     $script:GuiView = 'scan'
     $script:GuiScanElapsed = 0.0
     $script:GuiScanned = $false
+    $script:GuiScanProg = $null
+    $script:GuiCacheSelectedIds = @()
+    $script:GuiCacheFile = ''
+    # 命令行参数优先（提权子进程一定能拿到），环境变量仅作同进程兜底
+    if ($script:GuiCacheArg -and (Test-Path -LiteralPath $script:GuiCacheArg)) { $script:GuiCacheFile = $script:GuiCacheArg }
+    $script:GuiCacheArg = ''
+    if (-not $script:GuiCacheFile) {
+        $cacheEnv = [string]$env:WINTRASH_GUI_CACHE
+        if ($cacheEnv -and (Test-Path -LiteralPath $cacheEnv)) { $script:GuiCacheFile = $cacheEnv }
+    }
+    Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
+    $script:GuiSortKey = ''
+    $script:GuiSortAsc = $true
+    $script:GuiVisible = $null
     $script:GuiReload = $false
     $script:GuiReloadLang = $Lang
+    $guiPrefs = Get-GuiPrefs
 
     $window = [System.Windows.Markup.XamlReader]::Parse($script:GuiXaml)
     $script:GuiWindow = $window
+    try {
+        if ([double]$guiPrefs.Width -ge 720) { $window.Width = [double]$guiPrefs.Width }
+        if ([double]$guiPrefs.Height -ge 480) { $window.Height = [double]$guiPrefs.Height }
+        if ([bool]$guiPrefs.Maximized) { $window.WindowState = [System.Windows.WindowState]::Maximized }
+    } catch { }
 
     $refNames = @('TxtSubtitle', 'TxtVersion', 'AdminBanner', 'TxtAdminBanner', 'BtnElevate', 'TxtSideFoot',
         'NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSchedule', 'NavSettings',
@@ -3677,11 +4203,16 @@ function Show-GuiWindowOnce {
         'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'TxtDisabled',
         'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
         'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
-        'ConfirmOverlay', 'TxtConfirmTitle', 'TxtConfirmSummary', 'TxtConfirmList', 'TxtConfirmBackupLabel', 'TxtConfirmBackupPath', 'TxtConfirmNote', 'BtnCancelClean', 'BtnConfirmClean',
+        'ConfirmOverlay', 'TxtConfirmTitle', 'TxtConfirmSummary', 'TxtConfirmList', 'TxtConfirmBackupLabel', 'TxtConfirmBackupPath', 'TxtConfirmNote', 'ChkRestorePoint', 'BtnCancelClean', 'BtnConfirmClean',
         'Toast', 'TxtToast')
     $refs = @{}
     foreach ($n in $refNames) { $refs[$n] = $window.FindName($n) }
     $script:GuiRefs = $refs
+    # [S6] 确认面板的「先创建还原点」勾选：沿用上次选择（默认不勾）
+    if ($null -ne $refs['ChkRestorePoint']) {
+        $refs['ChkRestorePoint'].Content = [string]$T.ConfirmRestorePoint
+        $refs['ChkRestorePoint'].IsChecked = [bool]$guiPrefs.RestorePoint
+    }
 
     # [WinTrash-CN][B5] đặt font theo ngôn ngữ (Ja/Ko/zh-TW cần font CJK tương ứng)
     try {
@@ -3876,7 +4407,10 @@ function Show-GuiWindowOnce {
     })
     $script:GuiTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:GuiTimer.Interval = [TimeSpan]::FromMilliseconds(120)
-    $script:GuiTimer.Add_Tick({ Update-GuiQueue })
+    $script:GuiTimer.Add_Tick({
+        Update-GuiQueue
+        Update-GuiScanProgressLive
+    })
     $script:GuiTimer.Start()
 
     $window.Add_Loaded({
@@ -3884,10 +4418,35 @@ function Show-GuiWindowOnce {
         Update-GuiView
         Update-GuiScanStats
         Update-GuiSelection
-        Start-GuiScan
+        if ($script:GuiCacheFile) {
+            if (Import-GuiScanCache -Path $script:GuiCacheFile) {
+                Start-GuiAdminSupplementScan
+            } else {
+                Start-GuiScan
+            }
+        } else {
+            Start-GuiScan
+        }
     })
     $window.Add_Closing({
         param($s, $e)
+        # [S6] 关闭时记住窗口尺寸 / 当前筛选 / 还原点勾选
+        try {
+            if ($null -ne $script:GuiRefs) {
+                $w = $script:GuiWindow
+                $isMax = ($w.WindowState -eq [System.Windows.WindowState]::Maximized)
+                $rw = if ($isMax -and $w.RestoreBounds.Width -gt 0) { $w.RestoreBounds.Width } else { $w.ActualWidth }
+                $rh = if ($isMax -and $w.RestoreBounds.Height -gt 0) { $w.RestoreBounds.Height } else { $w.ActualHeight }
+                $ck = $script:GuiRefs['ChkRestorePoint']
+                Save-GuiPrefs @{
+                    Width = $rw; Height = $rh; Maximized = $isMax
+                    Search = [string]$script:GuiRefs['TxtSearch'].Text
+                    Severity = [int]$script:GuiRefs['CmbSev'].SelectedIndex
+                    Category = [string]$script:GuiFilterCat
+                    RestorePoint = ($null -ne $ck -and $ck.IsChecked -eq $true)
+                }
+            }
+        } catch { }
         if ($script:GuiTimer) { $script:GuiTimer.Stop() }
         if ($script:GuiToastTimer) { $script:GuiToastTimer.Stop() }
         if ($script:GuiJob) {
@@ -3917,71 +4476,63 @@ function Update-GuiQueue {
         if ($null -eq $ev) { continue }
         $type = [string]$ev.Type
         if ($type -eq 'progress') {
-            $refs['TxtBusyLog'].Text = ($T.ScanBusyModule -f [int]$ev.Index, [int]$ev.Total, [string]$ev.Name)
-            $refs['BusyProgress'].Value = (100.0 * [double]$ev.Index / [double][math]::Max(1, [int]$ev.Total))
+            if ($null -eq $ev.Index) { continue }   # 'init' 事件没有 Index
+            $idx = [int]$ev.Index
+            $tot = [int]$ev.Total
+            $nm = [string]$ev.Name
+            if ($null -ne $ev.Elapsed) {
+                # 记录模块起始时刻：Update-GuiScanProgressLive 用 120ms 计时器平滑刷新已用秒数
+                $script:GuiScanProg = @{ Index = $idx; Total = $tot; Name = $nm; Base = [double]$ev.Elapsed; At = [DateTime]::UtcNow }
+                $refs['TxtBusyLog'].Text = ($T.ScanBusyModuleElapsed -f $idx, $tot, $nm, [double]$ev.Elapsed)
+            } else {
+                $refs['TxtBusyLog'].Text = ($T.ScanBusyModule -f $idx, $tot, $nm)
+            }
+            $refs['BusyProgress'].Value = (100.0 * [double]$idx / [double][math]::Max(1, $tot))
         } elseif ($type -eq 'scan-done') {
             $arr = @($ev.Findings)
-            $script:GuiScanElapsed = [double]$ev.Seconds
-            $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
-            $ignoreHash = @{}
-            foreach ($id in @(Get-IgnoreList)) { $ignoreHash[[string]$id] = $true }
-            foreach ($f in $arr) {
-                $item = New-GuiRow
-                $item.Category = [string]$f.Category
-                $item.Severity = [string]$f.Severity
-                $item.Name = [string]$f.Name
-                $item.Target = [string]$f.Target
-                $item.Detail = [string]$f.Detail
-                $item.SizeMB = [double]$f.SizeMB
-                $item.RemoveKind = [string]$f.RemoveKind
-                $item.RemoveData = $f.RemoveData
-                $item.Source = [string]$f.Source
-                $item.Id = ([string]$f.Category + '|' + [string]$f.Name + '|' + [string]$f.Target)
-                $item.IsSelected = $false
-                $item.IsRemovable = ([string]$f.RemoveKind -ne 'None')
-                $item.CatLabel = (Get-GuiLangLabel ([string]$f.Category))
-                $item.KindLabel = (Get-GuiKindLabel ([string]$f.RemoveKind))
-                $item.NeedsAdmin = [bool](Test-FindingNeedsAdmin -Finding $f)
-                $item.SizeText = ([math]::Round([double]$f.SizeMB, 1)).ToString('0.#')
-                $item.SevLabel = ''
-                $item.SevBg = '#EEF2F6'
-                $item.SevFg = '#4A5560'
-                $item.RowTip = ''
-                $item.Ignored = $false
-                $sev = [string]$f.Severity
-                if ($sev -eq 'High') {
-                    $item.SevLabel = $T.SevHigh
-                    $item.SevBg = '#FDE8EC'
-                    $item.SevFg = '#A3243D'
-                } elseif ($sev -eq 'Medium') {
-                    $item.SevLabel = $T.SevMed
-                    $item.SevBg = '#FDF1DF'
-                    $item.SevFg = '#8A5308'
-                } else {
-                    $item.SevLabel = $T.SevInfo
-                    $item.SevBg = '#EEF2F6'
-                    $item.SevFg = '#4A5560'
+            $script:GuiScanProg = $null
+            $isAdminSup = ($null -ne $script:GuiJob -and [string]$script:GuiJob.Type -eq 'scan-admin')
+            if ($isAdminSup) {
+                # 提权后的补充扫描：只合并新发现，保留缓存里的筛选 / 排序 / 选择
+                [void](Merge-GuiFindings -Findings $arr)
+                $script:GuiScanElapsed = [double]$script:GuiScanElapsed + [double]$ev.Seconds
+                if (@($script:GuiCacheSelectedIds).Count -gt 0) {
+                    $selHash = @{}
+                    foreach ($id in $script:GuiCacheSelectedIds) { $selHash[[string]$id] = $true }
+                    foreach ($it in $script:GuiItems) {
+                        if ($it.IsRemovable -and $selHash.ContainsKey([string]$it.Id)) { $it.IsSelected = $true }
+                    }
                 }
-                if (-not $item.IsRemovable) { $item.RowTip = $T.NotRemovableTip }
-                if ($ignoreHash.ContainsKey([string]$item.Id)) { $item.Ignored = $true }
-                [void]$script:GuiItems.Add($item)
+                $script:GuiCacheSelectedIds = @()
+                if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
+                Set-GuiBusy -Visible $false
+                Update-GuiChips
+                Update-GuiTable
+                Update-GuiSelection
+                Update-GuiScanStats
+                Show-GuiToast ($T.ScanDoneToast -f $script:GuiItems.Count, $script:GuiScanElapsed)
+                if ($script:GuiView -eq 'health') { Update-GuiHealth }
+                Check-GuiPendingClean
+            } else {
+                $script:GuiScanElapsed = [double]$ev.Seconds
+                Set-GuiItemsFromFindings -Findings $arr
+                Restore-GuiFilterPrefs
+                $script:GuiScanned = $true
+                Update-GuiChips
+                Update-GuiTable
+                Update-GuiSelection
+                Update-GuiScanStats
+                if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
+                Set-GuiBusy -Visible $false
+                Update-GuiSelection
+                Show-GuiToast ($T.ScanDoneToast -f $script:GuiItems.Count, $script:GuiScanElapsed)
+                if ($script:GuiView -eq 'health') { Update-GuiHealth }
+                Check-GuiPendingClean
             }
-            $script:GuiFilterCat = ''
-            $script:GuiFilterSev = ''
-            $refs['CmbSev'].SelectedIndex = 0
-            $refs['TxtSearch'].Text = ''
-            $script:GuiSearch = ''
-            $script:GuiScanned = $true
-            Update-GuiChips
-            Update-GuiTable
-            Update-GuiSelection
-            Update-GuiScanStats
-            if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
-            Set-GuiBusy -Visible $false
-            Update-GuiSelection
-            Show-GuiToast ($T.ScanDoneToast -f $script:GuiItems.Count, $script:GuiScanElapsed)
-            if ($script:GuiView -eq 'health') { Update-GuiHealth }
-            Check-GuiPendingClean
+        } elseif ($type -eq 'rp-ok') {
+            Show-GuiToast ([string]$T.RpCreatedToast) 3
+        } elseif ($type -eq 'rp-failed') {
+            Show-GuiToast ($T.RpFailToast -f [string]$ev.Message) 5
         } elseif ($type -eq 'clean-ok') {
             $refs['TxtBusyLog'].Text = ($T.CleanBusyItem -f [int]$ev.Index, [int]$ev.Total, [string]$ev.Category, [string]$ev.Name)
             $refs['BusyProgress'].Value = (100.0 * [double]$ev.Index / [double][math]::Max(1, [int]$ev.Total))
@@ -4017,6 +4568,7 @@ function Update-GuiQueue {
             Update-GuiSnapshots
         } elseif ($type -eq 'error') {
             $msg = [string]$ev.Message
+            $script:GuiScanProg = $null
             if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
             Set-GuiBusy -Visible $false
             Show-GuiToast ($T.ErrorToast -f $msg) 5

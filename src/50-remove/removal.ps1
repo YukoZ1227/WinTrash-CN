@@ -1,7 +1,7 @@
 # ════════════════════════ REMOVAL ENGINE ════════════════════════
 
 function Remove-SelectedFindings {
-    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null)
+    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
     Add-Type -AssemblyName Microsoft.VisualBasic
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backupDir = Join-Path $PSScriptRoot "WinTrashBackups\$timestamp"
@@ -11,6 +11,17 @@ function Remove-SelectedFindings {
     try {
         [void](Save-SnapshotState -Root $snapRoot -Label 'pre-clean' -Items @($Selected) -Note $timestamp)
     } catch { }
+    # [S4] 清理前系统还原点（opt-in）：早于任何实际改动；失败只警告、绝不阻断清理
+    if ($RestorePoint) {
+        $rp = Invoke-PreCleanRestorePoint
+        if ($rp.Ok) {
+            Write-Host '  √ 已创建系统还原点（WinTrash 清理前）' -ForegroundColor Green
+            if ($null -ne $Progress) { & $Progress @{ Type = 'rp-ok' } }
+        } else {
+            Write-Host ('  ! 系统还原点未创建：' + $rp.Message + ' —— 清理继续（备份与快照仍可恢复）') -ForegroundColor Yellow
+            if ($null -ne $Progress) { & $Progress @{ Type = 'rp-failed'; Message = [string]$rp.Message } }
+        }
+    }
     $log = [System.Collections.Generic.List[string]]::new()
     $ok = 0; $fail = 0
     $isAdmin = Test-IsAdmin
@@ -98,6 +109,21 @@ function Remove-SelectedFindings {
                         $safe = ($f.Name -replace '[^\w\.-]', '_')
                         & reg.exe export $regExe (Join-Path $backupDir "regval_$idx`_$safe.reg") 2>$null /y | Out-Null
                         Remove-ItemProperty -Path $f.RemoveData.PSPath -Name $f.RemoveData.Value -Force -ErrorAction Stop
+                    }
+                }
+                'RegValues' {
+                    # 一次删同一个键下的多个值（如 ProxyEnable + ProxyServer）：先整键导出备份，再逐个删
+                    $existingVals = @()
+                    foreach ($vn in @($f.RemoveData.Values)) {
+                        if ($null -ne (Get-ItemProperty -Path $f.RemoveData.PSPath -Name $vn -ErrorAction SilentlyContinue)) { $existingVals += [string]$vn }
+                    }
+                    if ($existingVals.Count -gt 0) {
+                        $regExe = ConvertTo-RegExePath -PSPath $f.RemoveData.PSPath
+                        $safe = ($f.Name -replace '[^\w\.-]', '_')
+                        & reg.exe export $regExe (Join-Path $backupDir "regvals_$idx`_$safe.reg") 2>$null /y | Out-Null
+                        foreach ($vn in $existingVals) {
+                            Remove-ItemProperty -Path $f.RemoveData.PSPath -Name $vn -Force -ErrorAction Stop
+                        }
                     }
                 }
                 'RegKey' {

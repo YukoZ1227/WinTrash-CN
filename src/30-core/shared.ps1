@@ -186,6 +186,39 @@ function Test-PathSafe {
     }
 }
 
+function Invoke-PreCleanRestorePoint {
+    # [S4] 清理前创建系统还原点（opt-in：只有用户明确勾选 / 传 -RestorePoint 才调用）。
+    # 绝不抛错、绝不阻断清理：系统保护关闭 / 24h 频率限制 / 非管理员 -> 返回 WasFail 让调用方只警告。
+    # 返回 @{ Ok = bool; Skipped = bool; Message = string }
+    param([string]$Description = '')
+    if (-not (Test-IsAdmin)) {
+        return @{ Ok = $false; Skipped = $true; Message = '非管理员权限，无法创建系统还原点' }
+    }
+    if ([string]::IsNullOrWhiteSpace($Description)) {
+        $Description = ('WinTrash 清理前 ({0})' -f (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+    }
+    try {
+        $cmd = Get-Command Checkpoint-Computer -ErrorAction SilentlyContinue
+        if ($null -ne $cmd) {
+            Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
+        } else {
+            # pwsh 7 等环境下没有 Checkpoint-Computer -> 借 Windows PowerShell 5.1 执行一次（仅勾选时走这里）
+            $descEsc = $Description.Replace("'", "''")
+            $ps5 = Join-Path (Get-SafeFolderPath -Name 'SystemRoot') 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            if (-not (Test-Path -LiteralPath $ps5)) { $ps5 = 'powershell.exe' }
+            $out = & $ps5 -NoProfile -ExecutionPolicy Bypass -Command ("Checkpoint-Computer -Description '{0}' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop" -f $descEsc) 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                $msg = (($out | Out-String).Trim() -replace '\s+', ' ')
+                if (-not $msg) { $msg = 'Checkpoint-Computer 退出码 ' + $LASTEXITCODE }
+                throw $msg
+            }
+        }
+        return @{ Ok = $true; Skipped = $false; Message = '' }
+    } catch {
+        return @{ Ok = $false; Skipped = $false; Message = [string]$_.Exception.Message }
+    }
+}
+
 function Get-RawRegValue {
     param([string]$Hive, [string]$SubKey, [string]$ValueName)
     $root = if ($Hive -eq 'HKLM') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }

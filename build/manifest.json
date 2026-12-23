@@ -24,6 +24,8 @@
   "src/40-scan/WSL.ps1",
   "src/40-scan/BrowserExt.ps1",
   "src/40-scan/CnVendor.ps1",
+  "src/40-scan/ShellExt.ps1",
+  "src/40-scan/NetConfig.ps1",
   "src/45-dev/devscan.ps1",
   "src/50-remove/removal.ps1",
   "src/40-scan/_registry.ps1",
