@@ -1,6 +1,7 @@
 # 构建与对照
 dist/
 reference/
+.workbuddy/
 
 # 运行时产物（用户数据，绝不入库）
 ScanHistory/
