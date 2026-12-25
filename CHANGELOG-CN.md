@@ -2,6 +2,63 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.9.1] - 2026-12-24
+
+阶段 v1.9.1 拓展包：规则编辑器 + schema v2（S5）、启动项安全审计（M2）、备份治理（M8）、定向厂商清理（M10）。四项均按「只读报告 / 用户确认 / 不自动删除」原则落地；默认全量扫描仍只跑原有 22 个模块，耗时与 v1.9.0 持平。
+
+### 新增
+
+- **S5 规则编辑器 + `wintrash.cn-rules.json` schema v2**
+  - GUI 新增第 10 个视图「规则」（位于「忽略」与「导出」之间）：左列厂商列表（内置只读 + 自定义 / 覆盖 / 禁用项；禁用项标注「已禁用」），右列厂商 ID / 显示名 / 在场判定（`namePatterns`、`folders`、`registryKeys` 分号分隔，支持 `；` 与换行）+ 规则表（类型 / Hive / 路径 / 名称 / 严重度 / 备注）；按钮：保存 / 试跑 / 转为 v2 / 重新载入 / 新建厂商 / 复制为自定义 / 删除 / 启用·禁用 / 增删规则行。
+  - **schema v2 = 与内置合并**：同名厂商覆盖内置、新厂商追加、`disabled` 数组（或厂商对象 `disabled: true`）禁用内置；编辑器保存只写「自定义 / 覆盖 / 禁用」部分（未编辑的内置项不写盘，按内容指纹判断是否被编辑过）。`"replace": true` 仍保留整体替换语义。
+  - **schema 1 只读兼容**：旧「整体替换」文件仍按旧语义加载，编辑器只读展示并提供「转为 v2」，转换后按内置重建并补回未出现在文件中的内置厂商。
+  - **11 种规则类型**：`folder` / `file` / `registryKey` / `service` / `protocol` / `shortcut` / `envVar` / `firewallRule` / `task` / `fileAssoc` / `shellExt`（均映射到现有 `RemoveKind` 与备份管线）；`presence` 新增 `registryKeys`（任一键存在即视为仍安装、跳过清理）。
+  - **保存前校验 + 原子写入**：校验厂商 ID（非空 / 不重复 / 自定义可改 ID）、`namePatterns` 正则合法性、`registryKeys` 必须以 `HKCU\` / `HKLM\` / `HKCR\` 开头、规则类型 / 必填字段（按类型区分为 name 或 path / path）/ 严重度 `High|Medium|Info` / Hive 取值；先写 `wintrash.cn-rules.<guid>.tmp` 再原子替换，失败清理临时文件。
+  - **规则试跑**：只读对当前编辑器内容执行在场判定与命中项展示，不写 findings、不落盘、不改系统。
+- **M2 启动项安全审计（只读，独立按需模块）**
+  - 新增 `src/70-extras/audit.ps1`；不在默认扫描与一键体检里遍历自启项。
+  - 审计对象：`Run` / `RunOnce`（HKLM / HKCU，含 WOW6432Node）、当前用户 + 公共启动文件夹 `.lnk`、`Win32_Service`、计划任务全部 Action；不读其他用户 hive。
+  - 8 个风险标签：`UserWritable`（可执行文件位于 TEMP / APPDATA / LOCALAPPDATA / 下载 / 回收站）、`SuspiciousCommand`（`-EncodedCommand` / `-WindowStyle Hidden` / `-ExecutionPolicy Bypass` / `FromBase64String`）、`SystemServiceUserDir`（SYSTEM / LocalSystem 服务指向用户可写目录）、`DoubleExtension`、`Hidden`、`RandomName`、`BadSignature`、`SignatureUnchecked`。
+  - 签名校验只查不在 `SystemRoot` / `Program Files` / `Program Files (x86)` 且实际存在的 exe，按 exe 去重，总预算 4 秒；超预算标「未校验」，不联网做吊销检查。
+  - GUI「一键体检」视图新增「运行安全审计」按钮（后台 runspace）+ 结果面板（标签 / 来源 / 命令行 / 每标签明细）+ 免责说明；CLI 新增 `-Action audit`，`-Action health` 末尾追加同一段审计输出。**不提供任何一键删除**。
+- **M8 备份治理**
+  - 落在现有「备份与恢复」视图：顶部治理摘要（批次数、归档数、总占用、归档占用、保留策略）；每批卡片标注「建议清理 / 保留」；按钮「压缩旧备份 / 删除旧备份 / 导出迁移包」+ 勾选「同时包含备份」；每卡片「还原 / 打开目录 / 归档为 zip / 删除」。
+  - 保留策略默认保留**最近 5 份且 30 天**（任一满足即保留），可在 `wintrash.gui.json` 手改 `BackupKeep` / `BackupDays`（`Save-GuiPrefs` 保留这两个字段）；只标记「建议清理」，**绝不自动删除**。
+  - 归档：`ZipFile::CreateFromDirectory` 后台 runspace，zip 放 `WinTrashBackups\<批次名>.zip`；校验 zip 条目数等于原文件数后才删除原目录，失败删半成品 zip 保留原目录；>2GB 或 >5000 文件先确认；卡片显示归档。
+  - 删除：单批二次确认后走回收站（失败回退删除）。迁移包：`WinTrashBackups\WinTrashMigrate_<yyyyMMdd_HHmmss>.zip` 收 `WinTrashSnapshots\` + `wintrash.ignore.json` / `wintrash.cn-rules.json` / `wintrash.schedule.json` / `wintrash.gui.json`（默认不含 `WinTrashBackups`，勾选「同时包含备份」才含）；只导出不导入。M8 不加 CLI 动作。
+- **M10 定向厂商清理**
+  - CLI 新增 `-Action vendor -Name <关键字>`（新增 `[string]$Name` 参数）：匹配不区分大小写，支持厂商 ID、显示名、`presence.namePatterns` 字面片段与正则、规则 path / name 关键字；只读报告匹配厂商、在场判定（在场提示仍安装不扫）、命中项数、逐条类型 / 名称 / 目标 / 严重度 / 体积；不清理、不写 HTML、不写扫描历史。缺 `-Name` 或缺匹配时提示并列出全部可选厂商。`-Quiet` 仍只允许 `scan`。
+  - `Add-Finding` 新增 `-Vendor` 参数（默认 `''`，finding 属性 `Vendor`），`CnVendor` 扫描写入厂商显示名。
+  - GUI 扫描结果工具栏严重度下拉旁新增厂商下拉 `CmbVendor`（「全部厂商」+ 当前结果中出现的厂商）；`GuiFilterVendor` 在 `Update-GuiTable` 中叠加筛选，搜索也包含厂商名；每次新扫描/缓存载入重置为「全部厂商」，不写偏好记忆。
+- **7 种语言文案**：i18n 追加 24 个键（`VendorCli*` / `AuditCli*` / `AuditTag*`），GuiText 追加 81 个键（规则编辑器 / 审计 / 备份治理 / 厂商下拉，含验收修复新增 8 键），7 语言键集一致（GuiText 266、i18n 232）。
+
+### 变更
+
+- 版本号升至 1.9.1（`VERSION`、`src/00-header.ps1`）；`build/manifest.json` 新增 `src/70-extras/rules-editor.ps1`、`src/70-extras/audit.ps1`、`src/70-extras/backupgov.ps1`（仍在 `health.ps1` 与 `flows.ps1` 之间）。
+- `CnVendor.ps1` 规则引擎升级为 schema v2（`Get-CnVendorRulesConfig` / `Get-CnVendorRuleHit` / `Invoke-CnVendorRuleTest` / `Invoke-ScanCnVendor`），`Test-CnVendorPresent` 支持 `registryKeys`。
+- GUI 新增 `WinTrash.RuleRow` 行模型、`GuiRow.Vendor` 属性、`Start-GuiAuditJob` / `Update-GuiAuditPanel`、`Start-GuiBackupJob` / `Update-GuiBackupList` 及后台 runspace 脚本（审计 / 归档 / 删除 / 迁移包）；`Update-GuiQueue` 处理 `audit-done` / `audit-error` / `backup-op-progress` / `backup-op-done`。
+- 文档：`docs/发布说明-v1.9.1.md` 新增；`docs/设计文档.md` 升 v1.2；README 补 schema v2、两个新 `-Action`、备份治理与 GUI 新视图说明。
+
+### 修复（验收反馈）
+
+- 规则编辑器：内置 / 旧版只读厂商选中时，「新增一条规则」「删除选中的规则」按钮置灰不可点（原先可点但无反应），提示条改为直白的只读说明；仅「复制为自定义」后可自由编辑。
+- 规则表选中行增加高亮（`RuleGridRowStyle`：选中行浅青底 + 左侧青色竖条），悬停也有反馈。
+- 新增「恢复此厂商」按钮：只把当前选中的厂商恢复为原有规则（未保存过的覆盖项恢复为内置默认；已保存项回到上次保存内容；新建未保存的自定义厂商经确认后移除），不影响其他厂商；「重新载入」在存在未保存修改时先二次确认，并按厂商 ID 保留当前选中项。
+- 规则编辑器提示文字改写为面向首次使用者的白话（顶部说明、提示条、字段标签、按钮文案），7 语言同步；保留 schema / namePatterns 等术语仅作为技术细节不再出现在主提示中。
+- 修复左下角页脚把反引号 n（换行转义）原样显示的问题（7 语言 `SideFoot2` 改为真实换行）。
+- 规则表选中行改为只改背景色 / 前景色，不再改 `BorderThickness`（避免在横向滚动容器里选中行反复撑宽布局、出现“边距越点越大”）；规则表列宽收窄、按钮行改为 `WrapPanel` 可换行、表单标签列加宽到 220。
+- 「试跑（只看不删）」结果面板移到按钮行下方（始终可见），空态显示提示文案（`RuleTestHint`，7 语言 +1 键，GuiText 266），试跑同时弹一条摘要 toast。
+- 补齐「恢复此厂商」按钮文案（此前漏赋 `Content` 显示为空白按钮）。
+- 修复试跑结果第一行与底部 toast 显示空白：`Invoke-GuiRuleTest` 中局部变量 `$t` 与文案表 `$T` 大小写不敏感冲突，调用后 `$T` 被结果对象覆盖，取到的文案全为空；改用 `$res`（`flows.ps1` 同步），toast 增加换行与 `MaxWidth`。
+- 修复 GUI 扫描结果丢失厂商字段：后台扫描 runspace 序列化 finding 时漏了 `Vendor`，导致结果工具栏厂商下拉只有「全部厂商」、选厂商也筛不出东西；补上 `Vendor` 透传后下拉会列出本次结果里出现的厂商（如微信 / 钉钉 / QQ）。同时在忽略状态刷新时同步刷新厂商下拉（忽略某厂商全部残留后不再残留空选项）。
+- 试跑改为逐条反馈：`Invoke-CnVendorRuleTest` 返回 `RuleResults`（每条规则的命中 / 未命中、目标描述、严重度、体积）与 `RuleCount`，即使厂商在场也逐条预览；GUI 输出「命中 X / Y 条规则」+ 每条 `[命中]` / `[未命中]` 行（新增 `RuleTestHitMark` / `RuleTestMissMark` / `RuleTestNoRules`，7 语言 +3 键，GuiText 269），无规则时提示先加规则。
+
+### 验证
+
+- 单测：minipester `total=189 passed=189 failed=0`（原有 141 条 + v1.9.1 新增 39 条 + 验收修复 9 条：schema v2 合并 / 覆盖 / 追加 / 禁用 / replace / legacy、记录转换与指纹、编辑器状态与校验各类非法输入、payload 只写差异、原子保存与失败清理、legacy 转换补回内置、规则试跑只读、`presence.registryKeys`；M2 可执行文件解析 / 可疑参数 / 双扩展名 / 随机名 / 隐藏属性 / 签名预算与缓存 / 8 类标签 / `Invoke-StartupAudit` 只读；M8 保留策略 / 治理标记 / 归档校验与失败保留 / 删除 / 迁移包包含与不包含备份；M10 `Add-Finding -Vendor` / CLI 接线 / 7 语言键；GuiText 7 语言 269 键一致、i18n 7 语言 232 键一致；验收修复新增 9 条，含试跑逐条命中/未命中与 toast 非空回归、扫描结果 Vendor 透传回归）。
+- 合并产物 `WinTrash.ps1` AST 解析 0 错误；冒烟脚本（规则编辑器状态 / 覆盖保存 / 禁用 / legacy 转换 / 审计标签与预算 / 备份治理 / 归档 / 迁移包 / 删除）全部通过。
+- 未验证：真实桌面 GUI 交互与 UAC 提权后审计/备份后台任务、exe 重新打包、>2GB 或 >5000 文件归档实测、真实启动项采集全量结果（仅用注入条目验证判定链）；git 提交 / 打 tag / 上传与 exe 打包由用户手动完成。
+
 ## [1.9.0] - 2026-12-23
 
 拓展版本：新增两个扫描模块（右键菜单残留 `ShellExt`、网络代理残留 `NetConfig`），浏览器扩展扫描扩到国产浏览器，清理前可选创建系统还原点，GUI 增加右键菜单 / 列头排序 / 偏好记忆 / 带耗时的扫描进度。设计目标是**不拖慢原有扫描**：新模块默认进全量扫描，但都是快速退出、只读、不联网、不并行。

@@ -35,7 +35,11 @@
 
 .PARAMETER Action
     Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
-    install-devradar | install-claudefy (ram không tương tác luôn chạy chế độ nhẹ)
+    install-devradar | install-claudefy | health | snapshot | export | ignore-manage |
+    vendor (định hướng nhà cung cấp, chỉ đọc) | audit (kiểm tra mục tự khởi động, chỉ đọc)
+
+.PARAMETER Name
+    Chỉ dùng với -Action vendor: từ khoá nhà cung cấp (ID / tên hiển thị / mẫu tên hiện diện).
 
 .PARAMETER Quiet
     Chỉ dùng cùng -Action scan: chế độ im lặng [B6]. Không in gì ra console,
@@ -75,14 +79,15 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit')]
     [string]$Action,
     [switch]$Quiet,
     [string]$QuietPath,
     [switch]$ScanOtherUsers,
     [switch]$RestorePoint,
     [switch]$NoGui,
-    [string]$GuiCachePath
+    [string]$GuiCachePath,
+    [string]$Name
 )
 
 $ErrorActionPreference = 'Continue'
@@ -91,7 +96,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.0'
+$script:WinTrashVersion = [version]'1.9.1'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
@@ -307,6 +312,30 @@ $i18n = @{
         LicBuy2 = 'Cảnh giác key giá rẻ bất thường (vài chục ~ vài trăm nghìn đồng): thường là key OEM/volume trôi nổi, có thể bị Microsoft thu hồi bất cứ lúc nào.'
         LicBuy3 = 'Tự kiểm tra nhanh trong Windows: Settings > System > Activation.'
         LicLawVN = 'Lưu ý pháp lý: dùng phần mềm không bản quyền là hành vi xâm phạm quyền tác giả và có thể bị xử lý theo pháp luật sở hữu trí tuệ của quốc gia bạn đang sử dụng; doanh nghiệp nên dùng bản quyền hợp lệ.'
+        VendorCliUsage = 'Cách dùng: WinTrash.ps1 -Action vendor -Name <từ khóa nhà cung cấp> (báo cáo chỉ đọc, không dọn, không ghi lịch sử)'
+        VendorCliAvailable = 'Đối chiếu: ID / tên hiển thị / mẫu kiểm tra hiện diện (không phân biệt hoa thường). Hiện có {0} nhà cung cấp: {1}'
+        VendorCliNoMatch = 'Không tìm thấy nhà cung cấp khớp "{0}" (hiện có {1}): {2}'
+        VendorCliTitle = 'Báo cáo theo nhà cung cấp (chỉ đọc): {0}'
+        VendorCliPresent = '  ! Ứng dụng vẫn được cài (khớp kiểm tra hiện diện): bỏ qua quét quy tắc để tránh báo nhầm.'
+        VendorCliAbsent = '  Ứng dụng vắng mặt (không có trong bảng gỡ cài đặt và thư mục cài đặt), đối chiếu quy tắc sót lại:'
+        VendorCliNoHits = '    không có mục khớp'
+        VendorCliHitCount = '    khớp {0} mục (chỉ đọc, không dọn):'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = 'Xong: khớp {0} nhà cung cấp, tổng {1} mục khớp (chỉ đọc).'
+        AuditCliTitle = 'Kiểm tra bảo mật tự khởi động (chỉ đọc, không mạng)'
+        AuditCliSummary = 'Đã kiểm tra {0} mục tự khởi động (Run/RunOnce, thư mục khởi động, dịch vụ, tác vụ): {1} mục có gợi ý rủi ro, mất {2:N2} giây'
+        AuditCliEmpty = 'Không có mục tự khởi động.'
+        AuditCliNone = 'Không có mục tự khởi động có gợi ý rủi ro.'
+        AuditCliDisclaimer = 'Miễn trừ: các nhãn trên chỉ là gợi ý rủi ro theo heuristic, không phải kết luận mã độc; công cụ không cung cấp xóa một chạm, hãy tự kiểm chứng.'
+        AuditCliHint = 'Gợi ý: trang "Kiểm tra sức khoẻ một chạm" trong GUI chạy cùng kiểm tra này kèm chi tiết từng mục.'
+        AuditTagUserWritable = 'Thư mục người dùng ghi được'
+        AuditTagSuspiciousCommand = 'Dòng lệnh đáng ngờ'
+        AuditTagSystemServiceUserDir = 'Dịch vụ SYSTEM nằm trong thư mục người dùng'
+        AuditTagDoubleExtension = 'Đuôi kép'
+        AuditTagHidden = 'Thuộc tính ẩn'
+        AuditTagRandomName = 'Tên tệp có vẻ ngẫu nhiên'
+        AuditTagBadSignature = 'Không có chữ ký số hợp lệ'
+        AuditTagSignatureUnchecked = 'Chưa kiểm chữ ký (vượt ngân sách thời gian)'
     }
     en = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -517,6 +546,30 @@ $i18n = @{
         LicBuy2 = 'Beware of unusually cheap keys (a few USD): usually grey-market OEM/volume keys that Microsoft can revoke at any time.'
         LicBuy3 = 'Quick self-check in Windows: Settings > System > Activation.'
         LicLawVN = 'Legal note: using unlicensed software infringes copyright and may be penalized under the intellectual-property law of your jurisdiction; organizations should use properly licensed software.'
+        VendorCliUsage = 'Usage: WinTrash.ps1 -Action vendor -Name <vendor keyword> (read-only report; no cleaning, no scan history)'
+        VendorCliAvailable = 'Match: vendor id / display name / presence patterns (case-insensitive). {0} vendors available: {1}'
+        VendorCliNoMatch = 'No vendor matched "{0}" ({1} available): {2}'
+        VendorCliTitle = 'Vendor-targeted report (read-only): {0}'
+        VendorCliPresent = '  ! App is still installed (presence check hit): rule scan skipped to avoid false leftovers.'
+        VendorCliAbsent = '  App absent (not in uninstall table or install folders); matching leftover rules:'
+        VendorCliNoHits = '    no hits'
+        VendorCliHitCount = '    {0} hit(s) (read-only, not cleaned):'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = 'Done: {0} vendor(s) matched, {1} hit(s) total (read-only).'
+        AuditCliTitle = 'Startup security audit (read-only, offline)'
+        AuditCliSummary = 'Checked {0} startup items (Run/RunOnce, startup folders, services, scheduled tasks): {1} flagged in {2:N2} s'
+        AuditCliEmpty = 'No startup items found.'
+        AuditCliNone = 'No flagged startup items.'
+        AuditCliDisclaimer = 'Disclaimer: these tags are heuristic hints only, not a malware verdict; no one-click removal is offered - verify before acting.'
+        AuditCliHint = 'Tip: the GUI "Health check" page runs the same audit with per-item details.'
+        AuditTagUserWritable = 'User-writable folder'
+        AuditTagSuspiciousCommand = 'Suspicious command line'
+        AuditTagSystemServiceUserDir = 'SYSTEM service in user folder'
+        AuditTagDoubleExtension = 'Double extension'
+        AuditTagHidden = 'Hidden attribute'
+        AuditTagRandomName = 'Likely random filename'
+        AuditTagBadSignature = 'No valid digital signature'
+        AuditTagSignatureUnchecked = 'Signature unchecked (time budget)'
     }
     zh = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -727,6 +780,30 @@ $i18n = @{
         LicBuy2 = '警惕异常低价的密钥（几十元的“企业版永久激活”）：多为灰色渠道的 OEM/批量授权密钥，Microsoft 随时可能吊销。'
         LicBuy3 = '在 Windows 中快速自查：设置 > 系统 > 激活。'
         LicLawVN = '法律提示（中国）：依据《中华人民共和国著作权法》第五十三条、《计算机软件保护条例》第二十四条，未经许可使用、复制软件属侵权行为，应承担停止侵害、赔偿损失等民事责任；情节严重的可能构成侵犯著作权罪（《刑法》第二百一十七条）。企业商用请务必使用正版授权。'
+        VendorCliUsage = '用法：WinTrash.ps1 -Action vendor -Name <厂商关键字>（只读报告，不清理、不写扫描历史）'
+        VendorCliAvailable = '匹配规则：厂商 ID / 显示名 / 在场判定片段（不区分大小写）。当前可用厂商 {0} 家：{1}'
+        VendorCliNoMatch = '未找到匹配「{0}」的厂商（当前可用 {1} 家）：{2}'
+        VendorCliTitle = '定向厂商清理（只读报告）：{0}'
+        VendorCliPresent = '  ! 该应用仍安装（在场判定命中）：跳过规则扫描，避免误报残留。'
+        VendorCliAbsent = '  应用已不在场（卸载表与安装目录均未命中），匹配残留规则：'
+        VendorCliNoHits = '    无命中项'
+        VendorCliHitCount = '    命中 {0} 项（只读，不清理）：'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = '完成：匹配 {0} 家厂商，共 {1} 项命中（只读）。'
+        AuditCliTitle = '启动项安全审计（只读，不联网）'
+        AuditCliSummary = '已检查 {0} 条自启项（Run/RunOnce、启动文件夹、服务、计划任务）：{1} 条带风险提示，耗时 {2:N2} 秒'
+        AuditCliEmpty = '未发现自启项。'
+        AuditCliNone = '未发现带风险提示的自启项。'
+        AuditCliDisclaimer = '免责声明：以上标签仅为启发式风险提示，不代表恶意软件判定；本工具不提供一键删除，请自行核实后处理。'
+        AuditCliHint = '提示：图形界面「一键体检」页可运行同一审计并查看逐条详情。'
+        AuditTagUserWritable = '用户可写目录'
+        AuditTagSuspiciousCommand = '可疑命令行'
+        AuditTagSystemServiceUserDir = 'SYSTEM 服务位于用户目录'
+        AuditTagDoubleExtension = '双扩展名'
+        AuditTagHidden = '隐藏属性'
+        AuditTagRandomName = '疑似随机文件名'
+        AuditTagBadSignature = '无有效数字签名'
+        AuditTagSignatureUnchecked = '签名未校验（超出时间预算）'
     }
     ja = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -937,6 +1014,30 @@ $i18n = @{
         LicBuy2 = '異常に安いキー（数百円程度）にご注意ください。多くはグレー市場の OEM / ボリューム ライセンス キーで、Microsoft がいつでも無効化できます。'
         LicBuy3 = 'Windows での簡単な自己確認: 設定 > システム > ライセンス認証。'
         LicLawVN = '法的注意: ライセンスのないソフトウェアの使用は著作権侵害にあたり、お住まいの地域の知的財産法により処罰される可能性があります。企業での利用は必ず正規ライセンスをご使用ください。'
+        VendorCliUsage = '使い方：WinTrash.ps1 -Action vendor -Name <ベンダー キーワード>（読み取り専用レポート、クリーンなし、履歴なし）'
+        VendorCliAvailable = '一致対象：ベンダー ID / 表示名 / 存在判定パターン（大文字小文字区別なし）。利用可能 {0} 社：{1}'
+        VendorCliNoMatch = '「{0}」に一致するベンダーがありません（利用可能 {1} 社）：{2}'
+        VendorCliTitle = 'ベンダー指定レポート（読み取り専用）：{0}'
+        VendorCliPresent = '  ! アプリはインストール済み（存在判定一致）：誤検出を避けるためルールをスキップします。'
+        VendorCliAbsent = '  アプリは不在（アンインストール一覧・インストール先なし）。残留ルールを照合：'
+        VendorCliNoHits = '    ヒットなし'
+        VendorCliHitCount = '    ヒット {0} 件（読み取り専用、クリーンしません）：'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = '完了：{0} 社に一致、合計 {1} 件ヒット（読み取り専用）。'
+        AuditCliTitle = 'スタートアップ セキュリティ監査（読み取り専用・オフライン）'
+        AuditCliSummary = '自起動項目を {0} 件検査（Run/RunOnce、スタートアップ フォルダー、サービス、タスク）：{1} 件にリスク ヒント、{2:N2} 秒'
+        AuditCliEmpty = '自起動項目は見つかりませんでした。'
+        AuditCliNone = 'リスク ヒントのある自起動項目はありません。'
+        AuditCliDisclaimer = '免責：上記タグはヒューリスティックなリスク ヒントでありマルウェア判定ではありません。一括削除は提供しません。ご自身で確認してください。'
+        AuditCliHint = 'ヒント：GUI の「ワンクリック健全性チェック」ページでも同じ監査と詳細を確認できます。'
+        AuditTagUserWritable = 'ユーザー書き込み可能フォルダー'
+        AuditTagSuspiciousCommand = '疑わしいコマンド ライン'
+        AuditTagSystemServiceUserDir = 'SYSTEM サービスがユーザー フォルダー内'
+        AuditTagDoubleExtension = '二重拡張子'
+        AuditTagHidden = '隠し属性'
+        AuditTagRandomName = 'ランダム風ファイル名'
+        AuditTagBadSignature = '有効なデジタル署名なし'
+        AuditTagSignatureUnchecked = '署名未検証（時間予算超過）'
     }
     ko = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -1147,6 +1248,30 @@ $i18n = @{
         LicBuy2 = '비정상적으로 저렴한 키 (몇천 원 수준) 를 주의하세요. 대부분 회색 시장의 OEM / 볼륨 라이선스 키로, Microsoft 가 언제든 무효화할 수 있습니다.'
         LicBuy3 = 'Windows 에서 간단히 자체 확인: 설정 > 시스템 > 정품 인증.'
         LicLawVN = '법적 안내: 라이선스 없는 소프트웨어 사용은 저작권 침해이며, 거주 지역의 지식재산권법에 따라 처벌될 수 있습니다. 기업에서는 반드시 정품 라이선스를 사용하세요.'
+        VendorCliUsage = '사용법: WinTrash.ps1 -Action vendor -Name <공급업체 키워드> (읽기 전용 보고, 정리 없음, 기록 없음)'
+        VendorCliAvailable = '일치 대상: 공급업체 ID / 표시 이름 / 존재 판정 패턴(대소문자 구분 없음). 사용 가능 {0} 곳: {1}'
+        VendorCliNoMatch = '"{0}" 과(와) 일치하는 공급업체가 없습니다(사용 가능 {1} 곳): {2}'
+        VendorCliTitle = '공급업체 지정 보고서(읽기 전용): {0}'
+        VendorCliPresent = '  ! 앱이 설치되어 있음(존재 판정 적중): 오탐을 피하려 규칙 검사를 건너뜁니다.'
+        VendorCliAbsent = '  앱 부재(제거 목록과 설치 폴더 모두 없음), 잔재 규칙 검사:'
+        VendorCliNoHits = '    적중 없음'
+        VendorCliHitCount = '    {0} 건 적중(읽기 전용, 정리하지 않음):'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = '완료: {0} 곳 일치, 총 {1} 건 적중(읽기 전용).'
+        AuditCliTitle = '시작 항목 보안 감사(읽기 전용, 오프라인)'
+        AuditCliSummary = '시작 항목 {0} 개 검사(Run/RunOnce, 시작 폴더, 서비스, 예약 작업): {1} 개 위험 힌트, {2:N2} 초'
+        AuditCliEmpty = '시작 항목이 없습니다.'
+        AuditCliNone = '위험 힌트가 있는 시작 항목이 없습니다.'
+        AuditCliDisclaimer = '면책: 위 태그는 휴리스틱 위험 힌트일 뿐 악성코드 판정이 아닙니다. 일괄 삭제 기능은 없으며 직접 확인 후 처리하세요.'
+        AuditCliHint = '팁: GUI "원클릭 점검" 페이지에서 같은 감사와 항목별 상세를 볼 수 있습니다.'
+        AuditTagUserWritable = '사용자 쓰기 가능 폴더'
+        AuditTagSuspiciousCommand = '의심스러운 명령줄'
+        AuditTagSystemServiceUserDir = 'SYSTEM 서비스가 사용자 폴더에 있음'
+        AuditTagDoubleExtension = '이중 확장자'
+        AuditTagHidden = '숨김 속성'
+        AuditTagRandomName = '무작위 파일명 의심'
+        AuditTagBadSignature = '유효한 디지털 서명 없음'
+        AuditTagSignatureUnchecked = '서명 미검증(시간 예산 초과)'
     }
 
     'zh-TW' = @{
@@ -1358,6 +1483,30 @@ $i18n = @{
         LicBuy2 = '請警惕異常低價的金鑰（數百元以下）：多為灰色管道的 OEM/大量授權金鑰，Microsoft 隨時可能撤銷。'
         LicBuy3 = '在 Windows 中快速自行檢查：設定 > 系統 > 啟用。'
         LicLawVN = '法律提示：未經授權使用軟體可能構成著作權侵權，並可能依您所在地區的智慧財產權法受罰；企業使用請務必取得合法授權。'
+        VendorCliUsage = '用法：WinTrash.ps1 -Action vendor -Name <廠商關鍵字>（唯讀報告，不清理、不寫掃描歷史）'
+        VendorCliAvailable = '比對規則：廠商 ID / 顯示名稱 / 在場判定片段（不分大小寫）。目前可用廠商 {0} 家：{1}'
+        VendorCliNoMatch = '找不到符合「{0}」的廠商（目前可用 {1} 家）：{2}'
+        VendorCliTitle = '定向廠商清理（唯讀報告）：{0}'
+        VendorCliPresent = '  ! 該應用仍安裝（在場判定命中）：略過規則掃描，避免誤報殘留。'
+        VendorCliAbsent = '  應用已不在場（卸載表與安裝目錄皆未命中），比對殘留規則：'
+        VendorCliNoHits = '    無命中項'
+        VendorCliHitCount = '    命中 {0} 項（唯讀，不清理）：'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = '完成：比對 {0} 家廠商，共 {1} 項命中（唯讀）。'
+        AuditCliTitle = '自啟項安全稽核（唯讀，不連網）'
+        AuditCliSummary = '已檢查 {0} 條自啟項（Run/RunOnce、啟動資料夾、服務、排程工作）：{1} 條具風險提示，耗時 {2:N2} 秒'
+        AuditCliEmpty = '未發現自啟項。'
+        AuditCliNone = '未發現具風險提示的自啟項。'
+        AuditCliDisclaimer = '免責聲明：以上標籤僅為啟發式風險提示，不代表惡意程式判定；本工具不提供一鍵刪除，請自行核實後處理。'
+        AuditCliHint = '提示：圖形介面「一鍵體檢」頁可執行相同稽核並查看逐條詳情。'
+        AuditTagUserWritable = '使用者可寫目錄'
+        AuditTagSuspiciousCommand = '可疑命令列'
+        AuditTagSystemServiceUserDir = 'SYSTEM 服務位於使用者目錄'
+        AuditTagDoubleExtension = '雙副檔名'
+        AuditTagHidden = '隱藏屬性'
+        AuditTagRandomName = '疑似隨機檔名'
+        AuditTagBadSignature = '無有效數位簽章'
+        AuditTagSignatureUnchecked = '簽章未校驗（超出時間預算）'
     }
     ru = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -1568,6 +1717,30 @@ $i18n = @{
         LicBuy2 = 'Остерегайтесь подозрительно дешёвых ключей (несколько долларов): обычно это серые OEM/корпоративные ключи, которые Microsoft может отозвать в любой момент.'
         LicBuy3 = 'Быстрая самопроверка в Windows: Параметры > Система > Активация.'
         LicLawVN = 'Юридическая справка: использование нелицензионного ПО нарушает авторские права и может преследоваться по закону об интеллектуальной собственности вашей юрисдикции; организациям следует использовать легальные лицензии.'
+        VendorCliUsage = 'Использование: WinTrash.ps1 -Action vendor -Name <ключевое слово> (только отчёт, без очистки и истории)'
+        VendorCliAvailable = 'Сопоставление: ID / отображаемое имя / шаблоны наличия (без учёта регистра). Доступно поставщиков: {0}: {1}'
+        VendorCliNoMatch = 'Не найдено поставщика по «{0}» (доступно {1}): {2}'
+        VendorCliTitle = 'Отчёт по выбранному поставщику (только чтение): {0}'
+        VendorCliPresent = '  ! Приложение установлено (сработал признак наличия): правила пропущены, чтобы избежать ложных срабатываний.'
+        VendorCliAbsent = '  Приложение отсутствует (нет в списке удалённых и папках установки); проверка правил:'
+        VendorCliNoHits = '    совпадений нет'
+        VendorCliHitCount = '    найдено {0} (только чтение, не удаляется):'
+        VendorCliHitLine = '      [{0}] {1} -> {2}  [{3}]{4}'
+        VendorCliDone = 'Готово: сопоставлено поставщиков {0}, всего совпадений {1} (только чтение).'
+        AuditCliTitle = 'Аудит автозапуска по безопасности (только чтение, без сети)'
+        AuditCliSummary = 'Проверено элементов автозапуска: {0} (Run/RunOnce, папки автозагрузки, службы, задачи): {1} с признаками риска, {2:N2} с'
+        AuditCliEmpty = 'Элементы автозапуска не найдены.'
+        AuditCliNone = 'Элементов автозапуска с признаками риска не найдено.'
+        AuditCliDisclaimer = 'Отказ от ответственности: метки являются лишь эвристическими подсказками риска, а не вердиктом о вредоносном ПО; удаление в один клик не предусмотрено — проверяйте самостоятельно.'
+        AuditCliHint = 'Совет: страница «Проверка в один клик» в GUI запускает тот же аудит с подробностями по каждому элементу.'
+        AuditTagUserWritable = 'Папка, доступная пользователю для записи'
+        AuditTagSuspiciousCommand = 'Подозрительная командная строка'
+        AuditTagSystemServiceUserDir = 'Служба SYSTEM в пользовательской папке'
+        AuditTagDoubleExtension = 'Двойное расширение'
+        AuditTagHidden = 'Скрытый атрибут'
+        AuditTagRandomName = 'Похоже на случайное имя файла'
+        AuditTagBadSignature = 'Нет действительной цифровой подписи'
+        AuditTagSignatureUnchecked = 'Подпись не проверена (превышен бюджет времени)'
     }
 }
 
@@ -2632,12 +2805,13 @@ function Add-Finding {
         [string]$Category, [string]$Name, [string]$Target, [string]$Detail,
         [string]$Severity = 'High', [double]$SizeMB = 0,
         [string]$RemoveKind = 'None', [hashtable]$RemoveData = $null,
-        [string]$Source = ''
+        [string]$Source = '', [string]$Vendor = ''
     )
     $script:findings.Add([PSCustomObject]@{
         Category = $Category; Severity = $Severity; Name = $Name
         Target = $Target; Detail = $Detail; SizeMB = $SizeMB
         RemoveKind = $RemoveKind; RemoveData = $RemoveData; Source = $Source
+        Vendor = $Vendor
     })
 }
 
@@ -3693,13 +3867,22 @@ function Get-CnInstalledNames {
 
 function Test-CnVendorPresent {
     param($Vendor)
+    if ($null -eq $Vendor) { return $false }
     foreach ($pat in @($Vendor.presence.namePatterns)) {
         if (-not $pat) { continue }
-        foreach ($n in (Get-CnInstalledNames)) { if ($n -match $pat) { return $true } }
+        foreach ($n in (Get-CnInstalledNames)) {
+            try { if ($n -match [string]$pat) { return $true } } catch { }
+        }
     }
     foreach ($f in @($Vendor.presence.folders)) {
         $expanded = if ($f) { Expand-SafePath -Path ([string]$f) } else { $null }
         if ($expanded -and (Test-Path -LiteralPath $expanded)) { return $true }
+    }
+    # [S5 schema v2] presence.registryKeys：任一注册表键存在即视为「仍安装」
+    foreach ($rk in @($Vendor.presence.registryKeys)) {
+        if (-not $rk) { continue }
+        $ps = ConvertTo-CnPresenceRegPath -Spec ([string]$rk)
+        if ($ps -and (Test-Path -LiteralPath $ps)) { return $true }
     }
     return $false
 }
@@ -3734,56 +3917,414 @@ function Test-CnRemoveDup {
 }
 
 function Invoke-ScanCnVendor {
-    $jsonText = $script:CnVendorRulesJson
-    $rulesFile = Join-Path $PSScriptRoot 'wintrash.cn-rules.json'
-    if (Test-Path -LiteralPath $rulesFile) {
-        try { $jsonText = Get-Content -LiteralPath $rulesFile -Raw -Encoding UTF8 } catch {}
-    }
-    $cfg = $null
-    try { $cfg = $jsonText | ConvertFrom-Json } catch { return }
-    foreach ($v in @($cfg.vendors)) {
+    # [S5] 读取配置（schema 2 与内置合并 / schema 1 整体覆盖），逐厂商判定在场后执行规则
+    $cfg = Get-CnVendorRulesConfig
+    foreach ($v in @($cfg.Vendors)) {
         if ($null -eq $v) { continue }
+        if ($v.disabled -eq $true) { continue }
         if (Test-CnVendorPresent -Vendor $v) { continue }
         $label = if ($v.display) { [string]$v.display } else { [string]$v.vendor }
         foreach ($r in @($v.rules)) {
             if ($null -eq $r) { continue }
-            $kind = [string]$r.type
-            $sev = if ($r.severity) { [string]$r.severity } else { 'Medium' }
-            $note = if ($r.note) { [string]$r.note } else { '' }
-            $suffix = if ($note) { '——' + $note } else { '' }
-            switch ($kind) {
-                'folder' {
-                    $path = Expand-SafePath -Path ([string]$r.path)
-                    if (-not $path) { continue }
-                    if (-not (Test-Path -LiteralPath $path)) { continue }
-                    if (Test-FindingPathCovered -Path $path) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path } -Source ('在场判定: 卸载表与安装目录均未命中；目录最后写入 ' + ((Get-Item -LiteralPath $path).LastWriteTime.ToString('yyyy-MM-dd')))
+            $hit = Get-CnVendorRuleHit -Rule $r -Label $label -Dedupe
+            if ($null -eq $hit) { continue }
+            Add-Finding -Category 'CnVendor' -Name ([string]$hit.Name) -Target ([string]$hit.Target) -Detail ([string]$hit.Detail) -Severity ([string]$hit.Severity) -SizeMB ([double]$hit.SizeMB) -RemoveKind ([string]$hit.RemoveKind) -RemoveData $hit.RemoveData -Source ([string]$hit.Source) -Vendor $label
+        }
+    }
+}
+
+# ════════════════════════ [S5] SCHEMA v2 规则引擎 ════════════════════════
+# schema 2（外部 wintrash.cn-rules.json）与内置合并：
+#   - 同名 vendor 覆盖内置；新 vendor 追加；"disabled": [id,...] 或 vendor 上 disabled:true 禁用内置
+#   - "replace": true 时退回整体替换（仅用文件里的厂商）
+# schema 1 文件保持旧语义（整体替换）只读兼容，编辑器可一键「转为 v2（合并）」。
+# 规则类型：folder / file / registryKey / service / protocol / shortcut /
+#           envVar / firewallRule / task / fileAssoc / shellExt（全部映射到现有 RemoveKind）
+
+function Get-CnVendorRulesFile {
+    return (Join-Path $PSScriptRoot 'wintrash.cn-rules.json')
+}
+
+function Get-CnVendorBuiltinConfig {
+    try { return ($script:CnVendorRulesJson | ConvertFrom-Json) } catch { return $null }
+}
+
+function Get-CnRegPSPaths {
+    # 把 (hive, 子键路径) 转成 PowerShell 注册表路径候选列表；HKCR 同时给 HKLM / HKCU 两个 Classes 视图
+    param([string]$Hive, [string]$SubPath)
+    $sub = ([string]$SubPath).Trim().TrimStart('\').TrimEnd('\')
+    if (-not $sub) { return @() }
+    $h = ([string]$Hive).Trim().ToUpperInvariant().Replace('_', '')
+    if ($h -eq 'HKCU' -or $h -eq 'HKEY_CURRENT_USER') { return @('HKCU:\' + $sub) }
+    if ($h -eq 'HKLM' -or $h -eq 'HKEY_LOCAL_MACHINE') { return @('HKLM:\' + $sub) }
+    if ($h -eq 'HKCR' -or $h -eq 'HKEY_CLASSES_ROOT') {
+        return @(('HKLM:\Software\Classes\' + $sub), ('HKCU:\Software\Classes\' + $sub))
+    }
+    return @('HKLM:\' + $sub)
+}
+
+function Get-CnPresenceRegPaths {
+    # presence.registryKeys 的规格串（如 "HKCU\Software\Foo" / "HKLM:\Software\Bar"）-> 候选 PS 路径
+    param([string]$Spec)
+    if ([string]::IsNullOrWhiteSpace($Spec)) { return @() }
+    $s = ([string]$Spec).Trim()
+    if ($s -match '^(HKCU|HKLM|HKCR|HKEY_CURRENT_USER|HKEY_LOCAL_MACHINE|HKEY_CLASSES_ROOT):?\\(.+)$') {
+        return @(Get-CnRegPSPaths -Hive $Matches[1] -SubPath $Matches[2])
+    }
+    return @()
+}
+
+function ConvertTo-CnPresenceRegPath {
+    param([string]$Spec)
+    $paths = @(Get-CnPresenceRegPaths -Spec $Spec)
+    if ($paths.Count -gt 0) { return [string]$paths[0] }
+    return ''
+}
+
+function Get-CnShortcutTarget {
+    param([string]$Path)
+    try {
+        $ws = New-Object -ComObject WScript.Shell
+        $sc = $ws.CreateShortcut($Path)
+        return [string]$sc.TargetPath
+    } catch { return '' }
+}
+
+function Get-CnVendorRulesConfig {
+    # 返回 @{ Vendors; Disabled; Mode('builtin'|'merge'|'replace'|'legacy'); Schema; Replace; ExtVendors; File; FileExists; Invalid }
+    param([string]$File = '')
+    if ([string]::IsNullOrWhiteSpace($File)) { $File = Get-CnVendorRulesFile }
+    $builtin = Get-CnVendorBuiltinConfig
+    $builtinVendors = @()
+    if ($null -ne $builtin -and $null -ne $builtin.vendors) { $builtinVendors = @($builtin.vendors | Where-Object { $null -ne $_ }) }
+    $ext = $null
+    $fileExists = $false
+    if (Test-Path -LiteralPath $File) {
+        $fileExists = $true
+        try { $ext = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ext = $null }
+    }
+    if ($null -eq $ext) {
+        return @{ Vendors = $builtinVendors; Disabled = @(); Mode = 'builtin'; Schema = 0; Replace = $false; ExtVendors = @(); File = $File; FileExists = $fileExists; Invalid = $fileExists }
+    }
+    $schema = 1
+    if ($null -ne $ext.schema) { try { $schema = [int]$ext.schema } catch { $schema = 1 } }
+    $extVendors = @()
+    if ($null -ne $ext.vendors) { $extVendors = @($ext.vendors | Where-Object { $null -ne $_ }) }
+    if ($schema -lt 2) {
+        # schema 1 兼容：整体替换内置规则（旧语义，只读）
+        return @{ Vendors = $extVendors; Disabled = @(); Mode = 'legacy'; Schema = $schema; Replace = $true; ExtVendors = $extVendors; File = $File; FileExists = $true; Invalid = $false }
+    }
+    $replaceFlag = $false
+    if ($null -ne $ext.replace) { $replaceFlag = [bool]$ext.replace }
+    if ($replaceFlag) {
+        $active = @($extVendors | Where-Object { $_.disabled -ne $true })
+        return @{ Vendors = $active; Disabled = @(); Mode = 'replace'; Schema = $schema; Replace = $true; ExtVendors = $extVendors; File = $File; FileExists = $true; Invalid = $false }
+    }
+    $disabled = [System.Collections.Generic.List[string]]::new()
+    foreach ($d in @($ext.disabled)) {
+        if (-not $d) { continue }
+        $ds = [string]$d
+        if ($disabled -notcontains $ds) { [void]$disabled.Add($ds) }
+    }
+    $overrides = @{}
+    foreach ($ev in $extVendors) {
+        $id = [string]$ev.vendor
+        if (-not $id) { continue }
+        $overrides[$id.ToLowerInvariant()] = $ev
+        if ($ev.disabled -eq $true -and $disabled -notcontains $id) { [void]$disabled.Add($id) }
+    }
+    $merged = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($bv in $builtinVendors) {
+        $id = [string]$bv.vendor
+        if (-not $id) { continue }
+        $k = $id.ToLowerInvariant()
+        $seen[$k] = $true
+        if ($disabled -contains $id) { continue }
+        if ($overrides.ContainsKey($k)) { [void]$merged.Add($overrides[$k]) } else { [void]$merged.Add($bv) }
+    }
+    foreach ($ev in $extVendors) {
+        $k = ([string]$ev.vendor).ToLowerInvariant()
+        if (-not $k -or $seen.ContainsKey($k)) { continue }
+        if ($ev.disabled -eq $true) { continue }
+        [void]$merged.Add($ev)
+    }
+    return @{ Vendors = $merged.ToArray(); Disabled = $disabled.ToArray(); Mode = 'merge'; Schema = $schema; Replace = $false; ExtVendors = $extVendors; File = $File; FileExists = $true; Invalid = $false }
+}
+
+function Get-CnVendorRuleHit {
+    # 单条规则的命中判定（只读）；命中返回统一结构，不命中返回 $null。
+    # -Dedupe：扫描模式下去重（路径已被覆盖 / 同服务或协议已报过）。
+    param($Rule, [string]$Label, [switch]$Dedupe)
+    if ($null -eq $Rule) { return $null }
+    $kind = [string]$Rule.type
+    if (-not $kind) { return $null }
+    $sev = if ($Rule.severity) { [string]$Rule.severity } else { 'Medium' }
+    $note = if ($Rule.note) { [string]$Rule.note } else { '' }
+    $suffix = if ($note) { '——' + $note } else { '' }
+    switch ($kind) {
+        'folder' {
+            $path = Expand-SafePath -Path ([string]$Rule.path)
+            if (-not $path) { return $null }
+            if (-not (Test-Path -LiteralPath $path)) { return $null }
+            if ($Dedupe -and (Test-FindingPathCovered -Path $path)) { return $null }
+            $lastWrite = ''
+            try { $lastWrite = (Get-Item -LiteralPath $path).LastWriteTime.ToString('yyyy-MM-dd') } catch { $lastWrite = '' }
+            return @{
+                RemoveKind = 'RecycleDir'; RemoveData = @{ Path = $path }
+                Name = ('{0}: {1}' -f $Label, (Split-Path $path -Leaf))
+                Target = $path
+                Detail = ('应用已卸载后的残留目录' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；目录最后写入 ' + $lastWrite)
+                Severity = $sev; SizeMB = (Get-DirSizeMB -Path $path)
+            }
+        }
+        'file' {
+            $path = Expand-SafePath -Path ([string]$Rule.path)
+            if (-not $path) { return $null }
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+            $mb = 0.0
+            try { $mb = [math]::Round((Get-Item -LiteralPath $path).Length / 1MB, 2) } catch { $mb = 0.0 }
+            return @{
+                RemoveKind = 'RecycleFile'; RemoveData = @{ Path = $path }
+                Name = ('{0}: {1}' -f $Label, (Split-Path $path -Leaf))
+                Target = $path
+                Detail = ('应用已卸载后的残留文件' + $suffix)
+                Source = '在场判定: 卸载表与安装目录均未命中（规则命中残留文件）'
+                Severity = $sev; SizeMB = $mb
+            }
+        }
+        'shortcut' {
+            $path = Expand-SafePath -Path ([string]$Rule.path)
+            if (-not $path) { return $null }
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+            $tgt = Get-CnShortcutTarget -Path $path
+            if ([string]::IsNullOrWhiteSpace($tgt)) { return $null }
+            $expandedTgt = Expand-SafePath -Path $tgt
+            if (-not $expandedTgt) { return $null }
+            if (Test-Path -LiteralPath $expandedTgt) { return $null }   # 目标仍存在 = 快捷方式有效，不报
+            return @{
+                RemoveKind = 'RecycleFile'; RemoveData = @{ Path = $path }
+                Name = ('{0}: {1}' -f $Label, (Split-Path $path -Leaf))
+                Target = $path
+                Detail = ('应用已卸载后的残留快捷方式（目标已不存在：' + $tgt + '）' + $suffix)
+                Source = '在场判定: 卸载表与安装目录均未命中；快捷方式目标缺失'
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'registryKey' {
+            foreach ($psPath in @(Get-CnRegPSPaths -Hive ([string]$Rule.hive) -SubPath ([string]$Rule.path))) {
+                if (-not (Test-Path -LiteralPath $psPath)) { continue }
+                if ($Dedupe -and (Test-FindingPathCovered -Path $psPath)) { continue }
+                return @{
+                    RemoveKind = 'RegKey'; RemoveData = @{ PSPath = $psPath }
+                    Name = ('{0}: {1}' -f $Label, [string]$Rule.path)
+                    Target = $psPath
+                    Detail = ('应用已卸载后的残留注册表项' + $suffix)
+                    Source = '在场判定: 卸载表与安装目录均未命中（规则命中残留键）'
+                    Severity = $sev; SizeMB = 0
                 }
-                'registryKey' {
-                    $psPath = ('{0}:\{1}' -f [string]$r.hive, [string]$r.path)
-                    if (-not (Test-Path -LiteralPath $psPath)) { continue }
-                    if (Test-FindingPathCovered -Path $psPath) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, [string]$r.path) -Target $psPath -Detail ('应用已卸载后的残留注册表项' + $suffix) -Severity $sev -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath } -Source '在场判定: 卸载表与安装目录均未命中（规则命中残留键）'
+            }
+            return $null
+        }
+        'fileAssoc' {
+            $sub = ([string]$Rule.path).Trim().TrimStart('\')
+            if (-not $sub) { return $null }
+            if ($sub -notmatch '^(?i)Software\\Classes(\\|$)') { $sub = 'Software\Classes\' + $sub }
+            foreach ($psPath in @(Get-CnRegPSPaths -Hive ([string]$Rule.hive) -SubPath $sub)) {
+                if (-not (Test-Path -LiteralPath $psPath)) { continue }
+                if ($Dedupe -and (Test-FindingPathCovered -Path $psPath)) { continue }
+                return @{
+                    RemoveKind = 'RegKey'; RemoveData = @{ PSPath = $psPath }
+                    Name = ('{0}: 文件关联 {1}' -f $Label, [string]$Rule.path)
+                    Target = $psPath
+                    Detail = ('应用已卸载后的残留文件关联' + $suffix)
+                    Source = '在场判定: 卸载表与安装目录均未命中（规则命中文件关联键）'
+                    Severity = $sev; SizeMB = 0
                 }
-                'service' {
-                    $svcName = [string]$r.name
-                    if (-not $svcName) { continue }
-                    if (Test-CnRemoveDup -Kind 'Service' -Name $svcName) { continue }
-                    $svc = Get-CimInstance Win32_Service -Filter ("Name='" + $svcName + "'") -ErrorAction SilentlyContinue
-                    if ($null -eq $svc) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 服务 {1}' -f $label, $svcName) -Target ('服务 ' + $svcName) -Detail ('应用已卸载后残留的系统服务' + $suffix) -Severity $sev -RemoveKind 'Service' -RemoveData @{ Name = $svcName } -Source ('在场判定: 卸载表与安装目录均未命中；服务键仍存在: ' + $svcName)
+            }
+            return $null
+        }
+        'shellExt' {
+            foreach ($psPath in @(Get-CnRegPSPaths -Hive ([string]$Rule.hive) -SubPath ([string]$Rule.path))) {
+                if (-not (Test-Path -LiteralPath $psPath)) { continue }
+                if ($Dedupe -and (Test-FindingPathCovered -Path $psPath)) { continue }
+                return @{
+                    RemoveKind = 'RegKey'; RemoveData = @{ PSPath = $psPath }
+                    Name = ('{0}: 右键扩展 {1}' -f $Label, [string]$Rule.path)
+                    Target = $psPath
+                    Detail = ('应用已卸载后的残留右键扩展' + $suffix)
+                    Source = '在场判定: 卸载表与安装目录均未命中（规则命中 Shell 扩展键）'
+                    Severity = $sev; SizeMB = 0
                 }
-                'protocol' {
-                    $proto = [string]$r.name
-                    if (-not $proto) { continue }
-                    if (Test-CnRemoveDup -Kind 'ProtocolKey' -Name $proto) { continue }
-                    $present = (Test-Path ('HKCU:\Software\Classes\' + $proto)) -or (Test-Path ('HKLM:\Software\Classes\' + $proto))
-                    if (-not $present) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 协议 {1}://' -f $label, $proto) -Target ('协议 ' + $proto) -Detail ('应用已卸载后残留的 URL 协议注册' + $suffix) -Severity $sev -RemoveKind 'ProtocolKey' -RemoveData @{ Name = $proto } -Source ('在场判定: 卸载表与安装目录均未命中；协议键仍存在: ' + $proto)
-                }
+            }
+            return $null
+        }
+        'service' {
+            $svcName = [string]$Rule.name
+            if (-not $svcName) { return $null }
+            if ($Dedupe -and (Test-CnRemoveDup -Kind 'Service' -Name $svcName)) { return $null }
+            $svc = $null
+            try { $svc = Get-CimInstance Win32_Service -Filter ("Name='" + ($svcName -replace "'", "''") + "'") -ErrorAction SilentlyContinue } catch { $svc = $null }
+            if ($null -eq $svc) { return $null }
+            return @{
+                RemoveKind = 'Service'; RemoveData = @{ Name = $svcName }
+                Name = ('{0}: 服务 {1}' -f $Label, $svcName)
+                Target = ('服务 ' + $svcName)
+                Detail = ('应用已卸载后残留的系统服务' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；服务键仍存在: ' + $svcName)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'protocol' {
+            $proto = [string]$Rule.name
+            if (-not $proto) { return $null }
+            if ($Dedupe -and (Test-CnRemoveDup -Kind 'ProtocolKey' -Name $proto)) { return $null }
+            $present = (Test-Path ('HKCU:\Software\Classes\' + $proto)) -or (Test-Path ('HKLM:\Software\Classes\' + $proto))
+            if (-not $present) { return $null }
+            return @{
+                RemoveKind = 'ProtocolKey'; RemoveData = @{ Name = $proto }
+                Name = ('{0}: 协议 {1}://' -f $Label, $proto)
+                Target = ('协议 ' + $proto)
+                Detail = ('应用已卸载后残留的 URL 协议注册' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；协议键仍存在: ' + $proto)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'firewallRule' {
+            $ruleName = [string]$Rule.name
+            if (-not $ruleName) { return $null }
+            $fw = $null
+            try { $fw = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop } catch { $fw = $null }
+            if ($null -eq $fw) { return $null }
+            $display = [string]$ruleName
+            try { if ($fw.DisplayName) { $display = [string]$fw.DisplayName } } catch { }
+            return @{
+                RemoveKind = 'Firewall'; RemoveData = @{ RuleName = $ruleName }
+                Name = ('{0}: 防火墙规则 {1}' -f $Label, $display)
+                Target = ('防火墙规则 ' + $ruleName)
+                Detail = ('应用已卸载后残留的防火墙规则' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；防火墙规则仍存在: ' + $ruleName)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'task' {
+            $taskName = [string]$Rule.name
+            if (-not $taskName) { return $null }
+            $taskPath = if ($Rule.path) { [string]$Rule.path } else { '\' }
+            if (-not $taskPath.StartsWith('\')) { $taskPath = '\' + $taskPath }
+            if (-not $taskPath.EndsWith('\')) { $taskPath = $taskPath + '\' }
+            $tk = $null
+            try { $tk = Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop } catch { $tk = $null }
+            if ($null -eq $tk) { return $null }
+            return @{
+                RemoveKind = 'Task'; RemoveData = @{ TaskPath = $taskPath; TaskName = $taskName }
+                Name = ('{0}: 计划任务 {1}' -f $Label, $taskName)
+                Target = ('计划任务 ' + $taskPath + $taskName)
+                Detail = ('应用已卸载后残留的计划任务' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；计划任务仍存在: ' + $taskPath + $taskName)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'envVar' {
+            $valName = [string]$Rule.name
+            if (-not $valName) { return $null }
+            $hive = ([string]$Rule.hive).ToUpperInvariant()
+            $psPath = if ($hive -eq 'HKLM' -or $hive -eq 'HKEY_LOCAL_MACHINE') { 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'HKCU:\Environment' }
+            $val = $null
+            try { $val = (Get-ItemProperty -Path $psPath -Name $valName -ErrorAction Stop).$valName } catch { $val = $null }
+            if ($null -eq $val) { return $null }
+            $valStr = [string]$val
+            if ([string]::IsNullOrWhiteSpace($valStr)) { return $null }
+            if ($valStr -notmatch '[\\/]') { return $null }      # 非路径型变量不按残留处理
+            $expandedVal = Expand-SafePath -Path $valStr
+            if (-not $expandedVal) { return $null }
+            if (Test-Path -LiteralPath $expandedVal) { return $null }
+            return @{
+                RemoveKind = 'RegValue'; RemoveData = @{ PSPath = $psPath; Value = $valName }
+                Name = ('{0}: 环境变量 {1}' -f $Label, $valName)
+                Target = ($psPath + ' :: ' + $valName)
+                Detail = ('应用已卸载后残留的环境变量（指向不存在的路径：' + $valStr + '）' + $suffix)
+                Source = '在场判定: 卸载表与安装目录均未命中；环境变量值路径缺失'
+                Severity = $sev; SizeMB = 0
             }
         }
     }
+    return $null
+}
+
+function Get-CnVendorRuleTargetText {
+    # 单条规则目标的可读描述（试跑逐条反馈用）
+    param($Rule)
+    if ($null -eq $Rule) { return '' }
+    $kind = [string]$Rule.type
+    $hive = [string]$Rule.hive
+    $path = [string]$Rule.path
+    $name = [string]$Rule.name
+    switch ($kind) {
+        'registryKey' { if ($hive -and $path) { return ($hive + '\' + $path) } return ($hive + $path) }
+        'fileAssoc' { if ($hive -and $path) { return ($hive + '\' + $path) } return ($hive + $path) }
+        'shellExt' { if ($hive -and $path) { return ($hive + '\' + $path) } return ($hive + $path) }
+        'envVar' { if ($hive -and $name) { return ($hive + ' :: ' + $name) } return $name }
+        'task' {
+            $tp = if ($path) { $path } else { '\' }
+            if (-not $tp.StartsWith('\')) { $tp = '\' + $tp }
+            if (-not $tp.EndsWith('\')) { $tp = $tp + '\' }
+            return ($tp + $name)
+        }
+        'service' { return $name }
+        'protocol' { return $name }
+        'firewallRule' { return $name }
+    }
+    if ($path) { return $path }
+    return $name
+}
+
+function Invoke-CnVendorRuleTest {
+    # 规则试跑（只读）：不写 findings、不改系统；返回在场判定 + 逐条规则命中/未命中结果 + 命中项
+    param($Vendor, [string]$Label = '')
+    if ($null -eq $Vendor) { return $null }
+    if (-not $Label) { $Label = if ($Vendor.display) { [string]$Vendor.display } else { [string]$Vendor.vendor } }
+    $present = Test-CnVendorPresent -Vendor $Vendor
+    $hits = [System.Collections.Generic.List[object]]::new()
+    $results = [System.Collections.Generic.List[object]]::new()
+    $idx = 0
+    foreach ($r in @($Vendor.rules)) {
+        if ($null -eq $r) { continue }
+        $idx++
+        $hit = $null
+        try { $hit = Get-CnVendorRuleHit -Rule $r -Label $Label } catch { $hit = $null }
+        $isHit = ($null -ne $hit)
+        $sev = if ($r.severity) { [string]$r.severity } else { 'Medium' }
+        $rr = [pscustomobject]@{
+            Index = $idx
+            Type = [string]$r.type
+            Target = (Get-CnVendorRuleTargetText -Rule $r)
+            Severity = $sev
+            Hit = $isHit
+            HitName = ''
+            HitTarget = ''
+            SizeMB = 0.0
+        }
+        if ($isHit) {
+            $rr.HitName = [string]$hit.Name
+            $rr.HitTarget = [string]$hit.Target
+            $rr.SizeMB = [double]$hit.SizeMB
+            if (-not $present) {
+                [void]$hits.Add([pscustomobject]@{
+                    Type = [string]$r.type
+                    Name = [string]$hit.Name
+                    Target = [string]$hit.Target
+                    Severity = [string]$hit.Severity
+                    RemoveKind = [string]$hit.RemoveKind
+                    SizeMB = [double]$hit.SizeMB
+                    Detail = [string]$hit.Detail
+                })
+            }
+        }
+        [void]$results.Add($rr)
+    }
+    return [pscustomobject]@{ Vendor = [string]$Vendor.vendor; Label = $Label; Present = $present; Hits = $hits.ToArray(); RuleResults = $results.ToArray(); RuleCount = $idx }
 }
 # ════════════════════════ SHELLEXT（右键菜单 / 覆盖图标残留） ════════════════════════
 # 扫描 Explorer shell 扩展残留：
@@ -4787,6 +5328,969 @@ function Get-HealthStepDesc {
     }
     return ''
 }
+# ════════════════════════ [S5] 规则编辑器模型（纯逻辑，GUI 与测试共用） ════════════════════════
+# 编辑器状态 = 厂商列表（含内置/自定义/覆盖/禁用标记）+ 每个厂商的在场判定字段与规则表。
+# 保存时只把「自定义 / 覆盖 / 禁用」部分写入 wintrash.cn-rules.json（schema 2，与内置合并）。
+$script:CnRuleTypes = @('folder', 'file', 'registryKey', 'service', 'protocol', 'shortcut', 'envVar', 'firewallRule', 'task', 'fileAssoc', 'shellExt')
+$script:CnRuleSeverities = @('High', 'Medium', 'Info')
+$script:CnRuleNameTypes = @('service', 'protocol', 'envVar', 'firewallRule', 'task')
+$script:CnRuleHiveTypes = @('registryKey', 'fileAssoc', 'shellExt', 'envVar')
+
+function Split-CnRuleListText {
+    # 编辑器里的多值文本框：分号（半角/全角）或换行分隔
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
+    $out = [System.Collections.Generic.List[string]]::new()
+    foreach ($part in @([regex]::Split($Text, '[;；\r\n]+'))) {
+        $t = ([string]$part).Trim()
+        # 区分大小写去重（-notcontains 会把仅大小写不同的 namePatterns 如 wemeet/WeMeet 吞掉）
+        if ($t -and ($out -cnotcontains $t)) { [void]$out.Add($t) }
+    }
+    return $out.ToArray()
+}
+
+function Join-CnRuleListText {
+    param($List)
+    $vals = @($List | Where-Object { $null -ne $_ -and [string]$_ -ne '' } | ForEach-Object { [string]$_ })
+    return ($vals -join '; ')
+}
+
+function ConvertTo-CnRuleRecord {
+    # 规则 JSON 对象 -> 编辑器行（文本列，便于 DataGrid 直接编辑）
+    param($Rule)
+    return [pscustomobject]@{
+        Type     = [string]$Rule.type
+        Hive     = [string]$Rule.hive
+        Path     = [string]$Rule.path
+        Name     = [string]$Rule.name
+        Severity = $(if ($Rule.severity) { [string]$Rule.severity } else { 'Medium' })
+        Note     = [string]$Rule.note
+    }
+}
+
+function ConvertFrom-CnRuleRecord {
+    # 编辑器行 -> 规则 JSON 对象（有序字典）；按类型只输出相关字段，空行返回 $null
+    param($Record)
+    if ($null -eq $Record) { return $null }
+    $t = ([string]$Record.Type).Trim()
+    $path = ([string]$Record.Path).Trim()
+    $name = ([string]$Record.Name).Trim()
+    $hive = ([string]$Record.Hive).Trim()
+    if (-not $t -and -not $path -and -not $name) { return $null }
+    $o = [ordered]@{ type = $t }
+    if ($script:CnRuleHiveTypes -contains $t) {
+        if ($hive) { $o['hive'] = $hive.ToUpperInvariant() }
+    }
+    if ($script:CnRuleNameTypes -contains $t) {
+        if ($name) { $o['name'] = $name }
+        if ($t -eq 'task' -and $path) { $o['path'] = $path }
+    } else {
+        if ($path) { $o['path'] = $path }
+    }
+    $sev = ([string]$Record.Severity).Trim()
+    if (-not $sev) { $sev = 'Medium' }
+    $o['severity'] = $sev
+    $note = ([string]$Record.Note).Trim()
+    if ($note) { $o['note'] = $note }
+    return $o
+}
+
+function Get-CnVendorFingerprint {
+    # 厂商内容指纹：用于判断内置厂商是否被编辑过（被编辑则存为覆盖项）
+    param($Vendor)
+    if ($null -eq $Vendor) { return '' }
+    $ruleParts = @(@($Vendor.rules) | Where-Object { $null -ne $_ } | ForEach-Object {
+        ([string]$_.type + '|' + [string]$_.hive + '|' + [string]$_.path + '|' + [string]$_.name + '|' + [string]$_.severity + '|' + [string]$_.note)
+    })
+    $pats = @($Vendor.presence.namePatterns) -join ';'
+    $flds = @($Vendor.presence.folders) -join ';'
+    $regs = @($Vendor.presence.registryKeys) -join ';'
+    return ([string]$Vendor.vendor + '::' + [string]$Vendor.display + '::' + $pats + '::' + $flds + '::' + $regs + '::' + ($ruleParts -join '||'))
+}
+
+function ConvertTo-CnEditorVendor {
+    # 厂商 JSON 对象 -> 编辑器条目
+    param($Vendor, [string]$Origin = 'builtin', [bool]$Enabled = $true)
+    $rules = [System.Collections.Generic.List[object]]::new()
+    foreach ($r in @($Vendor.rules)) {
+        if ($null -ne $r) { [void]$rules.Add((ConvertTo-CnRuleRecord -Rule $r)) }
+    }
+    $presence = $Vendor.presence
+    return [pscustomobject]@{
+        Vendor       = [string]$Vendor.vendor
+        Display      = [string]$Vendor.display
+        Enabled      = $Enabled
+        Origin       = $Origin
+        NamePatterns = (Join-CnRuleListText -List @($presence.namePatterns))
+        Folders      = (Join-CnRuleListText -List @($presence.folders))
+        RegistryKeys = (Join-CnRuleListText -List @($presence.registryKeys))
+        Rules        = $rules
+        BuiltinKey   = ''
+    }
+}
+
+function ConvertFrom-CnEditorVendor {
+    # 编辑器条目 -> 厂商对象（有序字典）；可直接传给 Test-CnVendorPresent / Invoke-CnVendorRuleTest
+    param($Item)
+    $presence = [ordered]@{}
+    $pats = @(Split-CnRuleListText -Text ([string]$Item.NamePatterns))
+    if ($pats.Count -gt 0) { $presence['namePatterns'] = $pats }
+    $folders = @(Split-CnRuleListText -Text ([string]$Item.Folders))
+    if ($folders.Count -gt 0) { $presence['folders'] = $folders }
+    $regs = @(Split-CnRuleListText -Text ([string]$Item.RegistryKeys))
+    if ($regs.Count -gt 0) { $presence['registryKeys'] = $regs }
+    $rules = [System.Collections.Generic.List[object]]::new()
+    foreach ($rec in $Item.Rules) {
+        $conv = ConvertFrom-CnRuleRecord -Record $rec
+        if ($null -ne $conv) { [void]$rules.Add($conv) }
+    }
+    return [ordered]@{
+        vendor   = ([string]$Item.Vendor).Trim()
+        display  = ([string]$Item.Display).Trim()
+        presence = $presence
+        rules    = @($rules.ToArray())
+    }
+}
+
+function New-CnRuleEditorState {
+    # 从内置 + 当前外部规则文件构建编辑器状态
+    param([string]$File = '')
+    $cfg = Get-CnVendorRulesConfig -File $File
+    $builtin = Get-CnVendorBuiltinConfig
+    $builtinList = @()
+    if ($null -ne $builtin -and $null -ne $builtin.vendors) { $builtinList = @($builtin.vendors | Where-Object { $null -ne $_ }) }
+    $builtinMap = @{}
+    foreach ($bv in $builtinList) {
+        $k = ([string]$bv.vendor).ToLowerInvariant()
+        if ($k) { $builtinMap[$k] = $bv }
+    }
+    $items = [System.Collections.Generic.List[object]]::new()
+    if ($cfg.Mode -eq 'legacy') {
+        foreach ($v in @($cfg.Vendors)) {
+            if ($null -ne $v) { [void]$items.Add((ConvertTo-CnEditorVendor -Vendor $v -Origin 'legacy')) }
+        }
+    } elseif ($cfg.Mode -eq 'replace') {
+        foreach ($v in @($cfg.Vendors)) {
+            if ($null -eq $v) { continue }
+            $k = ([string]$v.vendor).ToLowerInvariant()
+            $org = if ($builtinMap.ContainsKey($k)) { 'override' } else { 'custom' }
+            [void]$items.Add((ConvertTo-CnEditorVendor -Vendor $v -Origin $org))
+        }
+    } else {
+        $extMap = @{}
+        foreach ($ev in @($cfg.ExtVendors)) {
+            if ($null -ne $ev -and $ev.vendor) { $extMap[([string]$ev.vendor).ToLowerInvariant()] = $ev }
+        }
+        $seen = @{}
+        foreach ($bv in $builtinList) {
+            $id = [string]$bv.vendor
+            $k = $id.ToLowerInvariant()
+            $seen[$k] = $true
+            $disabledNow = (@($cfg.Disabled) -contains $id)
+            $it = $null
+            if ($disabledNow) {
+                if ($extMap.ContainsKey($k)) { $it = ConvertTo-CnEditorVendor -Vendor $extMap[$k] -Origin 'override' -Enabled $false }
+                else { $it = ConvertTo-CnEditorVendor -Vendor $bv -Origin 'builtin' -Enabled $false }
+            } elseif ($extMap.ContainsKey($k)) {
+                $it = ConvertTo-CnEditorVendor -Vendor $extMap[$k] -Origin 'override' -Enabled $true
+            } else {
+                $it = ConvertTo-CnEditorVendor -Vendor $bv -Origin 'builtin' -Enabled $true
+            }
+            $it.BuiltinKey = (Get-CnVendorFingerprint -Vendor $bv)
+            [void]$items.Add($it)
+        }
+        foreach ($ev in @($cfg.ExtVendors)) {
+            if ($null -eq $ev) { continue }
+            $k = ([string]$ev.vendor).ToLowerInvariant()
+            if (-not $k -or $seen.ContainsKey($k)) { continue }
+            $seen[$k] = $true
+            [void]$items.Add((ConvertTo-CnEditorVendor -Vendor $ev -Origin 'custom' -Enabled ($ev.disabled -ne $true)))
+        }
+    }
+    $effectiveFile = if ($File) { $File } else { Get-CnVendorRulesFile }
+    return [pscustomobject]@{
+        File        = $effectiveFile
+        Mode        = [string]$cfg.Mode
+        Legacy      = ($cfg.Mode -eq 'legacy')
+        Replace     = [bool]$cfg.Replace
+        InvalidFile = [bool]$cfg.Invalid
+        BuiltinMap  = $builtinMap
+        Items       = $items
+        Dirty       = $false
+    }
+}
+
+function Convert-CnLegacyStateToV2 {
+    # schema v1 文件（整体替换）转为 v2 合并：文件里的厂商成为覆盖/自定义项，内置重新补回并生效
+    param($State)
+    if ($null -eq $State) { return }
+    $byKey = @{}
+    foreach ($it in $State.Items) {
+        if ($null -eq $it) { continue }
+        $k = ([string]$it.Vendor).ToLowerInvariant()
+        if ($k -and -not $byKey.ContainsKey($k)) { $byKey[$k] = $it }
+    }
+    $newItems = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    $builtin = Get-CnVendorBuiltinConfig
+    if ($null -ne $builtin -and $null -ne $builtin.vendors) {
+        foreach ($bv in @($builtin.vendors)) {
+            if ($null -eq $bv) { continue }
+            $k = ([string]$bv.vendor).ToLowerInvariant()
+            if (-not $k -or $seen.ContainsKey($k)) { continue }
+            $seen[$k] = $true
+            if ($byKey.ContainsKey($k)) {
+                $it = $byKey[$k]
+                $it.Origin = 'override'
+                $it.BuiltinKey = (Get-CnVendorFingerprint -Vendor $bv)
+                [void]$newItems.Add($it)
+            } else {
+                $it = ConvertTo-CnEditorVendor -Vendor $bv -Origin 'builtin' -Enabled $true
+                $it.BuiltinKey = (Get-CnVendorFingerprint -Vendor $bv)
+                [void]$newItems.Add($it)
+            }
+        }
+    }
+    foreach ($it in $State.Items) {
+        if ($null -eq $it) { continue }
+        $k = ([string]$it.Vendor).ToLowerInvariant()
+        if (-not $k -or $seen.ContainsKey($k)) { continue }
+        $seen[$k] = $true
+        $it.Origin = 'custom'
+        [void]$newItems.Add($it)
+    }
+    $State.Items = $newItems
+    $State.Legacy = $false
+    $State.Replace = $false
+    $State.Mode = 'merge'
+    $State.Dirty = $true
+}
+
+function Get-CnRuleEditorErrors {
+    # 保存前校验：返回错误信息数组（空数组 = 通过）
+    param($State)
+    $errs = [System.Collections.Generic.List[string]]::new()
+    if ($null -eq $State) { return @('state missing') }
+    $seen = @{}
+    $idx = 0
+    foreach ($it in $State.Items) {
+        $idx++
+        $id = ([string]$it.Vendor).Trim()
+        if (-not $id) { [void]$errs.Add(('vendor #{0}: vendor id required' -f $idx)); continue }
+        $k = $id.ToLowerInvariant()
+        if ($seen.ContainsKey($k)) { [void]$errs.Add(('vendor "{0}": duplicate vendor id' -f $id)) } else { $seen[$k] = $true }
+        if (-not $it.Enabled) { continue }
+        if ($it.Origin -eq 'legacy') { [void]$errs.Add(('vendor "{0}": schema v1 is read-only, convert to v2 first' -f $id)); continue }
+        if ($it.Origin -eq 'builtin') {
+            # 未编辑的内置项不写盘、无需校验；被编辑过的内置项按普通覆盖项校验
+            $curFp = Get-CnVendorFingerprint -Vendor (ConvertFrom-CnEditorVendor -Item $it)
+            if ($curFp -eq [string]$it.BuiltinKey) { continue }
+        }
+        foreach ($pat in @(Split-CnRuleListText -Text ([string]$it.NamePatterns))) {
+            try { $null = [regex]::new($pat) } catch { [void]$errs.Add(('vendor "{0}": invalid namePattern "{1}"' -f $id, $pat)) }
+        }
+        foreach ($rk in @(Split-CnRuleListText -Text ([string]$it.RegistryKeys))) {
+            if (@(Get-CnPresenceRegPaths -Spec $rk).Count -eq 0) {
+                [void]$errs.Add(('vendor "{0}": presence.registryKeys must start with HKCU\ or HKLM\: "{1}"' -f $id, $rk))
+            }
+        }
+        $ri = 0
+        foreach ($rec in $it.Rules) {
+            if ($null -eq $rec) { continue }
+            $ri++
+            $t = ([string]$rec.Type).Trim()
+            $path = ([string]$rec.Path).Trim()
+            $name = ([string]$rec.Name).Trim()
+            if (-not $t -and -not $path -and -not $name) { continue }
+            if ($script:CnRuleTypes -notcontains $t) {
+                [void]$errs.Add(('vendor "{0}" rule #{1}: unknown type "{2}"' -f $id, $ri, $t)); continue
+            }
+            $sev = ([string]$rec.Severity).Trim()
+            if (-not $sev) { $sev = 'Medium' }
+            if ($script:CnRuleSeverities -notcontains $sev) {
+                [void]$errs.Add(('vendor "{0}" rule #{1}: severity must be High/Medium/Info' -f $id, $ri))
+            }
+            if ($script:CnRuleNameTypes -contains $t) {
+                if (-not $name) { [void]$errs.Add(('vendor "{0}" rule #{1}: {2} requires name' -f $id, $ri, $t)) }
+            } elseif (-not $path) {
+                [void]$errs.Add(('vendor "{0}" rule #{1}: {2} requires path' -f $id, $ri, $t))
+            }
+            $hv = ([string]$rec.Hive).Trim().ToUpperInvariant()
+            if ($script:CnRuleHiveTypes -contains $t) {
+                if ($t -eq 'envVar') {
+                    if ($hv -and -not (@('HKLM', 'HKCU') -contains $hv)) {
+                        [void]$errs.Add(('vendor "{0}" rule #{1}: envVar hive must be HKLM/HKCU' -f $id, $ri))
+                    }
+                } elseif ($hv -and -not (@('HKLM', 'HKCU', 'HKCR') -contains $hv)) {
+                    [void]$errs.Add(('vendor "{0}" rule #{1}: hive must be HKLM/HKCU/HKCR' -f $id, $ri))
+                }
+            }
+        }
+    }
+    return $errs.ToArray()
+}
+
+function ConvertTo-CnRulesPayload {
+    # 生成写入外部文件的 JSON 对象（schema 2 合并模式只含自定义/覆盖/禁用；replace 模式保留全量）
+    param($State)
+    $vendors = [System.Collections.Generic.List[object]]::new()
+    $disabled = [System.Collections.Generic.List[string]]::new()
+    if ($null -eq $State) { return [ordered]@{ schema = 2; replace = $false; disabled = @(); vendors = @() } }
+    if ($State.Replace) {
+        foreach ($it in $State.Items) {
+            if ($it.Enabled) { [void]$vendors.Add((ConvertFrom-CnEditorVendor -Item $it)) }
+        }
+        return [ordered]@{ schema = 2; replace = $true; vendors = @($vendors.ToArray()) }
+    }
+    foreach ($it in $State.Items) {
+        $id = ([string]$it.Vendor).Trim()
+        if (-not $id) { continue }
+        $k = $id.ToLowerInvariant()
+        $isBuiltin = $State.BuiltinMap.ContainsKey($k)
+        if ($isBuiltin) {
+            if (-not $it.Enabled) { [void]$disabled.Add($id); continue }
+            if ($it.Origin -eq 'builtin') {
+                $now = Get-CnVendorFingerprint -Vendor (ConvertFrom-CnEditorVendor -Item $it)
+                if ($now -ne [string]$it.BuiltinKey) { $it.Origin = 'override' }
+            }
+            if ($it.Origin -eq 'override') { [void]$vendors.Add((ConvertFrom-CnEditorVendor -Item $it)) }
+        } else {
+            if (-not $it.Enabled) { continue }
+            [void]$vendors.Add((ConvertFrom-CnEditorVendor -Item $it))
+        }
+    }
+    return [ordered]@{ schema = 2; replace = $false; disabled = @($disabled.ToArray()); vendors = @($vendors.ToArray()) }
+}
+
+function ConvertTo-CnRulesJson {
+    param($State)
+    $payload = ConvertTo-CnRulesPayload -State $State
+    return ($payload | ConvertTo-Json -Depth 12)
+}
+
+function Save-CnRulesState {
+    # 校验 -> 写临时文件 -> 原子替换；返回 @{ Ok; Error; Errors; Path; Json }
+    param($State)
+    $errs = @(Get-CnRuleEditorErrors -State $State)
+    if ($errs.Count -gt 0) { return @{ Ok = $false; Error = ($errs -join '; '); Errors = $errs } }
+    $file = [string]$State.File
+    if (-not $file) { $file = Get-CnVendorRulesFile }
+    $tmp = ''
+    try {
+        $json = ConvertTo-CnRulesJson -State $State
+        $dir = Split-Path -Parent $file
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { throw ('directory not found: ' + $dir) }
+        $tmp = Join-Path $dir ('wintrash.cn-rules.' + [guid]::NewGuid().ToString('N') + '.tmp')
+        [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($true)))
+        Move-Item -LiteralPath $tmp -Destination $file -Force -ErrorAction Stop
+        $State.File = $file
+        $State.Dirty = $false
+        $State.Legacy = $false
+        $State.InvalidFile = $false
+        return @{ Ok = $true; Error = ''; Errors = @(); Path = $file; Json = $json }
+    } catch {
+        if ($tmp -and (Test-Path -LiteralPath $tmp)) { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+        return @{ Ok = $false; Error = [string]$_.Exception.Message; Errors = @([string]$_.Exception.Message) }
+    }
+}
+# ════════════════════════ [M2] 启动项安全审计（只读） ════════════════════════
+# 独立按需审计模块：不参与默认全量扫描、不改扫描结果表、不写 findings、不联网。
+# 对象：Run/RunOnce（HKLM/HKCU 含 WOW6432Node）、当前+公共启动文件夹 .lnk、
+#       Win32_Service、计划任务全部 Action。标签仅作风险提示，不提供一键删除。
+# 签名校验：只查不在 SystemRoot / Program Files / Program Files (x86) 且存在的 exe，
+#           按 exe 去重，总预算默认 4 秒；超预算标「未校验」，不联网做吊销检查。
+
+function Test-AuditPathUnder {
+    # Path 是否位于 Root 之下（大小写不敏感、按目录边界匹配）
+    param([string]$Path, [string]$Root)
+    if ([string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($Root)) { return $false }
+    $p = ([string]$Path).Trim().TrimEnd('\').ToLowerInvariant()
+    $r = ([string]$Root).Trim().TrimEnd('\').ToLowerInvariant()
+    if (-not $p -or -not $r) { return $false }
+    if ($p -eq $r) { return $true }
+    return $p.StartsWith($r + '\')
+}
+
+function ConvertTo-AuditExecutable {
+    # 从命令行 / 服务 PathName 提取可执行文件路径
+    param([string]$Command)
+    if ([string]::IsNullOrWhiteSpace($Command)) { return '' }
+    $cmd = ([string]$Command).Trim()
+    if ($cmd.StartsWith('\\?\')) { $cmd = $cmd.Substring(4) }
+    if ($cmd -match '(?i)^\\?SystemRoot\\') {
+        $tail = $cmd.Substring($Matches[0].Length)
+        $cmd = (Join-Path ([string]$env:SystemRoot) $tail)
+    }
+    if ($cmd.StartsWith('"')) {
+        $m = [regex]::Match($cmd, '^"([^"]+)"')
+        if (-not $m.Success) { return '' }
+        $cand = $m.Groups[1].Value
+    } else {
+        $m = [regex]::Match($cmd, '^(.+?\.(exe|com|bat|cmd|vbs|js|ps1|scr|dll))(\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($m.Success) { $cand = $m.Groups[1].Value }
+        else { $cand = ($cmd -split '\s+')[0] }
+    }
+    $cand = ([string]$cand).Trim().Trim('"')
+    if (-not $cand) { return '' }
+    $cand = [Environment]::ExpandEnvironmentVariables($cand)
+    if ($cand -match '%[^%]+%') { return '' }
+    return $cand
+}
+
+function Get-AuditUserWritableRoots {
+    $roots = [System.Collections.Generic.List[string]]::new()
+    $cands = @()
+    foreach ($v in @($env:TEMP, $env:TMP)) { if ($v) { $cands += [string]$v } }
+    try { $cands += [string][System.IO.Path]::GetTempPath() } catch { }
+    try { $cands += (Join-Path (Get-SafeFolderPath -Name 'AppData') '') } catch { }
+    try { $cands += (Get-SafeFolderPath -Name 'LocalAppData') } catch { }
+    try {
+        $prof = Get-SafeFolderPath -Name 'UserProfile'
+        if ($prof) { $cands += (Join-Path $prof 'Downloads') }
+    } catch { }
+    if ($env:SystemDrive) { $cands += ([string]$env:SystemDrive + '\$Recycle.Bin') }
+    foreach ($c in $cands) {
+        if ([string]::IsNullOrWhiteSpace($c)) { continue }
+        $t = ([string]$c).Trim()
+        if ($t -and -not ($roots -contains $t)) { [void]$roots.Add($t) }
+    }
+    return $roots.ToArray()
+}
+
+function Test-AuditUserWritable {
+    # 可执行文件位于用户可写目录（TEMP / APPDATA / LOCALAPPDATA / 下载 / 回收站）
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    $roots = @(Get-AuditUserWritableRoots)
+    foreach ($r in $roots) {
+        if (Test-AuditPathUnder -Path $Path -Root $r) { return $true }
+    }
+    return $false
+}
+
+function Test-AuditSystemPath {
+    # 系统目录 / Program Files：不查签名、不按用户可写目录标记
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    foreach ($r in @((Get-SafeFolderPath -Name 'SystemRoot'), (Get-SafeFolderPath -Name 'ProgramFiles'), (Get-SafeFolderPath -Name 'ProgramFilesX86'))) {
+        if ($r -and (Test-AuditPathUnder -Path $Path -Root $r)) { return $true }
+    }
+    return $false
+}
+
+function Get-AuditCommandFlags {
+    # 可疑命令行参数（返回命中的标志描述列表）
+    param([string]$Command)
+    $flags = [System.Collections.Generic.List[string]]::new()
+    if ([string]::IsNullOrWhiteSpace($Command)) { return @() }
+    $c = [string]$Command
+    if ($c -match '(?i)(^|\s)-(enc|ec|encodedcommand)\b') { [void]$flags.Add('-EncodedCommand') }
+    if ($c -match '(?i)(^|\s)-(w|windowstyle)\s+hidden\b') { [void]$flags.Add('-WindowStyle Hidden') }
+    if ($c -match '(?i)(^|\s)-(ep|executionpolicy)\s+bypass\b') { [void]$flags.Add('-ExecutionPolicy Bypass') }
+    if ($c -match '(?i)frombase64string') { [void]$flags.Add('FromBase64String') }
+    return $flags.ToArray()
+}
+
+function Test-AuditDoubleExtension {
+    # 双扩展名（如 invoice.pdf.exe）
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    $leaf = [System.IO.Path]::GetFileName([string]$Path)
+    if (-not $leaf) { return $false }
+    return [bool]($leaf -match '(?i)\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|rtf|jpg|jpeg|png|gif|bmp|mp3|mp4|avi|mkv|zip|rar|7z|tar|gz)\.(exe|scr|bat|cmd|vbs|vbe|js|jse|wsf|wsh|ps1|com|pif|hta|jar|lnk)$')
+}
+
+function Test-AuditRandomName {
+    # 疑似随机文件名（保守）：去扩展名后 ≥10 位、仅字母数字、字母数字混合、含大小写且数字 ≥2 位
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    $leaf = [System.IO.Path]::GetFileName([string]$Path)
+    if (-not $leaf) { return $false }
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($leaf)
+    if ($base.Length -lt 10) { return $false }
+    if ($base -notmatch '^[A-Za-z0-9]+$') { return $false }
+    if ($base -notmatch '[A-Za-z]' -or $base -notmatch '[0-9]') { return $false }
+    # 大小写混合检查必须用 -cnotmatch（-notmatch 默认不区分大小写）
+    if ($base -cnotmatch '[A-Z]' -or $base -cnotmatch '[a-z]') { return $false }
+    $digits = ([regex]::Matches($base, '[0-9]')).Count
+    return ($digits -ge 2)
+}
+
+function Test-AuditHiddenFile {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+        $attr = [System.IO.File]::GetAttributes($Path)
+        return [bool]($attr -band [System.IO.FileAttributes]::Hidden)
+    } catch { return $false }
+}
+
+function New-AuditSignatureContext {
+    # 测试可注入：FakeClock 返回当前已用秒数；Signer 返回状态字符串（如 Valid / NotSigned）
+    param([double]$BudgetSeconds = 4.0, [scriptblock]$Signer = $null, [scriptblock]$FakeClock = $null)
+    $sw = $null
+    if ($null -eq $FakeClock) { $sw = [System.Diagnostics.Stopwatch]::StartNew() }
+    return @{
+        Budget = $BudgetSeconds; Cache = @{}; Stopwatch = $sw; FakeClock = $FakeClock
+        Signer = $Signer; Checked = 0; Unchecked = 0; Reused = 0
+    }
+}
+
+function Get-AuditSignatureStatus {
+    # 返回 @{ Code = 'Valid'|'Invalid'|'Unchecked'|'Skipped'; Detail = <原始状态字符串> }
+    param([string]$Path, [hashtable]$Context)
+    if ($null -eq $Context) { $Context = New-AuditSignatureContext }
+    if ([string]::IsNullOrWhiteSpace($Path)) { return @{ Code = 'Skipped'; Detail = 'no-path' } }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ Code = 'Skipped'; Detail = 'missing' } }
+    if (Test-AuditSystemPath -Path $Path) { return @{ Code = 'Skipped'; Detail = 'system-path' } }
+    $key = ([string]$Path).ToLowerInvariant()
+    if ($Context.Cache.ContainsKey($key)) {
+        $Context.Reused = [int]$Context.Reused + 1
+        return $Context.Cache[$key]
+    }
+    $now = 0.0
+    if ($null -ne $Context.FakeClock) { try { $now = [double](& $Context.FakeClock) } catch { $now = 0.0 } }
+    elseif ($null -ne $Context.Stopwatch) { $now = [double]$Context.Stopwatch.Elapsed.TotalSeconds }
+    if ($now -ge [double]$Context.Budget) {
+        $Context.Unchecked = [int]$Context.Unchecked + 1
+        return @{ Code = 'Unchecked'; Detail = 'budget' }
+    }
+    $status = ''
+    try {
+        if ($null -ne $Context.Signer) {
+            $status = [string](& $Context.Signer $Path)
+        } else {
+            $sig = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+            $status = [string]$sig.Status
+        }
+    } catch {
+        $status = 'UnknownError'
+    }
+    if ([string]::IsNullOrWhiteSpace($status)) { $status = 'UnknownError' }
+    $Context.Checked = [int]$Context.Checked + 1
+    $res = $null
+    if ($status -eq 'Valid') { $res = @{ Code = 'Valid'; Detail = $status } }
+    else { $res = @{ Code = 'Invalid'; Detail = $status } }
+    $Context.Cache[$key] = $res
+    return $res
+}
+
+function Get-AuditEntryTags {
+    # 单个自启条目 -> 风险标签数组（每项 @{ Id; Detail }）；不修改任何系统状态
+    param($Entry, [hashtable]$Context = $null)
+    $tags = [System.Collections.Generic.List[object]]::new()
+    if ($null -eq $Entry) { return @() }
+    if ($null -eq $Context) { $Context = New-AuditSignatureContext }
+    $cmd = [string]$Entry.Command
+    $exe = [string]$Entry.Executable
+    if (-not $exe) { $exe = ConvertTo-AuditExecutable -Command $cmd }
+    if ($exe -and (Test-AuditUserWritable -Path $exe)) {
+        [void]$tags.Add([pscustomobject]@{ Id = 'UserWritable'; Detail = $exe })
+    }
+    $flags = @(Get-AuditCommandFlags -Command $cmd)
+    if ($flags.Count -gt 0) {
+        [void]$tags.Add([pscustomobject]@{ Id = 'SuspiciousCommand'; Detail = ($flags -join ', ') })
+    }
+    if ([string]$Entry.Source -eq 'Service' -and ([string]$Entry.Account -match '(?i)(SYSTEM|LocalSystem)') -and $exe -and (Test-AuditUserWritable -Path $exe)) {
+        [void]$tags.Add([pscustomobject]@{ Id = 'SystemServiceUserDir'; Detail = [string]$Entry.Account })
+    }
+    if ($exe -and (Test-AuditDoubleExtension -Path $exe)) {
+        [void]$tags.Add([pscustomobject]@{ Id = 'DoubleExtension'; Detail = (Split-Path $exe -Leaf) })
+    }
+    $hidden = $false
+    if ($exe -and (Test-AuditHiddenFile -Path $exe)) { $hidden = $true }
+    if ($Entry.EntryFile -and (Test-AuditHiddenFile -Path ([string]$Entry.EntryFile))) { $hidden = $true }
+    if ($hidden) {
+        [void]$tags.Add([pscustomobject]@{ Id = 'Hidden'; Detail = (Split-Path $exe -Leaf) })
+    }
+    if ($exe -and (Test-AuditRandomName -Path $exe)) {
+        [void]$tags.Add([pscustomobject]@{ Id = 'RandomName'; Detail = (Split-Path $exe -Leaf) })
+    }
+    if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf) -and -not (Test-AuditSystemPath -Path $exe)) {
+        $sig = Get-AuditSignatureStatus -Path $exe -Context $Context
+        if ($sig.Code -eq 'Invalid') {
+            [void]$tags.Add([pscustomobject]@{ Id = 'BadSignature'; Detail = [string]$sig.Detail })
+        } elseif ($sig.Code -eq 'Unchecked') {
+            [void]$tags.Add([pscustomobject]@{ Id = 'SignatureUnchecked'; Detail = ('budget {0:N1}s' -f [double]$Context.Budget) })
+        }
+    }
+    return $tags.ToArray()
+}
+
+function Get-AuditTagLabel {
+    # 标签 ID -> 当前语言文案（i18n 键：AuditTag<Id>）；缺失时返回 ID
+    param([string]$Id, [hashtable]$L)
+    $key = 'AuditTag' + [string]$Id
+    if ($null -ne $L -and $L.ContainsKey($key)) { return [string]$L[$key] }
+    return [string]$Id
+}
+
+function Get-StartupAuditEntries {
+    # 采集本机自启项（只读）
+    $entries = [System.Collections.Generic.List[object]]::new()
+    # 1) Run / RunOnce（含 HKLM WOW6432Node）
+    $runSpecs = @(
+        @{ Hive = [Microsoft.Win32.Registry]::CurrentUser; Source = 'HKCU Run'; Sub = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run' },
+        @{ Hive = [Microsoft.Win32.Registry]::CurrentUser; Source = 'HKCU RunOnce'; Sub = 'SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' },
+        @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Source = 'HKLM Run'; Sub = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run' },
+        @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Source = 'HKLM RunOnce'; Sub = 'SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' },
+        @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Source = 'HKLM Run (WOW6432)'; Sub = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' },
+        @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Source = 'HKLM RunOnce (WOW6432)'; Sub = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce' }
+    )
+    foreach ($spec in $runSpecs) {
+        $key = $null
+        try { $key = $spec.Hive.OpenSubKey($spec.Sub) } catch { $key = $null }
+        if ($null -eq $key) { continue }
+        try {
+            foreach ($vn in @($key.GetValueNames())) {
+                $val = ''
+                try { $val = [string]$key.GetValue($vn) } catch { $val = '' }
+                [void]$entries.Add([pscustomobject]@{
+                    Source = [string]$spec.Source; Name = [string]$vn; Command = $val
+                    Executable = (ConvertTo-AuditExecutable -Command $val); Account = ''; EntryFile = ''
+                })
+            }
+        } finally { $key.Close() }
+    }
+    # 2) 启动文件夹 .lnk（当前用户 + 公共）
+    foreach ($folder in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup'))) {
+        if ([string]::IsNullOrWhiteSpace($folder)) { continue }
+        if (-not (Test-Path -LiteralPath $folder)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $folder -Filter '*.lnk' -File -ErrorAction SilentlyContinue)) {
+            $tgt = ''
+            try { $tgt = Get-CnShortcutTarget -Path $f.FullName } catch { $tgt = '' }
+            [void]$entries.Add([pscustomobject]@{
+                Source = 'Startup'; Name = [string]$f.Name; Command = $tgt
+                Executable = (ConvertTo-AuditExecutable -Command $tgt); Account = ''; EntryFile = [string]$f.FullName
+            })
+        }
+    }
+    # 3) 服务
+    try {
+        foreach ($svc in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue)) {
+            if ($null -eq $svc) { continue }
+            $p = [string]$svc.PathName
+            if ([string]::IsNullOrWhiteSpace($p)) { continue }
+            [void]$entries.Add([pscustomobject]@{
+                Source = 'Service'; Name = [string]$svc.Name; Command = $p
+                Executable = (ConvertTo-AuditExecutable -Command $p); Account = [string]$svc.StartName; EntryFile = ''
+            })
+        }
+    } catch { }
+    # 4) 计划任务
+    try {
+        foreach ($task in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+            if ($null -eq $task) { continue }
+            $taskLabel = ([string]$task.TaskPath + [string]$task.TaskName)
+            $acct = ''
+            try { $acct = [string]$task.Principal.UserId } catch { $acct = '' }
+            foreach ($act in @($task.Actions)) {
+                if ($null -eq $act) { continue }
+                $exeAct = ''
+                try { $exeAct = [string]$act.Execute } catch { $exeAct = '' }
+                if ([string]::IsNullOrWhiteSpace($exeAct)) { continue }
+                $argText = ''
+                try { $argText = [string]$act.Arguments } catch { $argText = '' }
+                $cmd = ($exeAct + ' ' + $argText).Trim()
+                [void]$entries.Add([pscustomobject]@{
+                    Source = 'Task'; Name = $taskLabel; Command = $cmd
+                    Executable = (ConvertTo-AuditExecutable -Command $cmd); Account = $acct; EntryFile = ''
+                })
+            }
+        }
+    } catch { }
+    return $entries.ToArray()
+}
+
+function Invoke-StartupAudit {
+    # 执行只读审计；-Entries 可传入自定义条目（测试用，跳过系统采集）
+    param([double]$BudgetSeconds = 4.0, [object[]]$Entries = $null, [scriptblock]$Signer = $null)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $list = @()
+    if ($null -ne $Entries) { $list = @($Entries) } else { $list = @(Get-StartupAuditEntries) }
+    $ctx = New-AuditSignatureContext -BudgetSeconds $BudgetSeconds -Signer $Signer
+    $results = [System.Collections.Generic.List[object]]::new()
+    $tagged = 0
+    foreach ($e in $list) {
+        if ($null -eq $e) { continue }
+        $tags = @(Get-AuditEntryTags -Entry $e -Context $ctx)
+        if ($tags.Count -gt 0) {
+            $tagged++
+            [void]$results.Add([pscustomobject]@{
+                Source = [string]$e.Source; Name = [string]$e.Name; Command = [string]$e.Command
+                Executable = [string]$e.Executable; Tags = $tags
+            })
+        }
+    }
+    $sw.Stop()
+    return [pscustomobject]@{
+        Total = $list.Count
+        Tagged = $tagged
+        Results = $results.ToArray()
+        Elapsed = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+        SignatureChecked = [int]$ctx.Checked
+        SignatureUnchecked = [int]$ctx.Unchecked
+        SignatureReused = [int]$ctx.Reused
+    }
+}
+# ════════════════════════ [M8] 备份治理（保留策略 / 归档 / 迁移包） ════════════════════════
+# 纯逻辑模块：不自动删除任何东西；建议清理只是标记，删除 / 归档都必须由用户确认触发。
+$script:BackupDefaultKeep = 5
+$script:BackupDefaultDays = 30
+
+function Get-BackupPolicy {
+    # 保留策略：最近 Keep 份 或 Days 天内（任一满足即保留）；可在 wintrash.gui.json 手改 BackupKeep / BackupDays
+    param([string]$PrefsFile = '')
+    $keep = $script:BackupDefaultKeep
+    $days = $script:BackupDefaultDays
+    if ($PrefsFile -and (Test-Path -LiteralPath $PrefsFile)) {
+        try {
+            $raw = Get-Content -LiteralPath $PrefsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $raw) {
+                if ($null -ne $raw.BackupKeep) {
+                    $k = 0
+                    if ([int]::TryParse([string]$raw.BackupKeep, [ref]$k) -and $k -ge 1 -and $k -le 100) { $keep = $k }
+                }
+                if ($null -ne $raw.BackupDays) {
+                    $d = 0
+                    if ([int]::TryParse([string]$raw.BackupDays, [ref]$d) -and $d -ge 1 -and $d -le 3650) { $days = $d }
+                }
+            }
+        } catch { }
+    }
+    return @{ Keep = $keep; Days = $days }
+}
+
+function Get-BackupArchiveDate {
+    # 批次名 yyyyMMdd_HHmmss -> DateTime；解析失败返回 $null
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $null }
+    try {
+        return [datetime]::ParseExact(([string]$Name).Trim(), 'yyyyMMdd_HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+    } catch { return $null }
+}
+
+function Get-BackupRetention {
+    # 输入批次（含 Name / Date）；返回 @{ Suggested = 建议清理（旧->新）; Kept = 保留 }
+    param([object[]]$Batches, [int]$Keep = 5, [int]$Days = 30, [datetime]$Now = (Get-Date))
+    $suggested = [System.Collections.Generic.List[string]]::new()
+    $kept = [System.Collections.Generic.List[string]]::new()
+    $list = [System.Collections.Generic.List[object]]::new()
+    foreach ($b in @($Batches)) {
+        if ($null -eq $b) { continue }
+        $d = $b.Date
+        if ($d -isnot [datetime]) {
+            $parsed = Get-BackupArchiveDate -Name ([string]$b.Name)
+            if ($null -eq $parsed) { continue }
+            $d = $parsed
+        }
+        [void]$list.Add([pscustomobject]@{ Name = [string]$b.Name; Date = [datetime]$d })
+    }
+    $ordered = @($list.ToArray() | Sort-Object -Property @{ Expression = { $_.Date }; Descending = $true }, @{ Expression = { $_.Name }; Descending = $true })
+    for ($i = 0; $i -lt $ordered.Count; $i++) {
+        $name = [string]$ordered[$i].Name
+        $ageDays = ($Now - [datetime]$ordered[$i].Date).TotalDays
+        $keepByCount = ($i -lt $Keep)
+        $keepByAge = ($ageDays -lt $Days)
+        if ($keepByCount -or $keepByAge) { [void]$kept.Add($name) } else { [void]$suggested.Add($name) }
+    }
+    $sug = @($suggested.ToArray() | Sort-Object)
+    return @{ Suggested = $sug; Kept = $kept.ToArray() }
+}
+
+function Get-BackupGovernance {
+    # 扫描备份根目录：批次（目录）+ 归档（*.zip），附保留建议、体积统计
+    param([string]$Root, [string]$PrefsFile = '', [datetime]$Now = (Get-Date))
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    $policy = Get-BackupPolicy -PrefsFile $PrefsFile
+    $batchList = [System.Collections.Generic.List[object]]::new()
+    $zips = [System.Collections.Generic.List[object]]::new()
+    $totalBytes = 0.0
+    if (Test-Path -LiteralPath $Root) {
+        foreach ($z in @(Get-ChildItem -LiteralPath $Root -Filter '*.zip' -File -ErrorAction SilentlyContinue)) {
+            $totalBytes += [double]$z.Length
+            [void]$zips.Add([pscustomobject]@{
+                Name = [string]$z.Name; Path = [string]$z.FullName
+                Bytes = [double]$z.Length; MB = [math]::Round([double]$z.Length / 1MB, 1)
+                Date = [datetime]$z.LastWriteTime; DateText = $z.LastWriteTime.ToString('yyyy-MM-dd HH:mm')
+            })
+        }
+        foreach ($d in @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue)) {
+            $dt = Get-BackupArchiveDate -Name $d.Name
+            if ($null -eq $dt) { $dt = [datetime]$d.LastWriteTime }
+            $files = @(Get-ChildItem -LiteralPath $d.FullName -File -Recurse -ErrorAction SilentlyContinue)
+            $bytes = 0.0
+            foreach ($f in $files) { $bytes += [double]$f.Length }
+            $totalBytes += $bytes
+            [void]$batchList.Add([pscustomobject]@{
+                Name = [string]$d.Name; Dir = [string]$d.FullName; Date = [datetime]$dt
+                DateText = $dt.ToString('yyyy-MM-dd HH:mm'); Files = $files.Count
+                Bytes = $bytes; MB = [math]::Round($bytes / 1MB, 1)
+                AgeDays = [math]::Max(0, [math]::Round(($Now - $dt).TotalDays, 0))
+                Suggested = $false; KeepFlag = $false
+                ZipPath = (Join-Path $Root ($d.Name + '.zip'))
+                HasZip = (Test-Path -LiteralPath (Join-Path $Root ($d.Name + '.zip')) -PathType Leaf)
+            })
+        }
+    }
+    $batches = @($batchList.ToArray() | Sort-Object -Property @{ Expression = { $_.Name }; Descending = $true })
+    $ret = Get-BackupRetention -Batches $batches -Keep ([int]$policy.Keep) -Days ([int]$policy.Days) -Now $Now
+    $sugSet = @{}
+    foreach ($n in @($ret.Suggested)) { $sugSet[[string]$n] = $true }
+    foreach ($b in $batches) {
+        if ($sugSet.ContainsKey([string]$b.Name)) { $b.Suggested = $true } else { $b.KeepFlag = $true }
+    }
+    $zipTotal = 0.0
+    foreach ($z in $zips) { $zipTotal += [double]$z.Bytes }
+    return [pscustomobject]@{
+        Batches = $batches
+        Zips = @($zips.ToArray() | Sort-Object -Property @{ Expression = { $_.Name }; Descending = $true })
+        Policy = $policy
+        TotalMB = [math]::Round($totalBytes / 1MB, 1)
+        ZipMB = [math]::Round($zipTotal / 1MB, 1)
+        BatchCount = $batches.Count
+        ZipCount = $zips.Count
+    }
+}
+
+function Get-BackupDirStats {
+    param([string]$Dir)
+    $bytes = 0.0; $count = 0
+    if (Test-Path -LiteralPath $Dir) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -Recurse -ErrorAction SilentlyContinue)) {
+            $bytes += [double]$f.Length; $count++
+        }
+    }
+    return @{ Files = $count; Bytes = $bytes }
+}
+
+function Invoke-BackupArchive {
+    # 批次目录 -> <批次名>.zip：校验 zip 条目数 == 原文件数后才删除原目录；失败保留原目录
+    param([string]$BatchDir, [string]$ZipPath, [scriptblock]$Progress = $null)
+    if ([string]::IsNullOrWhiteSpace($BatchDir) -or -not (Test-Path -LiteralPath $BatchDir -PathType Container)) {
+        return @{ Ok = $false; Error = 'batch dir missing'; Name = ''; Files = 0; Bytes = 0.0; ZipPath = $ZipPath }
+    }
+    if ([string]::IsNullOrWhiteSpace($ZipPath)) { $ZipPath = ($BatchDir.TrimEnd('\') + '.zip') }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $st = Get-BackupDirStats -Dir $BatchDir
+    $name = Split-Path $BatchDir -Leaf
+    if ($null -ne $Progress) { & $Progress @{ Type = 'backup-op-progress'; Text = ('archiving ' + $name) } }
+    $created = $false
+    try {
+        if (Test-Path -LiteralPath $ZipPath) { throw ('zip already exists: ' + $ZipPath) }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($BatchDir, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+        $created = $true
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+        try { $entries = @($zip.Entries).Count } finally { $zip.Dispose() }
+        if ($entries -ne [int]$st.Files) { throw ('zip entry count mismatch: {0} != {1}' -f $entries, [int]$st.Files) }
+        Remove-Item -LiteralPath $BatchDir -Recurse -Force -ErrorAction Stop
+        return @{ Ok = $true; Error = ''; Name = $name; Files = [int]$st.Files; Bytes = [double]$st.Bytes; ZipPath = $ZipPath; Entries = $entries }
+    } catch {
+        if ($created -and (Test-Path -LiteralPath $ZipPath)) { try { Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue } catch { } }
+        return @{ Ok = $false; Error = [string]$_.Exception.Message; Name = $name; Files = [int]$st.Files; Bytes = [double]$st.Bytes; ZipPath = $ZipPath }
+    }
+}
+
+function Remove-BackupBatch {
+    # 删除单个批次目录（尽量走回收站；失败回退永久删除）
+    param([string]$Dir)
+    if ([string]::IsNullOrWhiteSpace($Dir) -or -not (Test-Path -LiteralPath $Dir)) {
+        return @{ Ok = $false; Error = 'batch dir missing'; Bytes = 0.0; Name = '' }
+    }
+    $name = Split-Path $Dir -Leaf
+    $st = Get-BackupDirStats -Dir $Dir
+    try {
+        Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction SilentlyContinue
+        try {
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Dir, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        } catch {
+            Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction Stop
+        }
+        if (Test-Path -LiteralPath $Dir) { throw 'directory still exists' }
+        return @{ Ok = $true; Error = ''; Bytes = [double]$st.Bytes; Name = $name }
+    } catch {
+        return @{ Ok = $false; Error = [string]$_.Exception.Message; Bytes = 0.0; Name = $name }
+    }
+}
+
+function Remove-BackupZip {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path)) {
+        return @{ Ok = $false; Error = 'zip missing'; Bytes = 0.0; Name = '' }
+    }
+    $name = Split-Path $Path -Leaf
+    $bytes = 0.0
+    try { $bytes = [double](Get-Item -LiteralPath $Path).Length } catch { $bytes = 0.0 }
+    try {
+        Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction SilentlyContinue
+        try {
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($Path, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        } catch {
+            Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+        }
+        if (Test-Path -LiteralPath $Path) { throw 'zip still exists' }
+        return @{ Ok = $true; Error = ''; Bytes = $bytes; Name = $name }
+    } catch {
+        return @{ Ok = $false; Error = [string]$_.Exception.Message; Bytes = 0.0; Name = $name }
+    }
+}
+
+function New-MigrationPackage {
+    # 导出迁移包：WinTrashSnapshots + 数据文件（可选含 WinTrashBackups）；只导出不导入
+    param([string]$Root, [string]$Dest, [switch]$IncludeBackups, [scriptblock]$Progress = $null)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $PSScriptRoot }
+    if ([string]::IsNullOrWhiteSpace($Dest)) { $Dest = (Join-Path $Root ('WinTrashMigrate_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.zip')) }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $items = [System.Collections.Generic.List[object]]::new()
+    foreach ($dirName in @('WinTrashSnapshots')) {
+        $d = Join-Path $Root $dirName
+        if (Test-Path -LiteralPath $d) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -ErrorAction SilentlyContinue)) {
+                $rel = $dirName + '\' + $f.FullName.Substring($d.TrimEnd('\').Length + 1)
+                [void]$items.Add(@{ Rel = $rel; Full = $f.FullName })
+            }
+        }
+    }
+    if ($IncludeBackups) {
+        $d = Join-Path $Root 'WinTrashBackups'
+        if (Test-Path -LiteralPath $d) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse -ErrorAction SilentlyContinue)) {
+                $rel = 'WinTrashBackups\' + $f.FullName.Substring($d.TrimEnd('\').Length + 1)
+                [void]$items.Add(@{ Rel = $rel; Full = $f.FullName })
+            }
+        }
+    }
+    foreach ($fileName in @('wintrash.ignore.json', 'wintrash.cn-rules.json', 'wintrash.schedule.json', 'wintrash.gui.json')) {
+        $full = Join-Path $Root $fileName
+        if (Test-Path -LiteralPath $full -PathType Leaf) { [void]$items.Add(@{ Rel = $fileName; Full = $full }) }
+    }
+    if ($items.Count -eq 0) {
+        return @{ Ok = $false; Error = 'nothing to export'; Path = $Dest; Files = 0; Bytes = 0.0 }
+    }
+    $zip = $null
+    $created = $false
+    try {
+        if (Test-Path -LiteralPath $Dest) { throw ('destination exists: ' + $Dest) }
+        $zip = [System.IO.Compression.ZipFile]::Open($Dest, [System.IO.Compression.ZipArchiveMode]::Create)
+        $created = $true
+        $files = 0; $bytes = 0.0
+        foreach ($it in $items) {
+            $entryName = ([string]$it.Rel).Replace('\', '/')
+            $len = 0.0
+            try { $len = [double](Get-Item -LiteralPath ([string]$it.Full)).Length } catch { $len = 0.0 }
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, [string]$it.Full, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+            $files++; $bytes += $len
+            if ($null -ne $Progress) { & $Progress @{ Type = 'backup-op-progress'; Text = ('packing ' + $entryName) } }
+        }
+        $zip.Dispose(); $zip = $null
+        return @{ Ok = $true; Error = ''; Path = $Dest; Files = $files; Bytes = $bytes }
+    } catch {
+        if ($null -ne $zip) { try { $zip.Dispose() } catch { } }
+        if ($created -and (Test-Path -LiteralPath $Dest)) { try { Remove-Item -LiteralPath $Dest -Force -ErrorAction SilentlyContinue } catch { } }
+        return @{ Ok = $false; Error = [string]$_.Exception.Message; Path = $Dest; Files = 0; Bytes = 0.0 }
+    }
+}
 function Invoke-AllScans {
     param([hashtable]$L)
     $script:findings.Clear()
@@ -5054,8 +6558,8 @@ function Invoke-FlowHealth {
         }
     }
     Write-Host ''
-    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; return }
-    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; return }
+    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
+    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
     foreach ($rep in $report) {
         if (-not [bool]$rep.Cleanable) { continue }
         $targets = @(@($rep.Items) | Where-Object { [string]$_.RemoveKind -ne 'None' })
@@ -5065,6 +6569,114 @@ function Invoke-FlowHealth {
         Remove-SelectedFindings -Selected $targets -L $L -RestorePoint:$script:RestorePoint
     }
     Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
+    Write-Host ''
+    Show-StartupAuditReport -L $L
+}
+
+# ──────────────────────────── [M10] 定向厂商清理（只读报告） ────────────────────────────
+function Invoke-FlowVendor {
+    param([hashtable]$L, [string]$Name)
+    # 只跑 CnVendor 中匹配厂商的规则：只读报告，不清理、不写 HTML / 扫描历史
+    $cfg = Get-CnVendorRulesConfig
+    $all = @($cfg.Vendors | Where-Object { $null -ne $_ -and $_.disabled -ne $true })
+    $labels = @($all | ForEach-Object {
+        $d = if ($_.display) { [string]$_.display } else { [string]$_.vendor }
+        ('{0} ({1})' -f $d, [string]$_.vendor)
+    })
+    $kw = ''
+    if ($Name) { $kw = ([string]$Name).Trim() }
+    if (-not $kw) {
+        Write-Host ''
+        Write-Host ([string]$L.VendorCliUsage) -ForegroundColor Yellow
+        Write-Host (([string]$L.VendorCliAvailable) -f $all.Count, ($labels -join ', ')) -ForegroundColor DarkGray
+        return
+    }
+    $kwLower = $kw.ToLowerInvariant()
+    $matched = [System.Collections.Generic.List[object]]::new()
+    foreach ($v in $all) {
+        $hay = [System.Collections.Generic.List[string]]::new()
+        [void]$hay.Add([string]$v.vendor)
+        [void]$hay.Add([string]$v.display)
+        foreach ($p in @($v.presence.namePatterns)) { if ($p) { [void]$hay.Add([string]$p) } }
+        foreach ($p in @($v.presence.folders)) { if ($p) { [void]$hay.Add([string]$p) } }
+        foreach ($r in @($v.rules)) {
+            if ($null -eq $r) { continue }
+            if ($r.path) { [void]$hay.Add([string]$r.path) }
+            if ($r.name) { [void]$hay.Add([string]$r.name) }
+        }
+        $hit = $false
+        foreach ($h in $hay) {
+            if (([string]$h).ToLowerInvariant().Contains($kwLower)) { $hit = $true; break }
+        }
+        if (-not $hit) {
+            foreach ($p in @($v.presence.namePatterns)) {
+                if (-not $p) { continue }
+                try { if ($kw -match [string]$p) { $hit = $true; break } } catch { }
+            }
+        }
+        if ($hit) { [void]$matched.Add($v) }
+    }
+    if ($matched.Count -eq 0) {
+        Write-Host ''
+        Write-Host (([string]$L.VendorCliNoMatch) -f $kw, $all.Count, ($labels -join ', ')) -ForegroundColor Yellow
+        return
+    }
+    Write-Host ''
+    Write-Host (([string]$L.VendorCliTitle) -f $kw) -ForegroundColor Cyan
+    $totalHits = 0
+    foreach ($v in $matched) {
+        $label = if ($v.display) { [string]$v.display } else { [string]$v.vendor }
+        Write-Host ('  [' + [string]$v.vendor + '] ' + $label) -ForegroundColor White
+        $present = Test-CnVendorPresent -Vendor $v
+        if ($present) {
+            Write-Host ([string]$L.VendorCliPresent) -ForegroundColor Yellow
+            continue
+        }
+        Write-Host ([string]$L.VendorCliAbsent) -ForegroundColor DarkGray
+        $res = Invoke-CnVendorRuleTest -Vendor $v -Label $label
+        $hits = @($res.Hits)
+        $totalHits += $hits.Count
+        if ($hits.Count -eq 0) { Write-Host ([string]$L.VendorCliNoHits) -ForegroundColor DarkGray; continue }
+        Write-Host (([string]$L.VendorCliHitCount) -f $hits.Count) -ForegroundColor Green
+        foreach ($h in $hits) {
+            $size = if ([double]$h.SizeMB -gt 0) { ('  {0:N0} MB' -f [double]$h.SizeMB) } else { '' }
+            Write-Host (([string]$L.VendorCliHitLine) -f [string]$h.Type, [string]$h.Name, [string]$h.Target, [string]$h.Severity, $size) -ForegroundColor Gray
+        }
+    }
+    Write-Host ''
+    Write-Host (([string]$L.VendorCliDone) -f $matched.Count, $totalHits) -ForegroundColor Cyan
+}
+
+# ──────────────────────────── [M2] 启动项安全审计（只读） ────────────────────────────
+function Show-StartupAuditReport {
+    param([hashtable]$L, $Result = $null)
+    if ($null -eq $Result) { $Result = Invoke-StartupAudit -BudgetSeconds 4.0 }
+    Write-Host ([string]$L.AuditCliTitle) -ForegroundColor Cyan
+    Write-Host (([string]$L.AuditCliSummary) -f [int]$Result.Total, [int]$Result.Tagged, [double]$Result.Elapsed) -ForegroundColor Cyan
+    if ([int]$Result.Total -eq 0) { Write-Host ([string]$L.AuditCliEmpty) -ForegroundColor Yellow; return }
+    if ([int]$Result.Tagged -eq 0) {
+        Write-Host ([string]$L.AuditCliNone) -ForegroundColor Green
+    } else {
+        foreach ($e in @($Result.Results)) {
+            $lbl = @()
+            foreach ($tg in @($e.Tags)) { $lbl += (Get-AuditTagLabel -Id ([string]$tg.Id) -L $L) }
+            Write-Host ('  [' + ($lbl -join ' / ') + '] ' + [string]$e.Source + ' · ' + [string]$e.Name) -ForegroundColor Yellow
+            if ([string]$e.Command) { Write-Host ('      ' + [string]$e.Command) -ForegroundColor DarkGray }
+            foreach ($tg in @($e.Tags)) {
+                if ([string]$tg.Detail) { Write-Host ('      - ' + (Get-AuditTagLabel -Id ([string]$tg.Id) -L $L) + ': ' + [string]$tg.Detail) -ForegroundColor DarkGray }
+            }
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.AuditCliDisclaimer) -ForegroundColor DarkGray
+    Write-Host ([string]$L.AuditCliHint) -ForegroundColor DarkGray
+}
+
+function Invoke-FlowAudit {
+    param([hashtable]$L)
+    # [M2] 启动项安全审计（只读；不写 findings、不提供清理交互）
+    Write-Host ''
+    Show-StartupAuditReport -L $L
 }
 
 function Invoke-FlowSnapshot {
@@ -6402,6 +8014,17 @@ function Get-GuiPrefs {
 function Save-GuiPrefs {
     param([hashtable]$Prefs)
     try {
+        $keep = @{}
+        if (Test-Path -LiteralPath $script:GuiPrefsFile) {
+            try {
+                $old = Get-Content -LiteralPath $script:GuiPrefsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($null -ne $old) {
+                    # 保留手工写入的治理参数（BackupKeep / BackupDays 等）
+                    if ($null -ne $old.BackupKeep) { $keep['BackupKeep'] = $old.BackupKeep }
+                    if ($null -ne $old.BackupDays) { $keep['BackupDays'] = $old.BackupDays }
+                }
+            } catch { }
+        }
         $obj = [ordered]@{
             Width        = [int]$Prefs.Width
             Height       = [int]$Prefs.Height
@@ -6411,6 +8034,7 @@ function Save-GuiPrefs {
             Category     = [string]$Prefs.Category
             RestorePoint = [bool]$Prefs.RestorePoint
         }
+        foreach ($k in $keep.Keys) { $obj[$k] = $keep[$k] }
         ($obj | ConvertTo-Json) | Set-Content -LiteralPath $script:GuiPrefsFile -Encoding UTF8
     } catch { }
 }
@@ -6513,7 +8137,8 @@ $script:GuiText = @{
         ExportNoData = '还没有扫描结果，请先扫描。'
         NavSchedule = '自动扫描'
         NavTasks = '清理任务'
-        SideFoot2 = '自动扫描只跑只读扫描`n删除前强制备份'
+        SideFoot2 = "自动扫描只跑只读扫描
+删除前强制备份"
         G_Schedule = '[B3]'
         SchedTitle = '自动扫描计划'
         SchedIntro = '定时执行「只读扫描」并在脚本目录生成 HTML 报告。任务动作固定为 -Action scan，绝不会自动删除任何东西。'
@@ -6606,6 +8231,91 @@ $script:GuiText = @{
         IgnoredHiddenTip = '已按忽略列表隐藏 {0} 项'
         AllCats = '全部'
         RestoreProgress = '正在从备份恢复…'
+        NavRules = '规则编辑器'
+        VendorAll = '全部厂商'
+        RulesTitle = '规则编辑器'
+        RulesSub = '在这里修改「国产软件残留」的清理规则：左边选软件，右边改判定条件和清理路径，改完点「保存规则」。'
+        RuleNotice = '改完记得点「保存规则」才会生效。保存只写规则文件，不会删除任何文件；「试跑当前厂商」只看不删。'
+        RuleSave = '保存规则'
+        RuleTest = '试跑（只看不删）'
+        RuleConvert = '转为 v2（合并）'
+        RuleReload = '重新载入'
+        RuleFieldId = '厂商 ID（英文/数字，唯一）'
+        RuleFieldDisplay = '显示名称'
+        RuleFieldPatterns = '如何判断软件还装着（关键词，分号分隔）'
+        RuleFieldFolders = '已安装的文件夹（分号分隔）'
+        RuleFieldRegKeys = '注册表位置（分号分隔）'
+        RuleColType = '类型'
+        RuleColHive = '注册表根'
+        RuleColPath = '路径 / 任务路径'
+        RuleColName = '名称'
+        RuleColSeverity = '严重度'
+        RuleColNote = '备注'
+        RuleNewVendor = '新建厂商'
+        RuleCloneVendor = '复制为自定义'
+        RuleDeleteVendor = '删除厂商'
+        RuleToggleVendor = '启用 / 禁用'
+        RuleAddRow = '新增一条规则'
+        RuleDelRow = '删除选中的规则'
+        RuleOriginBuiltin = '内置'
+        RuleOriginOverride = '覆盖内置'
+        RuleOriginCustom = '自定义'
+        RuleOriginLegacy = '旧版只读'
+        RuleStateDisabled = '已禁用'
+        RuleSaved = '规则已保存：{0}（{1} 字节）'
+        RuleSaveFail = '保存失败：{0}'
+        RuleConverted = '已转为 v2 合并模式（尚未保存，请点击保存）'
+        RuleLegacyReadonly = '当前是旧版规则文件（只读），请先点「转为 v2（合并）」，之后就能正常编辑了。'
+        RuleVendorNeedId = '请先填写厂商 ID'
+        RuleDeleteAsk = '确定删除厂商「{0}」？仅在保存后生效。'
+        RuleDeleteBuiltinAsk = '「{0}」是内置厂商，不能删除，只能禁用：确定把它标记为禁用并保存吗？'
+        RuleCopySuffix = '副本'
+        RuleTestPresent = '试跑：{0} 在场判定命中（视为仍安装，正常扫描会跳过；下面是各条规则当前的命中情况）'
+        RuleTestAbsent = '试跑：{0} 不在场，命中 {1} / {2} 条规则（只读，不会删除任何文件）：'
+        RuleTestNoHit = '试跑：{0} 不在场，无命中项'
+        RuleTestNoVendor = '请先在左侧选择一个厂商'
+        RuleTestHint = '点「试跑（只看不删）」可以预览这个厂商会命中哪些残留（不会删除任何东西）。'
+        RuleTestHitMark = '命中'
+        RuleTestMissMark = '未命中'
+        RuleTestNoRules = '这个厂商还没有配置任何规则，点「新增一条规则」加一条再试跑。'
+        RuleRestoreVendor = '恢复此厂商'
+        RuleRestored = '已把「{0}」恢复为原有规则（还没保存，记得点「保存规则」）'
+        RuleRestoreRemoveAsk = '「{0}」是新建的厂商，没有可恢复的原有规则。要直接删除这个厂商吗？'
+        RuleRestoreRemoved = '已删除新建厂商「{0}」'
+        RuleReloadAsk = '还有未保存的修改，重新载入会全部丢弃（包括新建的厂商）。确定重新载入吗？'
+        RuleRowNeedSelect = '请先在下面的表格里点选一条规则，再点删除'
+        RuleCloned = '已复制为可编辑的自定义规则（还没保存，改完请点「保存规则」）'
+        RuleBuiltinLocked = '这是内置规则，只能看不能改。想改请点「复制为自定义」；改乱了可以点「恢复此厂商」。'
+        HealthAuditBtn = '运行安全审计'
+        AuditIdle = '点击「运行安全审计」检查自启项（Run/RunOnce、启动文件夹、服务、计划任务）；只读、不联网，不写入扫描结果。'
+        AuditRunning = '正在执行安全审计（只读，最长约 4 秒签名预算）…'
+        BackupGovSummary = '共 {0} 批备份 + {1} 个归档包 · 合计 {2} MB（其中归档 {3} MB）'
+        BackupPolicy = '保留策略：最近 {0} 份且 {1} 天内（任一满足即保留；可在 wintrash.gui.json 用 BackupKeep / BackupDays 调整）'
+        BackupSuggested = '建议清理'
+        BackupRetained = '保留'
+        BackupBtnArchiveOld = '压缩旧备份'
+        BackupBtnDeleteOld = '删除旧备份'
+        BackupBtnMigrate = '导出迁移包'
+        BackupBtnArchiveOne = '归档为 zip'
+        BackupBtnDeleteOne = '删除'
+        BackupIncludeBackups = '同时包含备份'
+        BackupNoSuggested = '没有建议清理的备份批次'
+        BackupArchiveOldAsk = '将把 {0} 个建议清理的批次压缩为 zip：{1}。校验条目数一致后删除原目录，继续？'
+        BackupDeleteOldAsk = '将删除 {0} 个建议清理的批次（{1} MB），移入回收站。继续？'
+        BackupArchiveAsk = '将批次 {0} 压缩为 {1}？校验 zip 条目数一致后会删除原目录。'
+        BackupArchiveBigAsk = '该批次有 {0} 个文件 / {1} MB（超过 2GB 或 5000 文件），压缩可能耗时较久，继续？'
+        BackupArchiveDone = '归档完成：{0}（{1} 个文件，{2} 条 zip 条目）'
+        BackupArchiveFail = '归档失败（原批次已保留）：{0}'
+        BackupDeleteAsk = '删除备份批次 {0}（{1} MB）？将移入回收站。'
+        BackupDeleteZipAsk = '删除归档包 {0}（{1} MB）？将移入回收站。'
+        BackupDeleteDone = '已删除：{0}'
+        BackupDeleteFail = '删除失败：{0}'
+        BackupMigrateAsk = '导出迁移包到 {0}？（只导出，不导入）'
+        BackupMigrateDone = '迁移包已导出：{0}（{1} 个文件）'
+        BackupMigrateFail = '导出迁移包失败：{0}'
+        BackupBusyTitle = '正在处理备份…'
+        BackupCleanTitle = '备份治理'
+        BackupZipSection = '归档包（zip）：回滚前请先手动解压'
     }
     en = @{
         Title = 'WinTrash-CN — Windows leftover cleaner'
@@ -6704,7 +8414,8 @@ the impact will be summarized here."
         ExportNoData = 'No scan results yet. Scan first.'
         NavSchedule = 'Schedule'
         NavTasks = 'Tasks'
-        SideFoot2 = 'Scheduled = read-only scan only`nForced backup before deletion'
+        SideFoot2 = "Scheduled = read-only scan only
+Forced backup before deletion"
         G_Schedule = '[B3]'
         SchedTitle = 'Scheduled scan'
         SchedIntro = 'Runs a read-only scan on a timer and writes an HTML report next to the script. The task action is always -Action scan; it never removes anything.'
@@ -6797,6 +8508,91 @@ the impact will be summarized here."
         IgnoredHiddenTip = '{0} items hidden by the ignore list'
         AllCats = 'All'
         RestoreProgress = 'Restoring from backup…'
+        NavRules = 'Rule editor'
+        VendorAll = 'All vendors'
+        RulesTitle = 'Rule editor'
+        RulesSub = 'Edit the "Chinese software leftovers" cleaning rules here: pick a vendor on the left, change its detection and cleanup paths on the right, then click "Save rules".'
+        RuleNotice = 'Click "Save rules" to apply your changes. Saving only writes the rules file and never deletes any files; "Test current vendor" only checks, never deletes.'
+        RuleSave = 'Save rules'
+        RuleTest = 'Test (check only, no delete)'
+        RuleConvert = 'Convert to v2 (merge)'
+        RuleReload = 'Reload'
+        RuleFieldId = 'Vendor ID (letters/digits, unique)'
+        RuleFieldDisplay = 'Display name'
+        RuleFieldPatterns = 'How to tell the app is still installed (keywords, ; separated)'
+        RuleFieldFolders = 'Installed folders (; separated)'
+        RuleFieldRegKeys = 'Registry locations (; separated)'
+        RuleColType = 'Type'
+        RuleColHive = 'Registry root'
+        RuleColPath = 'Path / task path'
+        RuleColName = 'Name'
+        RuleColSeverity = 'Severity'
+        RuleColNote = 'Note'
+        RuleNewVendor = 'New vendor'
+        RuleCloneVendor = 'Copy as custom'
+        RuleDeleteVendor = 'Delete vendor'
+        RuleToggleVendor = 'Enable / disable'
+        RuleAddRow = 'Add a rule'
+        RuleDelRow = 'Delete selected rule'
+        RuleOriginBuiltin = 'Built-in'
+        RuleOriginOverride = 'Override'
+        RuleOriginCustom = 'Custom'
+        RuleOriginLegacy = 'Legacy read-only'
+        RuleStateDisabled = 'Disabled'
+        RuleSaved = 'Rules saved: {0} ({1} bytes)'
+        RuleSaveFail = 'Save failed: {0}'
+        RuleConverted = 'Converted to v2 merge mode (not saved yet; click Save)'
+        RuleLegacyReadonly = 'This is an old-format rules file (read-only). Click "Convert to v2 (merge)" first, then you can edit normally.'
+        RuleVendorNeedId = 'Enter a vendor ID first'
+        RuleDeleteAsk = 'Delete vendor "{0}"? Takes effect after saving.'
+        RuleDeleteBuiltinAsk = '"{0}" is a built-in vendor. It cannot be deleted, only disabled. Mark it disabled and save?'
+        RuleCopySuffix = 'copy'
+        RuleTestPresent = 'Test: {0} presence hit (treated as installed; a normal scan would skip it; below is the current result of each rule)'
+        RuleTestAbsent = 'Test: {0} absent, {1} / {2} rules hit (read-only, nothing is deleted):'
+        RuleTestNoHit = 'Test: {0} absent, no hits'
+        RuleTestNoVendor = 'Select a vendor on the left first'
+        RuleTestHint = 'Click "Test (check only, no delete)" to preview which leftovers this vendor would hit (nothing is deleted).'
+        RuleTestHitMark = 'HIT'
+        RuleTestMissMark = 'MISS'
+        RuleTestNoRules = 'This vendor has no rules yet. Click "Add a rule" to add one, then test again.'
+        RuleRestoreVendor = 'Restore vendor'
+        RuleRestored = 'Restored "{0}" to its original rules (not saved yet; click Save rules)'
+        RuleRestoreRemoveAsk = '"{0}" is a newly created vendor with no original rules to restore. Delete this vendor?'
+        RuleRestoreRemoved = 'Removed new vendor "{0}"'
+        RuleReloadAsk = 'There are unsaved changes. Reloading will discard all of them (including new vendors). Reload anyway?'
+        RuleRowNeedSelect = 'Click a rule row in the table below first, then delete'
+        RuleCloned = 'Copied as an editable custom rule (not saved yet; click Save rules when done)'
+        RuleBuiltinLocked = 'This is a built-in rule: view only. Click "Copy as custom" to edit it; if you mess it up, click "Restore vendor".'
+        HealthAuditBtn = 'Run security audit'
+        AuditIdle = 'Click "Run security audit" to inspect startup items (Run/RunOnce, startup folders, services, scheduled tasks). Read-only, offline, not written to scan results.'
+        AuditRunning = 'Running security audit (read-only, signature budget up to 4 s)...'
+        BackupGovSummary = '{0} backup batch(es) + {1} archive zip(s) · {2} MB total ({3} MB archived)'
+        BackupPolicy = 'Keep policy: latest {0} batches and within {1} days (either keeps a batch; edit BackupKeep / BackupDays in wintrash.gui.json)'
+        BackupSuggested = 'Cleanup suggested'
+        BackupRetained = 'Kept'
+        BackupBtnArchiveOld = 'Archive old backups'
+        BackupBtnDeleteOld = 'Delete old backups'
+        BackupBtnMigrate = 'Export migration package'
+        BackupBtnArchiveOne = 'Archive to zip'
+        BackupBtnDeleteOne = 'Delete'
+        BackupIncludeBackups = 'Include backups'
+        BackupNoSuggested = 'No backup batch is suggested for cleanup'
+        BackupArchiveOldAsk = 'Archive {0} suggested batch(es) to zip: {1}. Original folders are deleted only after entry counts match. Continue?'
+        BackupDeleteOldAsk = 'Delete {0} suggested batch(es) ({1} MB) to the recycle bin. Continue?'
+        BackupArchiveAsk = 'Archive batch {0} to {1}? The original folder is deleted after the zip entry count matches.'
+        BackupArchiveBigAsk = 'This batch has {0} files / {1} MB (over 2 GB or 5000 files); archiving may take a while. Continue?'
+        BackupArchiveDone = 'Archived: {0} ({1} files, {2} zip entries)'
+        BackupArchiveFail = 'Archive failed (original kept): {0}'
+        BackupDeleteAsk = 'Delete backup batch {0} ({1} MB)? It will be moved to the recycle bin.'
+        BackupDeleteZipAsk = 'Delete archive zip {0} ({1} MB)? It will be moved to the recycle bin.'
+        BackupDeleteDone = 'Deleted: {0}'
+        BackupDeleteFail = 'Delete failed: {0}'
+        BackupMigrateAsk = 'Export migration package to {0}? (export only, no import)'
+        BackupMigrateDone = 'Migration package exported: {0} ({1} files)'
+        BackupMigrateFail = 'Export failed: {0}'
+        BackupBusyTitle = 'Working on backups...'
+        BackupCleanTitle = 'Backup governance'
+        BackupZipSection = 'Archive zips (extract manually before rollback)'
     }
 }
 
@@ -6898,7 +8694,8 @@ $script:GuiText['ja'] = @{
     ExportNoData = 'スキャン結果がありません。先にスキャンしてください。'
         NavSchedule = '自動スキャン'
         NavTasks = 'タスク'
-        SideFoot2 = '自動スキャンは読み取り専用のみ`n削除前に必ずバックアップ'
+        SideFoot2 = "自動スキャンは読み取り専用のみ
+削除前に必ずバックアップ"
         G_Schedule = '[B3]'
         SchedTitle = '自動スキャンのスケジュール'
         SchedIntro = '読み取り専用スキャンを定期的に実行し、スクリプトと同じフォルダーに HTML レポートを書き出します。タスクの動作は常に -Action scan で、何も削除しません。'
@@ -6991,6 +8788,91 @@ $script:GuiText['ja'] = @{
     IgnoredHiddenTip = '無視リストにより {0} 件を非表示'
     AllCats = 'すべて'
     RestoreProgress = 'バックアップから復元中…'
+    NavRules = 'ルール エディター'
+    VendorAll = 'すべてのベンダー'
+    RulesTitle = 'ルール エディター'
+    RulesSub = 'ここで「中国系ソフトの残留」クリーンアップ ルールを編集します：左でソフトを選び、右で判定条件とクリーンアップ パスを変更し、「ルールを保存」をクリックしてください。'
+    RuleNotice = '変更後は「ルールを保存」をクリックすると反映されます。保存はルール ファイルのみに書き込み、ファイルは削除しません。「現在のベンダーをテスト」は確認のみで削除しません。'
+    RuleSave = 'ルールを保存'
+    RuleTest = 'テスト（確認のみ・削除なし）'
+    RuleConvert = 'v2（統合）に変換'
+    RuleReload = '再読み込み'
+    RuleFieldId = 'ベンダー ID（英数字・一意）'
+    RuleFieldDisplay = '表示名'
+    RuleFieldPatterns = 'インストール済みかの判定（キーワード、セミコロン区切り）'
+    RuleFieldFolders = 'インストール先フォルダー（セミコロン区切り）'
+    RuleFieldRegKeys = 'レジストリの場所（セミコロン区切り）'
+    RuleColType = '種類'
+    RuleColHive = 'レジストリ ルート'
+    RuleColPath = 'パス / タスク パス'
+    RuleColName = '名前'
+    RuleColSeverity = '重大度'
+    RuleColNote = 'メモ'
+    RuleNewVendor = 'ベンダーを新規作成'
+    RuleCloneVendor = 'カスタムとしてコピー'
+    RuleDeleteVendor = 'ベンダーを削除'
+    RuleToggleVendor = '有効 / 無効'
+    RuleAddRow = 'ルールを 1 件追加'
+    RuleDelRow = '選択したルールを削除'
+    RuleOriginBuiltin = '組み込み'
+    RuleOriginOverride = '組み込みを上書き'
+    RuleOriginCustom = 'カスタム'
+    RuleOriginLegacy = '旧版読み取り専用'
+    RuleStateDisabled = '無効'
+    RuleSaved = 'ルールを保存しました：{0}（{1} バイト）'
+    RuleSaveFail = '保存に失敗しました：{0}'
+    RuleConverted = 'v2 統合モードに変換しました（未保存。保存をクリックしてください）'
+    RuleLegacyReadonly = '旧形式のルール ファイル（読み取り専用）です。先に「v2（統合）に変換」をクリックすると編集できます。'
+    RuleVendorNeedId = '先にベンダー ID を入力してください'
+    RuleDeleteAsk = 'ベンダー「{0}」を削除しますか？保存後に反映されます。'
+    RuleDeleteBuiltinAsk = '「{0}」は組み込みベンダーのため削除できず、無効化のみ可能です。無効として保存しますか？'
+    RuleCopySuffix = 'コピー'
+    RuleTestPresent = 'テスト：{0} は存在判定に一致（インストール済み扱い。通常スキャンではスキップされます。以下は各ルールの現在の結果）'
+    RuleTestAbsent = 'テスト：{0} は不在、{1} / {2} 件のルールがヒット（読み取り専用、何も削除しません）：'
+    RuleTestNoHit = 'テスト：{0} は不在、ヒットなし'
+    RuleTestNoVendor = '先に左側でベンダーを選択してください'
+    RuleTestHint = '「テスト（確認のみ・削除なし）」をクリックすると、このベンダーでヒットする残留項目を確認できます（何も削除しません）。'
+    RuleTestHitMark = 'ヒット'
+    RuleTestMissMark = '未ヒット'
+    RuleTestNoRules = 'このベンダーにはまだルールがありません。「ルールを 1 件追加」で追加してからテストしてください。'
+    RuleRestoreVendor = 'このベンダーを元に戻す'
+    RuleRestored = '「{0}」を元のルールに戻しました（未保存。「ルールを保存」をクリックしてください）'
+    RuleRestoreRemoveAsk = '「{0}」は新規作成したベンダーで、戻せる元のルールがありません。このベンダーを削除しますか？'
+    RuleRestoreRemoved = '新規ベンダー「{0}」を削除しました'
+    RuleReloadAsk = '未保存の変更があります。再読み込みするとすべて破棄されます（新規ベンダーも含む）。再読み込みしますか？'
+    RuleRowNeedSelect = '先に下の表でルール行をクリックして選択してから削除してください'
+    RuleCloned = '編集可能なカスタム ルールとしてコピーしました（未保存。編集後に「ルールを保存」をクリック）'
+    RuleBuiltinLocked = 'これは組み込みルールで閲覧のみです。編集するには「カスタムとしてコピー」をクリック。崩れたら「このベンダーを元に戻す」で戻せます。'
+    HealthAuditBtn = 'セキュリティ監査を実行'
+    AuditIdle = '「セキュリティ監査を実行」をクリックすると自起動項目（Run/RunOnce、スタートアップ フォルダー、サービス、タスク）を検査します。読み取り専用・オフラインで、スキャン結果には書き込みません。'
+    AuditRunning = 'セキュリティ監査を実行中（読み取り専用、署名予算は最大約 4 秒）...'
+    BackupGovSummary = 'バックアップ {0} 件 + アーカイブ {1} 件 · 合計 {2} MB（うちアーカイブ {3} MB）'
+    BackupPolicy = '保持ポリシー：最新 {0} 件かつ {1} 日以内（いずれかを満たせば保持。wintrash.gui.json の BackupKeep / BackupDays で調整）'
+    BackupSuggested = '削除を推奨'
+    BackupRetained = '保持'
+    BackupBtnArchiveOld = '古いバックアップを圧縮'
+    BackupBtnDeleteOld = '古いバックアップを削除'
+    BackupBtnMigrate = '移行パッケージを書き出す'
+    BackupBtnArchiveOne = 'zip にアーカイブ'
+    BackupBtnDeleteOne = '削除'
+    BackupIncludeBackups = 'バックアップも含める'
+    BackupNoSuggested = '削除を推奨するバックアップはありません'
+    BackupArchiveOldAsk = '推奨 {0} 件を zip にアーカイブします：{1}。エントリー数一致後に元フォルダーを削除します。続行しますか？'
+    BackupDeleteOldAsk = '推奨 {0} 件（{1} MB）をごみ箱へ削除します。続行しますか？'
+    BackupArchiveAsk = 'バッチ {0} を {1} にアーカイブしますか？エントリー数一致後に元フォルダーを削除します。'
+    BackupArchiveBigAsk = 'このバッチは {0} ファイル / {1} MB（2GB または 5000 ファイル超）です。アーカイブに時間がかかる場合があります。続行しますか？'
+    BackupArchiveDone = 'アーカイブ完了：{0}（{1} ファイル、zip エントリー {2}）'
+    BackupArchiveFail = 'アーカイブ失敗（元バッチは保持）：{0}'
+    BackupDeleteAsk = 'バックアップ バッチ {0}（{1} MB）を削除しますか？ごみ箱へ移動します。'
+    BackupDeleteZipAsk = 'アーカイブ zip {0}（{1} MB）を削除しますか？ごみ箱へ移動します。'
+    BackupDeleteDone = '削除しました：{0}'
+    BackupDeleteFail = '削除失敗：{0}'
+    BackupMigrateAsk = '移行パッケージを {0} に書き出しますか？（書き出しのみ、インポートなし）'
+    BackupMigrateDone = '移行パッケージを書き出しました：{0}（{1} ファイル）'
+    BackupMigrateFail = '書き出し失敗：{0}'
+    BackupBusyTitle = 'バックアップを処理中...'
+    BackupCleanTitle = 'バックアップ管理'
+    BackupZipSection = 'アーカイブ zip（ロールバック前に手動で展開してください）'
 }
 
 $script:GuiText['ko'] = @{
@@ -7090,7 +8972,8 @@ $script:GuiText['ko'] = @{
     ExportNoData = '아직 검사 결과가 없습니다. 먼저 검사하세요.'
         NavSchedule = '자동 검사'
         NavTasks = '작업'
-        SideFoot2 = '자동 검사는 읽기 전용만`n삭제 전 강제 백업'
+        SideFoot2 = "자동 검사는 읽기 전용만
+삭제 전 강제 백업"
         G_Schedule = '[B3]'
         SchedTitle = '자동 검사 일정'
         SchedIntro = '읽기 전용 검사를 정기적으로 실행하고 스크립트 폴더에 HTML 보고서를 만듭니다. 작업 동작은 항상 -Action scan 이며 아무것도 삭제하지 않습니다.'
@@ -7183,6 +9066,91 @@ $script:GuiText['ko'] = @{
     IgnoredHiddenTip = '무시 목록으로 {0} 개 항목 숨김'
     AllCats = '전체'
     RestoreProgress = '백업에서 복원 중…'
+    NavRules = '규칙 편집기'
+    VendorAll = '모든 공급업체'
+    RulesTitle = '규칙 편집기'
+    RulesSub = '여기서 "중국 소프트웨어 잔재" 정리 규칙을 편집합니다: 왼쪽에서 소프트웨어를 고르고, 오른쪽에서 판정 조건과 정리 경로를 고친 뒤 "규칙 저장"을 클릭하세요.'
+    RuleNotice = '수정 후 "규칙 저장"을 눌러야 적용됩니다. 저장은 규칙 파일만 기록하며 파일을 삭제하지 않습니다. "현재 공급업체 테스트"는 확인만 하고 삭제하지 않습니다.'
+    RuleSave = '규칙 저장'
+    RuleTest = '테스트(확인만, 삭제 없음)'
+    RuleConvert = 'v2(병합)로 변환'
+    RuleReload = '다시 불러오기'
+    RuleFieldId = '공급업체 ID(영문/숫자, 고유)'
+    RuleFieldDisplay = '표시 이름'
+    RuleFieldPatterns = '설치 여부 판정(키워드, 세미콜론 구분)'
+    RuleFieldFolders = '설치된 폴더(세미콜론 구분)'
+    RuleFieldRegKeys = '레지스트리 위치(세미콜론 구분)'
+    RuleColType = '유형'
+    RuleColHive = '레지스트리 루트'
+    RuleColPath = '경로 / 작업 경로'
+    RuleColName = '이름'
+    RuleColSeverity = '심각도'
+    RuleColNote = '메모'
+    RuleNewVendor = '공급업체 새로 만들기'
+    RuleCloneVendor = '사용자 지정으로 복사'
+    RuleDeleteVendor = '공급업체 삭제'
+    RuleToggleVendor = '사용 / 사용 안 함'
+    RuleAddRow = '규칙 한 줄 추가'
+    RuleDelRow = '선택한 규칙 삭제'
+    RuleOriginBuiltin = '내장'
+    RuleOriginOverride = '내장 덮어쓰기'
+    RuleOriginCustom = '사용자 지정'
+    RuleOriginLegacy = '구버전 읽기 전용'
+    RuleStateDisabled = '사용 안 함'
+    RuleSaved = '규칙을 저장했습니다: {0} ({1} 바이트)'
+    RuleSaveFail = '저장 실패: {0}'
+    RuleConverted = 'v2 병합 모드로 변환했습니다(아직 저장 안 됨, 저장을 클릭하세요)'
+    RuleLegacyReadonly = '구버전 규칙 파일(읽기 전용)입니다. 먼저 "v2(병합)로 변환"을 클릭하면 정상적으로 편집할 수 있습니다.'
+    RuleVendorNeedId = '먼저 공급업체 ID 를 입력하세요'
+    RuleDeleteAsk = '공급업체 "{0}" 을(를) 삭제할까요? 저장 후 적용됩니다.'
+    RuleDeleteBuiltinAsk = '"{0}"은(는) 내장 공급업체라 삭제할 수 없고 비활성화만 가능합니다. 비활성으로 저장할까요?'
+    RuleCopySuffix = '복사본'
+    RuleTestPresent = '테스트: {0} 존재 판정 적중(설치된 것으로 간주, 일반 검사에서는 건너뜀. 아래는 각 규칙의 현재 결과)'
+    RuleTestAbsent = '테스트: {0} 부재, 규칙 {2}개 중 {1}개 적중(읽기 전용, 아무것도 삭제하지 않음):'
+    RuleTestNoHit = '테스트: {0} 부재, 적중 없음'
+    RuleTestNoVendor = '먼저 왼쪽에서 공급업체를 선택하세요'
+    RuleTestHint = '"테스트(확인만, 삭제 없음)"를 클릭하면 이 공급업체에서 걸리는 잔재 항목을 미리 볼 수 있습니다(아무것도 삭제하지 않음).'
+    RuleTestHitMark = '적중'
+    RuleTestMissMark = '미적중'
+    RuleTestNoRules = '이 공급업체에는 아직 규칙이 없습니다. "규칙 한 줄 추가"로 추가한 뒤 테스트하세요.'
+    RuleRestoreVendor = '이 공급업체 복원'
+    RuleRestored = '"{0}"을(를) 원래 규칙으로 되돌렸습니다(아직 저장 안 됨, "규칙 저장"을 클릭하세요)'
+    RuleRestoreRemoveAsk = '"{0}"은(는) 새로 만든 공급업체라 되돌릴 원래 규칙이 없습니다. 이 공급업체를 삭제할까요?'
+    RuleRestoreRemoved = '새 공급업체 "{0}"을(를) 삭제했습니다'
+    RuleReloadAsk = '저장하지 않은 변경 사항이 있습니다. 다시 불러오면 모두 사라집니다(새 공급업체 포함). 다시 불러올까요?'
+    RuleRowNeedSelect = '먼저 아래 표에서 규칙 행을 클릭해 선택한 뒤 삭제하세요'
+    RuleCloned = '편집 가능한 사용자 지정 규칙으로 복사했습니다(아직 저장 안 됨, 편집 후 "규칙 저장"을 클릭)'
+    RuleBuiltinLocked = '내장 규칙이라 보기만 가능합니다. 수정하려면 "사용자 지정으로 복사"를 클릭하세요. 잘못 고쳤다면 "이 공급업체 복원"을 누르세요.'
+    HealthAuditBtn = '보안 감사 실행'
+    AuditIdle = '"보안 감사 실행"을 클릭하면 시작 항목(Run/RunOnce, 시작 폴더, 서비스, 예약 작업)을 검사합니다. 읽기 전용·오프라인이며 스캔 결과에 쓰지 않습니다.'
+    AuditRunning = '보안 감사 실행 중(읽기 전용, 서명 예산 최대 약 4초)...'
+    BackupGovSummary = '백업 {0} 건 + 보관 zip {1} 개 · 합계 {2} MB(보관 {3} MB)'
+    BackupPolicy = '보존 정책: 최근 {0} 건 및 {1} 일 이내(하나라도 충족하면 보존; wintrash.gui.json 의 BackupKeep / BackupDays 로 조정)'
+    BackupSuggested = '정리 권장'
+    BackupRetained = '보존'
+    BackupBtnArchiveOld = '오래된 백업 압축'
+    BackupBtnDeleteOld = '오래된 백업 삭제'
+    BackupBtnMigrate = '마이그레이션 패키지 내보내기'
+    BackupBtnArchiveOne = 'zip 으로 보관'
+    BackupBtnDeleteOne = '삭제'
+    BackupIncludeBackups = '백업도 포함'
+    BackupNoSuggested = '정리 권장 백업이 없습니다'
+    BackupArchiveOldAsk = '권장 {0} 건을 zip 으로 보관합니다: {1}. 항목 수 일치 후 원본 폴더를 삭제합니다. 계속할까요?'
+    BackupDeleteOldAsk = '권장 {0} 건({1} MB)을 휴지통으로 삭제합니다. 계속할까요?'
+    BackupArchiveAsk = '배치 {0} 을(를) {1} 로 보관할까요? 항목 수 일치 후 원본 폴더를 삭제합니다.'
+    BackupArchiveBigAsk = '이 배치는 {0} 파일 / {1} MB(2GB 또는 5000 파일 초과)입니다. 보관에 시간이 걸릴 수 있습니다. 계속할까요?'
+    BackupArchiveDone = '보관 완료: {0} ({1} 파일, zip 항목 {2})'
+    BackupArchiveFail = '보관 실패(원본 배치 보존): {0}'
+    BackupDeleteAsk = '백업 배치 {0}({1} MB)을(를) 삭제할까요? 휴지통으로 이동합니다.'
+    BackupDeleteZipAsk = '보관 zip {0}({1} MB)을(를) 삭제할까요? 휴지통으로 이동합니다.'
+    BackupDeleteDone = '삭제됨: {0}'
+    BackupDeleteFail = '삭제 실패: {0}'
+    BackupMigrateAsk = '마이그레이션 패키지를 {0} 에 내보낼까요?(내보내기만, 가져오기 없음)'
+    BackupMigrateDone = '마이그레이션 패키지 내보냄: {0} ({1} 파일)'
+    BackupMigrateFail = '내보내기 실패: {0}'
+    BackupBusyTitle = '백업 처리 중...'
+    BackupCleanTitle = '백업 관리'
+    BackupZipSection = '보관 zip(롤백 전에 수동으로 압축을 풀어야 합니다)'
 }
 
 $script:GuiText['zh-TW'] = @{
@@ -7282,7 +9250,8 @@ $script:GuiText['zh-TW'] = @{
     ExportNoData = '還沒有掃描結果，請先掃描。'
         NavSchedule = '自動掃描'
         NavTasks = '清理任務'
-        SideFoot2 = '自動掃描只跑唯讀掃描`n刪除前強制備份'
+        SideFoot2 = "自動掃描只跑唯讀掃描
+刪除前強制備份"
         G_Schedule = '[B3]'
         SchedTitle = '自動掃描排程'
         SchedIntro = '定時執行「唯讀掃描」並在腳本目錄產生 HTML 報告。任務動作固定為 -Action scan，絕不會自動刪除任何東西。'
@@ -7375,6 +9344,91 @@ $script:GuiText['zh-TW'] = @{
     IgnoredHiddenTip = '已依忽略清單隱藏 {0} 項'
     AllCats = '全部'
     RestoreProgress = '正在從備份還原…'
+    NavRules = '規則編輯器'
+    VendorAll = '全部廠商'
+    RulesTitle = '規則編輯器'
+    RulesSub = '在這裡修改「中國軟體殘留」的清理規則：左邊選軟體，右邊改判定條件和清理路徑，改完按「儲存規則」。'
+    RuleNotice = '改完記得按「儲存規則」才會生效。儲存只寫規則檔案，不會刪除任何檔案；「試跑目前廠商」只看不刪。'
+    RuleSave = '儲存規則'
+    RuleTest = '試跑（只看不刪）'
+    RuleConvert = '轉為 v2（合併）'
+    RuleReload = '重新載入'
+    RuleFieldId = '廠商 ID（英文/數字，唯一）'
+    RuleFieldDisplay = '顯示名稱'
+    RuleFieldPatterns = '如何判斷軟體還裝著（關鍵字，分號分隔）'
+    RuleFieldFolders = '已安裝的資料夾（分號分隔）'
+    RuleFieldRegKeys = '登錄檔位置（分號分隔）'
+    RuleColType = '類型'
+    RuleColHive = '登錄檔根'
+    RuleColPath = '路徑 / 工作路徑'
+    RuleColName = '名稱'
+    RuleColSeverity = '嚴重度'
+    RuleColNote = '備註'
+    RuleNewVendor = '新增廠商'
+    RuleCloneVendor = '複製為自訂'
+    RuleDeleteVendor = '刪除廠商'
+    RuleToggleVendor = '啟用 / 停用'
+    RuleAddRow = '新增一條規則'
+    RuleDelRow = '刪除選取的規則'
+    RuleOriginBuiltin = '內建'
+    RuleOriginOverride = '覆蓋內建'
+    RuleOriginCustom = '自訂'
+    RuleOriginLegacy = '舊版唯讀'
+    RuleStateDisabled = '已停用'
+    RuleSaved = '規則已儲存：{0}（{1} 位元組）'
+    RuleSaveFail = '儲存失敗：{0}'
+    RuleConverted = '已轉為 v2 合併模式（尚未儲存，請按儲存）'
+    RuleLegacyReadonly = '目前是舊版規則檔案（唯讀），請先按「轉為 v2（合併）」，之後就能正常編輯了。'
+    RuleVendorNeedId = '請先填寫廠商 ID'
+    RuleDeleteAsk = '確定刪除廠商「{0}」？僅在儲存後生效。'
+    RuleDeleteBuiltinAsk = '「{0}」是內建廠商，不能刪除，只能停用：確定把它標記為停用並儲存嗎？'
+    RuleCopySuffix = '副本'
+    RuleTestPresent = '試跑：{0} 在場判定命中（視為仍安裝，正常掃描會略過；以下是各條規則目前的命中情況）'
+    RuleTestAbsent = '試跑：{0} 不在場，命中 {1} / {2} 條規則（唯讀，不會刪除任何檔案）：'
+    RuleTestNoHit = '試跑：{0} 不在場，無命中項'
+    RuleTestNoVendor = '請先在左側選擇一個廠商'
+    RuleTestHint = '按「試跑（只看不刪）」可以預覽這個廠商會命中哪些殘留（不會刪除任何東西）。'
+    RuleTestHitMark = '命中'
+    RuleTestMissMark = '未命中'
+    RuleTestNoRules = '這個廠商還沒有設定任何規則，按「新增一條規則」加一條再試跑。'
+    RuleRestoreVendor = '還原此廠商'
+    RuleRestored = '已將「{0}」還原為原有規則（尚未儲存，請記得按「儲存規則」）'
+    RuleRestoreRemoveAsk = '「{0}」是新建的廠商，沒有可還原的原有規則。要直接刪除這個廠商嗎？'
+    RuleRestoreRemoved = '已刪除新建廠商「{0}」'
+    RuleReloadAsk = '還有未儲存的修改，重新載入會全部捨棄（包含新建的廠商）。確定要重新載入嗎？'
+    RuleRowNeedSelect = '請先在下方表格點選一條規則，再按刪除'
+    RuleCloned = '已複製為可編輯的自訂規則（尚未儲存，改完請按「儲存規則」）'
+    RuleBuiltinLocked = '這是內建規則，只能看不能改。想改請按「複製為自訂」；改亂了可以按「還原此廠商」。'
+    HealthAuditBtn = '執行安全稽核'
+    AuditIdle = '點擊「執行安全稽核」檢查自啟項（Run/RunOnce、啟動資料夾、服務、排程工作）；唯讀、不連網，不寫入掃描結果。'
+    AuditRunning = '正在執行安全稽核（唯讀，簽章預算最長約 4 秒）…'
+    BackupGovSummary = '共 {0} 批備份 + {1} 個封存包 · 合計 {2} MB（其中封存 {3} MB）'
+    BackupPolicy = '保留原則：最近 {0} 份且 {1} 天內（任一滿足即保留；可在 wintrash.gui.json 以 BackupKeep / BackupDays 調整）'
+    BackupSuggested = '建議清理'
+    BackupRetained = '保留'
+    BackupBtnArchiveOld = '壓縮舊備份'
+    BackupBtnDeleteOld = '刪除舊備份'
+    BackupBtnMigrate = '匯出移轉包'
+    BackupBtnArchiveOne = '封存為 zip'
+    BackupBtnDeleteOne = '刪除'
+    BackupIncludeBackups = '同時包含備份'
+    BackupNoSuggested = '沒有建議清理的備份批次'
+    BackupArchiveOldAsk = '將把 {0} 個建議清理的批次壓縮為 zip：{1}。核對項目數一致後刪除原目錄，繼續？'
+    BackupDeleteOldAsk = '將刪除 {0} 個建議清理的批次（{1} MB），移入資源回收筒。繼續？'
+    BackupArchiveAsk = '將批次 {0} 壓縮為 {1}？核對 zip 項目數一致後會刪除原目錄。'
+    BackupArchiveBigAsk = '該批次有 {0} 個檔案 / {1} MB（超過 2GB 或 5000 檔案），壓縮可能較久，繼續？'
+    BackupArchiveDone = '封存完成：{0}（{1} 個檔案，{2} 條 zip 項目）'
+    BackupArchiveFail = '封存失敗（原批次已保留）：{0}'
+    BackupDeleteAsk = '刪除備份批次 {0}（{1} MB）？將移入資源回收筒。'
+    BackupDeleteZipAsk = '刪除封存包 {0}（{1} MB）？將移入資源回收筒。'
+    BackupDeleteDone = '已刪除：{0}'
+    BackupDeleteFail = '刪除失敗：{0}'
+    BackupMigrateAsk = '匯出移轉包到 {0}？（只匯出，不匯入）'
+    BackupMigrateDone = '移轉包已匯出：{0}（{1} 個檔案）'
+    BackupMigrateFail = '匯出移轉包失敗：{0}'
+    BackupBusyTitle = '正在處理備份…'
+    BackupCleanTitle = '備份治理'
+    BackupZipSection = '封存包（zip）：回滾前請先手動解壓縮'
 }
 
 # [WinTrash-CN][B5] Tên danh mục quét hiển thị cho từng chuyên mục (mỗi ngôn ngữ một bảng)
@@ -7606,7 +9660,8 @@ $script:GuiText['vi'] = @{
     ExportNoData = 'Chưa có kết quả quét. Hãy quét trước.'
         NavSchedule = 'Quét tự động'
         NavTasks = 'Tác vụ'
-        SideFoot2 = 'Quét tự động chỉ đọc`nSao lưu trước khi xóa'
+        SideFoot2 = "Quét tự động chỉ đọc
+Sao lưu trước khi xóa"
         G_Schedule = '[B3]'
         SchedTitle = 'Lịch quét tự động'
         SchedIntro = 'Chạy quét chỉ-đọc theo lịch và ghi báo cáo HTML cạnh script. Thao tác của tác vụ luôn là -Action scan, không bao giờ tự xóa gì.'
@@ -7699,6 +9754,91 @@ $script:GuiText['vi'] = @{
     IgnoredHiddenTip = '{0} mục bị ẩn theo danh sách bỏ qua'
     AllCats = 'Tất cả'
     RestoreProgress = 'Đang khôi phục từ backup…'
+    NavRules = 'Trình sửa quy tắc'
+    VendorAll = 'Tất cả nhà cung cấp'
+    RulesTitle = 'Trình sửa quy tắc'
+    RulesSub = 'Tại đây bạn sửa quy tắc dọn "phần mềm Trung Quốc còn sót": chọn phần mềm bên trái, sửa điều kiện nhận biết và đường dẫn dọn bên phải, xong bấm "Lưu quy tắc".'
+    RuleNotice = 'Sửa xong nhớ bấm "Lưu quy tắc" để có hiệu lực. Lưu chỉ ghi tệp quy tắc, không xóa tệp nào; "Chạy thử nhà cung cấp hiện tại" chỉ xem, không xóa.'
+    RuleSave = 'Lưu quy tắc'
+    RuleTest = 'Chạy thử (chỉ xem, không xóa)'
+    RuleConvert = 'Chuyển sang v2 (hợp nhất)'
+    RuleReload = 'Tải lại'
+    RuleFieldId = 'ID nhà cung cấp (chữ/số, duy nhất)'
+    RuleFieldDisplay = 'Tên hiển thị'
+    RuleFieldPatterns = 'Cách nhận biết phần mềm còn cài (từ khóa, cách nhau bằng ;)'
+    RuleFieldFolders = 'Thư mục đã cài (cách nhau bằng ;)'
+    RuleFieldRegKeys = 'Vị trí registry (cách nhau bằng ;)'
+    RuleColType = 'Loại'
+    RuleColHive = 'Gốc registry'
+    RuleColPath = 'Đường dẫn / đường dẫn tác vụ'
+    RuleColName = 'Tên'
+    RuleColSeverity = 'Mức độ'
+    RuleColNote = 'Ghi chú'
+    RuleNewVendor = 'Nhà cung cấp mới'
+    RuleCloneVendor = 'Sao chép thành tùy chỉnh'
+    RuleDeleteVendor = 'Xóa nhà cung cấp'
+    RuleToggleVendor = 'Bật / tắt'
+    RuleAddRow = 'Thêm một quy tắc'
+    RuleDelRow = 'Xóa quy tắc đã chọn'
+    RuleOriginBuiltin = 'Có sẵn'
+    RuleOriginOverride = 'Ghi đè có sẵn'
+    RuleOriginCustom = 'Tùy chỉnh'
+    RuleOriginLegacy = 'Bản cũ chỉ đọc'
+    RuleStateDisabled = 'Đã tắt'
+    RuleSaved = 'Đã lưu quy tắc: {0} ({1} byte)'
+    RuleSaveFail = 'Lưu thất bại: {0}'
+    RuleConverted = 'Đã chuyển sang chế độ hợp nhất v2 (chưa lưu, hãy bấm Lưu)'
+    RuleLegacyReadonly = 'Đây là tệp quy tắc phiên bản cũ (chỉ đọc). Hãy bấm "Chuyển sang v2 (hợp nhất)" trước, sau đó có thể sửa bình thường.'
+    RuleVendorNeedId = 'Hãy nhập ID nhà cung cấp trước'
+    RuleDeleteAsk = 'Xóa nhà cung cấp "{0}"? Chỉ có hiệu lực sau khi lưu.'
+    RuleDeleteBuiltinAsk = '"{0}" là nhà cung cấp có sẵn, không thể xóa mà chỉ có thể tắt. Đánh dấu tắt và lưu?'
+    RuleCopySuffix = 'bản sao'
+    RuleTestPresent = 'Chạy thử: {0} khớp kiểm tra hiện diện (coi như đã cài, quét thường sẽ bỏ qua; dưới đây là kết quả hiện tại của từng quy tắc)'
+    RuleTestAbsent = 'Chạy thử: {0} vắng mặt, khớp {1} / {2} quy tắc (chỉ đọc, không xóa gì):'
+    RuleTestNoHit = 'Chạy thử: {0} vắng mặt, không có mục khớp'
+    RuleTestNoVendor = 'Hãy chọn một nhà cung cấp ở bên trái trước'
+    RuleTestHint = 'Bấm "Chạy thử (chỉ xem, không xóa)" để xem trước nhà cung cấp này sẽ trúng những mục nào (không xóa gì cả).'
+    RuleTestHitMark = 'Khớp'
+    RuleTestMissMark = 'Không khớp'
+    RuleTestNoRules = 'Nhà cung cấp này chưa có quy tắc nào. Bấm "Thêm một quy tắc" rồi chạy thử lại.'
+    RuleRestoreVendor = 'Khôi phục nhà cung cấp này'
+    RuleRestored = 'Đã khôi phục "{0}" về quy tắc gốc (chưa lưu, hãy bấm "Lưu quy tắc")'
+    RuleRestoreRemoveAsk = '"{0}" là nhà cung cấp mới tạo, không có quy tắc gốc để khôi phục. Xóa nhà cung cấp này?'
+    RuleRestoreRemoved = 'Đã xóa nhà cung cấp mới "{0}"'
+    RuleReloadAsk = 'Có thay đổi chưa lưu. Tải lại sẽ bỏ toàn bộ (kể cả nhà cung cấp mới). Vẫn tải lại?'
+    RuleRowNeedSelect = 'Hãy bấm chọn một dòng quy tắc trong bảng bên dưới rồi mới xóa'
+    RuleCloned = 'Đã sao chép thành quy tắc tùy chỉnh có thể sửa (chưa lưu, sửa xong bấm "Lưu quy tắc")'
+    RuleBuiltinLocked = 'Đây là quy tắc có sẵn, chỉ xem không sửa được. Muốn sửa hãy bấm "Sao chép thành tùy chỉnh"; lỡ sửa sai thì bấm "Khôi phục nhà cung cấp này".'
+    HealthAuditBtn = 'Chạy kiểm tra bảo mật'
+    AuditIdle = 'Bấm "Chạy kiểm tra bảo mật" để xem mục tự khởi động (Run/RunOnce, thư mục khởi động, dịch vụ, tác vụ lên lịch); chỉ đọc, không mạng, không ghi vào kết quả quét.'
+    AuditRunning = 'Đang kiểm tra bảo mật (chỉ đọc, ngân sách chữ ký tối đa 4 giây)...'
+    BackupGovSummary = '{0} đợt sao lưu + {1} gói lưu trữ · tổng {2} MB (lưu trữ {3} MB)'
+    BackupPolicy = 'Chính sách giữ: {0} đợt mới nhất và trong {1} ngày (thỏa một điều kiện là giữ; sửa BackupKeep / BackupDays trong wintrash.gui.json)'
+    BackupSuggested = 'Đề nghị dọn'
+    BackupRetained = 'Giữ lại'
+    BackupBtnArchiveOld = 'Nén sao lưu cũ'
+    BackupBtnDeleteOld = 'Xóa sao lưu cũ'
+    BackupBtnMigrate = 'Xuất gói chuyển máy'
+    BackupBtnArchiveOne = 'Lưu trữ thành zip'
+    BackupBtnDeleteOne = 'Xóa'
+    BackupIncludeBackups = 'Kèm cả sao lưu'
+    BackupNoSuggested = 'Không có đợt sao lưu nào được đề nghị dọn'
+    BackupArchiveOldAsk = 'Sẽ nén {0} đợt được đề nghị thành zip: {1}. Chỉ xóa thư mục gốc sau khi số mục khớp. Tiếp tục?'
+    BackupDeleteOldAsk = 'Sẽ xóa {0} đợt được đề nghị ({1} MB) vào thùng rác. Tiếp tục?'
+    BackupArchiveAsk = 'Nén đợt {0} thành {1}? Thư mục gốc sẽ bị xóa sau khi số mục zip khớp.'
+    BackupArchiveBigAsk = 'Đợt này có {0} tệp / {1} MB (vượt 2GB hoặc 5000 tệp), nén có thể mất lâu. Tiếp tục?'
+    BackupArchiveDone = 'Lưu trữ xong: {0} ({1} tệp, {2} mục zip)'
+    BackupArchiveFail = 'Lưu trữ thất bại (giữ nguyên đợt gốc): {0}'
+    BackupDeleteAsk = 'Xóa đợt sao lưu {0} ({1} MB)? Sẽ chuyển vào thùng rác.'
+    BackupDeleteZipAsk = 'Xóa gói lưu trữ {0} ({1} MB)? Sẽ chuyển vào thùng rác.'
+    BackupDeleteDone = 'Đã xóa: {0}'
+    BackupDeleteFail = 'Xóa thất bại: {0}'
+    BackupMigrateAsk = 'Xuất gói chuyển máy tới {0}? (chỉ xuất, không nhập)'
+    BackupMigrateDone = 'Đã xuất gói chuyển máy: {0} ({1} tệp)'
+    BackupMigrateFail = 'Xuất thất bại: {0}'
+    BackupBusyTitle = 'Đang xử lý sao lưu...'
+    BackupCleanTitle = 'Quản lý sao lưu'
+    BackupZipSection = 'Gói lưu trữ (zip): hãy giải nén thủ công trước khi khôi phục'
 }
 $script:GuiCats['vi'] = @{
     'Path' = 'Mục PATH'
@@ -7822,7 +9962,8 @@ $script:GuiText['ru'] = @{
     ExportNoData = 'Результатов сканирования пока нет. Сначала выполните сканирование.'
         NavSchedule = 'Расписание'
         NavTasks = 'Задачи'
-        SideFoot2 = 'Планировщик — только чтение`nБэкап перед удалением'
+        SideFoot2 = "Планировщик — только чтение
+Бэкап перед удалением"
         G_Schedule = '[B3]'
         SchedTitle = 'Расписание сканирования'
         SchedIntro = 'Запускает сканирование только-для-чтения по расписанию и пишет HTML-отчёт рядом со скриптом. Действие задачи всегда -Action scan, ничего не удаляется.'
@@ -7915,6 +10056,91 @@ $script:GuiText['ru'] = @{
     IgnoredHiddenTip = 'Скрыто пунктов по списку игнорирования: {0}'
     AllCats = 'Все'
     RestoreProgress = 'Восстановление из бэкапа…'
+    NavRules = 'Редактор правил'
+    VendorAll = 'Все поставщики'
+    RulesTitle = 'Редактор правил'
+    RulesSub = 'Здесь настраиваются правила очистки «остатков китайского ПО»: выберите поставщика слева, измените условия обнаружения и пути очистки справа, затем нажмите «Сохранить правила».'
+    RuleNotice = 'После правок нажмите «Сохранить правила», чтобы они вступили в силу. Сохранение пишет только файл правил и не удаляет файлы; «Проверить текущего поставщика» только проверяет.'
+    RuleSave = 'Сохранить правила'
+    RuleTest = 'Проверить (только просмотр)'
+    RuleConvert = 'Преобразовать в v2 (объединение)'
+    RuleReload = 'Перезагрузить'
+    RuleFieldId = 'ID поставщика (латиница/цифры, уникальный)'
+    RuleFieldDisplay = 'Отображаемое имя'
+    RuleFieldPatterns = 'Как понять, что программа ещё установлена (ключевые слова через ;)'
+    RuleFieldFolders = 'Папки установки (через ;)'
+    RuleFieldRegKeys = 'Разделы реестра (через ;)'
+    RuleColType = 'Тип'
+    RuleColHive = 'Корень реестра'
+    RuleColPath = 'Путь / путь задачи'
+    RuleColName = 'Имя'
+    RuleColSeverity = 'Важность'
+    RuleColNote = 'Заметка'
+    RuleNewVendor = 'Новый поставщик'
+    RuleCloneVendor = 'Копировать как пользовательский'
+    RuleDeleteVendor = 'Удалить поставщика'
+    RuleToggleVendor = 'Включить / отключить'
+    RuleAddRow = 'Добавить правило'
+    RuleDelRow = 'Удалить выбранное правило'
+    RuleOriginBuiltin = 'Встроенный'
+    RuleOriginOverride = 'Переопределение'
+    RuleOriginCustom = 'Пользовательский'
+    RuleOriginLegacy = 'Старый (только чтение)'
+    RuleStateDisabled = 'Отключён'
+    RuleSaved = 'Правила сохранены: {0} ({1} байт)'
+    RuleSaveFail = 'Ошибка сохранения: {0}'
+    RuleConverted = 'Преобразовано в режим объединения v2 (не сохранено, нажмите Сохранить)'
+    RuleLegacyReadonly = 'Это файл правил старого формата (только чтение). Сначала нажмите «Преобразовать в v2 (объединение)», после этого можно редактировать.'
+    RuleVendorNeedId = 'Сначала укажите ID поставщика'
+    RuleDeleteAsk = 'Удалить поставщика «{0}»? Изменение вступит в силу после сохранения.'
+    RuleDeleteBuiltinAsk = '«{0}» — встроенный поставщик: его нельзя удалить, можно только отключить. Отключить и сохранить?'
+    RuleCopySuffix = 'копия'
+    RuleTestPresent = 'Тест: {0} обнаружен (считается установленным, обычная проверка его пропустит; ниже текущий результат по каждому правилу)'
+    RuleTestAbsent = 'Тест: {0} отсутствует, совпадений {1} / {2} правил (только чтение, ничего не удаляется):'
+    RuleTestNoHit = 'Тест: {0} отсутствует, совпадений нет'
+    RuleTestNoVendor = 'Сначала выберите поставщика слева'
+    RuleTestHint = 'Нажмите «Проверить (только просмотр)», чтобы увидеть, какие остатки найдёт этот поставщик (ничего не удаляется).'
+    RuleTestHitMark = 'Совпадение'
+    RuleTestMissMark = 'Нет'
+    RuleTestNoRules = 'У этого поставщика ещё нет правил. Нажмите «Добавить правило» и повторите проверку.'
+    RuleRestoreVendor = 'Восстановить поставщика'
+    RuleRestored = '«{0}» восстановлен к исходным правилам (не сохранено, нажмите «Сохранить правила»)'
+    RuleRestoreRemoveAsk = '«{0}» — новый поставщик, исходных правил для восстановления нет. Удалить его?'
+    RuleRestoreRemoved = 'Новый поставщик «{0}» удалён'
+    RuleReloadAsk = 'Есть несохранённые изменения. Перезагрузка отбросит их все (включая новых поставщиков). Перезагрузить?'
+    RuleRowNeedSelect = 'Сначала выберите строку правила в таблице ниже, затем удаляйте'
+    RuleCloned = 'Скопировано в редактируемое пользовательское правило (не сохранено; после правок нажмите «Сохранить правила»)'
+    RuleBuiltinLocked = 'Это встроенное правило — только просмотр. Чтобы изменить, нажмите «Копировать как пользовательское»; если испортили — «Восстановить поставщика».'
+    HealthAuditBtn = 'Запустить проверку безопасности'
+    AuditIdle = 'Нажмите «Запустить проверку безопасности», чтобы проверить автозапуск (Run/RunOnce, папки автозагрузки, службы, задачи планировщика). Только чтение, без сети, результаты не записываются в сканирование.'
+    AuditRunning = 'Выполняется проверка безопасности (только чтение, бюджет подписи до 4 с)...'
+    BackupGovSummary = 'Резервных копий: {0}, архивов: {1} · всего {2} MB (архивы {3} MB)'
+    BackupPolicy = 'Политика хранения: последние {0} копий и не старше {1} дней (достаточно одного условия; правьте BackupKeep / BackupDays в wintrash.gui.json)'
+    BackupSuggested = 'Рекомендуется очистить'
+    BackupRetained = 'Хранить'
+    BackupBtnArchiveOld = 'Сжать старые копии'
+    BackupBtnDeleteOld = 'Удалить старые копии'
+    BackupBtnMigrate = 'Экспортировать пакет переноса'
+    BackupBtnArchiveOne = 'Архивировать в zip'
+    BackupBtnDeleteOne = 'Удалить'
+    BackupIncludeBackups = 'Включить резервные копии'
+    BackupNoSuggested = 'Нет копий, рекомендованных к очистке'
+    BackupArchiveOldAsk = 'Архивировать {0} рекомендованных копий в zip: {1}. Исходные папки удаляются только после совпадения числа записей. Продолжить?'
+    BackupDeleteOldAsk = 'Удалить {0} рекомендованных копий ({1} MB) в корзину. Продолжить?'
+    BackupArchiveAsk = 'Архивировать копию {0} в {1}? Исходная папка удаляется после совпадения числа записей zip.'
+    BackupArchiveBigAsk = 'В этой копии {0} файлов / {1} MB (более 2 ГБ или 5000 файлов), архивация может занять время. Продолжить?'
+    BackupArchiveDone = 'Архив создан: {0} ({1} файлов, записей zip: {2})'
+    BackupArchiveFail = 'Ошибка архивации (исходная копия сохранена): {0}'
+    BackupDeleteAsk = 'Удалить резервную копию {0} ({1} MB)? Она будет перемещена в корзину.'
+    BackupDeleteZipAsk = 'Удалить архив {0} ({1} MB)? Он будет перемещён в корзину.'
+    BackupDeleteDone = 'Удалено: {0}'
+    BackupDeleteFail = 'Ошибка удаления: {0}'
+    BackupMigrateAsk = 'Экспортировать пакет переноса в {0}? (только экспорт, без импорта)'
+    BackupMigrateDone = 'Пакет переноса экспортирован: {0} ({1} файлов)'
+    BackupMigrateFail = 'Ошибка экспорта: {0}'
+    BackupBusyTitle = 'Обработка резервных копий...'
+    BackupCleanTitle = 'Управление копиями'
+    BackupZipSection = 'Архивы zip (перед откатом распакуйте вручную)'
 }
 $script:GuiCats['ru'] = @{
     'Path' = 'Записи PATH'
@@ -7969,6 +10195,7 @@ try {
             RemoveKind = [string]$f.RemoveKind
             RemoveData = $f.RemoveData
             Source = [string]$f.Source
+            Vendor = [string]$f.Vendor
         })
     }
     $Queue.Enqueue(@{ Type = 'scan-done'; Findings = @($list.ToArray()); Seconds = [double]$sw.Elapsed.TotalSeconds })
@@ -8025,6 +10252,113 @@ try {
 }
 '@
 
+# [M2] 启动项安全审计后台 runspace（只读，不联网）
+$script:GuiAuditRunspaceScript = @'
+param($ScriptPath, $Lang, $Queue)
+try {
+    . $ScriptPath
+    $r = Invoke-StartupAudit -BudgetSeconds 4.0
+    $list = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($e in @($r.Results)) {
+        $tags = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($tg in @($e.Tags)) {
+            [void]$tags.Add(@{ Id = [string]$tg.Id; Detail = [string]$tg.Detail })
+        }
+        [void]$list.Add(@{
+            Source = [string]$e.Source; Name = [string]$e.Name; Command = [string]$e.Command
+            Executable = [string]$e.Executable; Tags = @($tags.ToArray())
+        })
+    }
+    $Queue.Enqueue(@{
+        Type = 'audit-done'; Total = [int]$r.Total; Tagged = [int]$r.Tagged; Elapsed = [double]$r.Elapsed
+        Checked = [int]$r.SignatureChecked; Unchecked = [int]$r.SignatureUnchecked
+        Results = @($list.ToArray())
+    })
+} catch {
+    $Queue.Enqueue(@{ Type = 'audit-error'; Message = [string]$_.Exception.Message })
+}
+'@
+
+# [M8] 备份治理后台 runspace：归档（先校验 zip 条目再删原目录）/ 删除（回收站）/ 迁移包
+$script:GuiBackupRunspaceScript = @'
+param($ScriptPath, $Root, $Queue, $Action, $PayloadJson)
+try {
+    . $ScriptPath
+    $Progress = { param($ev) $Queue.Enqueue($ev) }
+    $payload = $null
+    try { $payload = ConvertFrom-Json -InputObject $PayloadJson } catch { $payload = $null }
+    if ($Action -eq 'archive') {
+        $dirs = @()
+        if ($null -ne $payload -and $null -ne $payload.Dirs) { $dirs = @($payload.Dirs) }
+        $ok = 0; $fail = 0; $last = ''; $files = 0; $entries = 0; $err = ''
+        $okNames = New-Object 'System.Collections.Generic.List[string]'
+        $lastName = ''
+        foreach ($d in $dirs) {
+            $r = Invoke-BackupArchive -BatchDir ([string]$d) -Progress $Progress
+            if ([bool]$r.Ok) {
+                $ok++
+                $last = [string]$r.ZipPath
+                $lastName = [string]$r.Name
+                $files = [int]$r.Files
+                $entries = [int]$r.Entries
+                [void]$okNames.Add($lastName)
+            } else {
+                $fail++
+                $err = [string]$r.Error
+                if (-not $lastName) { $lastName = [string]$r.Name }
+            }
+        }
+        if ($okNames.Count -gt 0) { $lastName = ($okNames.ToArray() -join ', ') }
+        $Queue.Enqueue(@{
+            Type = 'backup-op-done'; Action = 'archive'; Ok = $ok; Fail = $fail; Path = $last
+            Name = $lastName; Files = $files; Entries = $entries; Error = $err
+        })
+    } elseif ($Action -eq 'delete') {
+        $kind = 'batch'; $paths = @()
+        if ($null -ne $payload) {
+            if ($null -ne $payload.Kind) { $kind = [string]$payload.Kind }
+            if ($null -ne $payload.Paths) { $paths = @($payload.Paths) }
+        }
+        $ok = 0; $fail = 0; $bytes = 0.0; $err = ''
+        $okNames = New-Object 'System.Collections.Generic.List[string]'
+        $lastName = ''
+        foreach ($p in $paths) {
+            $r = $null
+            if ($kind -eq 'zip') { $r = Remove-BackupZip -Path ([string]$p) } else { $r = Remove-BackupBatch -Dir ([string]$p) }
+            if ([bool]$r.Ok) {
+                $ok++; $bytes += [double]$r.Bytes; $lastName = [string]$r.Name
+                [void]$okNames.Add($lastName)
+            } else {
+                $fail++; $err = [string]$r.Error
+                if (-not $lastName) { $lastName = [string]$r.Name }
+            }
+        }
+        if ($okNames.Count -gt 0) { $lastName = ($okNames.ToArray() -join ', ') }
+        $Queue.Enqueue(@{
+            Type = 'backup-op-done'; Action = 'delete'; Ok = $ok; Fail = $fail; Path = $kind
+            Name = $lastName; Bytes = $bytes; Files = 0; Entries = 0; Error = $err
+        })
+    } elseif ($Action -eq 'migrate') {
+        $dest = ''; $include = $false
+        if ($null -ne $payload) {
+            if ($null -ne $payload.Dest) { $dest = [string]$payload.Dest }
+            if ($null -ne $payload.IncludeBackups) { $include = [bool]$payload.IncludeBackups }
+        }
+        $r = $null
+        if ($include) { $r = New-MigrationPackage -Root $Root -Dest $dest -IncludeBackups -Progress $Progress }
+        else { $r = New-MigrationPackage -Root $Root -Dest $dest -Progress $Progress }
+        $code = 0
+        if ([bool]$r.Ok) { $code = 1 }
+        $Queue.Enqueue(@{
+            Type = 'backup-op-done'; Action = 'migrate'; Ok = $code; Fail = (1 - $code); Path = [string]$r.Path
+            Name = (Split-Path -Leaf ([string]$r.Path)); Files = [int]$r.Files; Entries = 0; Error = [string]$r.Error
+        })
+    }
+} catch {
+    $Queue.Enqueue(@{ Type = 'error'; Message = [string]$_.Exception.Message })
+}
+'@
+
 $script:GuiXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -8075,6 +10409,20 @@ $script:GuiXaml = @'
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="#F6F9FA"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="RuleGridRowStyle" TargetType="DataGridRow">
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#F0F3F5"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="#EEF7F8"/>
+        </Trigger>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="#BFE6E9"/>
+          <Setter Property="Foreground" Value="#08464C"/>
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -8245,6 +10593,7 @@ $script:GuiXaml = @'
             <Button x:Name="NavHealth" Tag="health" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavBackup" Tag="backup" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavIgnore" Tag="ignore" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
+            <Button x:Name="NavRules" Tag="rules" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavExport" Tag="export" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavSchedule" Tag="schedule" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavSnapshots" Tag="snapshots" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
@@ -8282,14 +10631,16 @@ $script:GuiXaml = @'
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Grid Grid.Column="0">
               <TextBox x:Name="TxtSearch" Style="{StaticResource InputBoxStyle}"/>
               <TextBlock x:Name="SearchHint" Foreground="#9AA4AE" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="12.5"/>
             </Grid>
-            <ComboBox x:Name="CmbSev" Grid.Column="1" Width="112" Height="30" Margin="8,0,0,0" FontSize="12.5" VerticalContentAlignment="Center"/>
-            <Button x:Name="BtnSelectAll" Grid.Column="2" Style="{StaticResource BtnSmallStyle}" Margin="8,0,0,0"/>
-            <Button x:Name="BtnSelectNone" Grid.Column="3" Style="{StaticResource BtnSmallStyle}" Margin="6,0,0,0"/>
+            <ComboBox x:Name="CmbVendor" Grid.Column="1" Width="132" Height="30" Margin="8,0,0,0" FontSize="12.5" VerticalContentAlignment="Center"/>
+            <ComboBox x:Name="CmbSev" Grid.Column="2" Width="112" Height="30" Margin="8,0,0,0" FontSize="12.5" VerticalContentAlignment="Center"/>
+            <Button x:Name="BtnSelectAll" Grid.Column="3" Style="{StaticResource BtnSmallStyle}" Margin="8,0,0,0"/>
+            <Button x:Name="BtnSelectNone" Grid.Column="4" Style="{StaticResource BtnSmallStyle}" Margin="6,0,0,0"/>
           </Grid>
           <Border Grid.Row="3" Margin="18,0,18,0" Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9">
             <DataGrid x:Name="ResultsGrid" Style="{StaticResource GridStyle}" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="False"/>
@@ -8338,6 +10689,80 @@ $script:GuiXaml = @'
           <ScrollViewer Grid.Row="1" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="IgnoreList"/>
           </ScrollViewer>
+        </Grid>
+        <Grid x:Name="ViewRules" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="18,16,18,10">
+            <TextBlock x:Name="TxtRulesTitle" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock x:Name="TxtRulesSub" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+            <TextBlock x:Name="TxtRuleNotice" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"/>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <Button x:Name="BtnRuleSave" Style="{StaticResource BtnPrimaryStyle}"/>
+              <Button x:Name="BtnRuleTest" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+              <Button x:Name="BtnRuleConvert" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+              <Button x:Name="BtnRuleReload" Style="{StaticResource BtnSmallStyle}" Margin="8,0,0,0"/>
+            </StackPanel>
+          </StackPanel>
+          <Grid Grid.Row="1" Margin="18,0,18,14">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="212"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="6" Margin="0,0,12,0">
+              <ListBox x:Name="RuleVendorList" BorderThickness="0" Background="Transparent" FontSize="12.5"/>
+            </Border>
+            <Grid Grid.Column="1">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="14,12">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <TextBlock x:Name="TxtRuleFieldId" Grid.Row="0" Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12.5"/>
+                  <TextBox x:Name="TxtRuleVendorId" Grid.Row="0" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="TxtRuleFieldDisplay" Grid.Row="1" Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12.5"/>
+                  <TextBox x:Name="TxtRuleDisplay" Grid.Row="1" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="TxtRuleFieldPatterns" Grid.Row="2" Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12.5"/>
+                  <TextBox x:Name="TxtRulePatterns" Grid.Row="2" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="TxtRuleFieldFolders" Grid.Row="3" Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12.5"/>
+                  <TextBox x:Name="TxtRuleFolders" Grid.Row="3" Grid.Column="1" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,6"/>
+                  <TextBlock x:Name="TxtRuleFieldRegKeys" Grid.Row="4" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12.5"/>
+                  <TextBox x:Name="TxtRuleRegKeys" Grid.Row="4" Grid.Column="1" Style="{StaticResource InputBoxStyle}"/>
+                </Grid>
+              </Border>
+              <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="BtnRuleNewVendor" Style="{StaticResource BtnSmallStyle}" Margin="0,0,6,6"/>
+                <Button x:Name="BtnRuleCloneVendor" Style="{StaticResource BtnSmallStyle}" Margin="0,0,6,6"/>
+                <Button x:Name="BtnRuleDeleteVendor" Style="{StaticResource BtnSmallStyle}" Margin="0,0,6,6"/>
+                <Button x:Name="BtnRuleToggleVendor" Style="{StaticResource BtnSmallStyle}" Margin="0,0,6,6"/>
+                <Button x:Name="BtnRuleRestore" Style="{StaticResource BtnSmallStyle}" Margin="0,0,6,6"/>
+                <Button x:Name="BtnRuleAddRow" Style="{StaticResource BtnSmallStyle}" Margin="12,0,6,6"/>
+                <Button x:Name="BtnRuleDelRow" Style="{StaticResource BtnSmallStyle}" Margin="0,0,6,6"/>
+              </WrapPanel>
+              <Border Grid.Row="2" Background="#F5F9FA" BorderBrush="#DCEEEE" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,0,8" MinHeight="36">
+                <TextBlock x:Name="TxtRuleTestOut" FontSize="12" Foreground="#3F4A55" TextWrapping="Wrap" FontFamily="Consolas, Microsoft YaHei UI"/>
+              </Border>
+              <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9">
+                <DataGrid x:Name="RuleGrid" Style="{StaticResource GridStyle}" RowStyle="{StaticResource RuleGridRowStyle}" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="False"/>
+              </Border>
+            </Grid>
+          </Grid>
         </Grid>
         <Grid x:Name="ViewExport" Visibility="Collapsed">
           <Grid.RowDefinitions>
@@ -8495,9 +10920,18 @@ $script:GuiXaml = @'
           <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="18,0,18,8">
             <Button x:Name="BtnHealthRun" Style="{StaticResource BtnPrimaryStyle}"/>
             <Button x:Name="BtnHealthRescan" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+            <Button x:Name="BtnHealthAudit" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
           </StackPanel>
           <ScrollViewer Grid.Row="2" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="HealthList"/>
+            <StackPanel>
+              <StackPanel x:Name="HealthList"/>
+              <StackPanel Margin="0,14,0,0">
+                <TextBlock x:Name="TxtAuditTitle" FontSize="14.5" FontWeight="SemiBold"/>
+                <TextBlock x:Name="TxtAuditSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="TxtAuditDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <StackPanel x:Name="AuditList" Margin="0,8,0,0"/>
+              </StackPanel>
+            </StackPanel>
           </ScrollViewer>
         </Grid>
         <Grid x:Name="ViewSnapshot" Visibility="Collapsed">
@@ -8640,7 +11074,7 @@ $script:GuiXaml = @'
       </Border>
     </Grid>
     <Border x:Name="Toast" Grid.RowSpan="3" Background="#1F2937" CornerRadius="8" Padding="16,9" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,30" Visibility="Collapsed">
-      <TextBlock x:Name="TxtToast" Foreground="#FFFFFF" FontSize="12.5"/>
+      <TextBlock x:Name="TxtToast" Foreground="#FFFFFF" FontSize="12.5" TextWrapping="Wrap" MaxWidth="560"/>
     </Border>
   </Grid>
 </Window>
@@ -8847,6 +11281,7 @@ namespace WinTrash {
         public string RemoveKind { get; set; }
         public object RemoveData { get; set; }
         public string Source { get; set; }
+        public string Vendor { get; set; }
         public string Id { get; set; }
         public string CatLabel { get; set; }
         public string KindLabel { get; set; }
@@ -8860,6 +11295,15 @@ namespace WinTrash {
             PropertyChangedEventHandler h = PropertyChanged;
             if (h != null) { h(this, new PropertyChangedEventArgs(name)); }
         }
+    }
+
+    public class RuleRow {
+        public string Type { get; set; }
+        public string Hive { get; set; }
+        public string Path { get; set; }
+        public string Name { get; set; }
+        public string Severity { get; set; }
+        public string Note { get; set; }
     }
 }
 '@
@@ -8888,6 +11332,7 @@ function Sync-GuiFindings {
             RemoveKind = [string]$it.RemoveKind
             RemoveData = $it.RemoveData
             Source = [string]$it.Source
+            Vendor = [string]$it.Vendor
         }
         $script:findings.Add($f)
     }
@@ -8906,6 +11351,7 @@ function New-GuiRowFromFinding {
     $item.RemoveKind = [string]$Finding.RemoveKind
     $item.RemoveData = $Finding.RemoveData
     $item.Source = [string]$Finding.Source
+    $item.Vendor = [string]$Finding.Vendor
     $item.Id = ([string]$Finding.Category + '|' + [string]$Finding.Name + '|' + [string]$Finding.Target)
     $item.IsSelected = $false
     $item.IsRemovable = ([string]$Finding.RemoveKind -ne 'None')
@@ -8978,6 +11424,7 @@ function Restore-GuiFilterPrefs {
         foreach ($it in $script:GuiItems) { if ([string]$it.Category -eq $wantCat -and -not $it.Ignored) { $script:GuiFilterCat = $wantCat; break } }
     }
     $script:GuiFilterSev = ''
+    $script:GuiFilterVendor = ''
     $sevIdx = [int]$gp.Severity
     if ($sevIdx -lt 0 -or $sevIdx -gt 3) { $sevIdx = 0 }
     $refs['CmbSev'].SelectedIndex = $sevIdx
@@ -9006,6 +11453,7 @@ function Save-GuiScanCacheForElevate {
                 RemoveKind = [string]$it.RemoveKind
                 RemoveData = $it.RemoveData
                 Source = [string]$it.Source
+                Vendor = [string]$it.Vendor
             })
         }
         $selIds = @()
@@ -9049,6 +11497,7 @@ function Import-GuiScanCache {
         }
         $script:GuiScanned = $true
         Restore-GuiFilterPrefs
+        Update-GuiVendorFilter
         Update-GuiChips
         Update-GuiTable
         Update-GuiSelection
@@ -9111,6 +11560,43 @@ function Update-GuiChips {
     }
 }
 
+function Update-GuiVendorFilter {
+    # [M10] 结果工具栏厂商下拉：全部厂商 + 当前结果中出现的厂商；每次新扫描重置为全部（不写偏好）
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $cmb = $refs['CmbVendor']
+    if ($null -eq $cmb) { return }
+    $T = $script:GuiTextCur
+    $names = [System.Collections.Generic.List[string]]::new()
+    foreach ($it in $script:GuiItems) {
+        if ($it.Ignored) { continue }
+        $v = [string]$it.Vendor
+        if ($v -and -not $names.Contains($v)) { [void]$names.Add($v) }
+    }
+    $sug = @($names.ToArray() | Sort-Object)
+    $want = [string]$script:GuiFilterVendor
+    if ($want -and -not ($sug -contains $want)) { $want = ''; $script:GuiFilterVendor = '' }
+    $script:GuiVendorLoading = $true
+    try {
+        $cmb.Items.Clear()
+        $all = New-Object System.Windows.Controls.ComboBoxItem
+        $all.Content = [string]$T.VendorAll
+        $all.Tag = ''
+        [void]$cmb.Items.Add($all)
+        $sel = 0
+        $i = 1
+        foreach ($v in $sug) {
+            $ci = New-Object System.Windows.Controls.ComboBoxItem
+            $ci.Content = $v
+            $ci.Tag = $v
+            [void]$cmb.Items.Add($ci)
+            if ($v -eq $want) { $sel = $i }
+            $i++
+        }
+        $cmb.SelectedIndex = $sel
+    } finally { $script:GuiVendorLoading = $false }
+}
+
 function Update-GuiTable {
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
@@ -9120,8 +11606,9 @@ function Update-GuiTable {
         if ($it.Ignored) { continue }
         if ($script:GuiFilterCat -and [string]$it.Category -ne $script:GuiFilterCat) { continue }
         if ($script:GuiFilterSev -and [string]$it.Severity -ne $script:GuiFilterSev) { continue }
+        if ($script:GuiFilterVendor -and [string]$it.Vendor -ne $script:GuiFilterVendor) { continue }
         if ($script:GuiSearch) {
-            $hay = ([string]$it.Name + ' ' + [string]$it.Target + ' ' + [string]$it.Source + ' ' + [string]$it.Category + ' ' + [string]$it.CatLabel).ToLowerInvariant()
+            $hay = ([string]$it.Name + ' ' + [string]$it.Target + ' ' + [string]$it.Source + ' ' + [string]$it.Category + ' ' + [string]$it.CatLabel + ' ' + [string]$it.Vendor).ToLowerInvariant()
             if ($hay.IndexOf([string]$script:GuiSearch) -lt 0) { continue }
         }
         [void]$filtered.Add($it)
@@ -9291,25 +11778,113 @@ function Set-GuiSelectionAll {
 }
 
 function Update-GuiBackupList {
+    # [M8] 备份治理视图：顶部治理摘要 + 批次卡片（建议清理 / 保留标记、归档 / 删除）+ 归档包（zip）
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
     $panel = $refs['BackupList']
     $panel.Children.Clear()
     $T = $script:GuiTextCur
     $root = Join-Path $script:GuiRoot 'WinTrashBackups'
-    $dirs = @()
-    if (Test-Path -LiteralPath $root) {
-        $dirs = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
-    }
-    if ($dirs.Count -eq 0) {
-        [void]$panel.Children.Add((New-GuiText -Text $T.BackupEmpty -Size 13 -Color '#69727D'))
+    $gov = $null
+    try { $gov = Get-BackupGovernance -Root $root -PrefsFile $script:GuiPrefsFile } catch { $gov = $null }
+    if ($null -eq $gov) { return }
+    $busy = ($null -ne $script:GuiJob)
+
+    # —— 顶部治理摘要 ——
+    $sum = New-Object System.Windows.Controls.Border
+    $sum.Background = New-GuiBrush '#FFFFFF'
+    $sum.BorderBrush = New-GuiBrush '#E3E7EC'
+    $sum.BorderThickness = [System.Windows.Thickness]::new(1)
+    $sum.CornerRadius = [System.Windows.CornerRadius]::new(9)
+    $sum.Padding = [System.Windows.Thickness]::new(16, 13, 16, 13)
+    $sum.Margin = [System.Windows.Thickness]::new(0, 0, 0, 10)
+    $sp = New-Object System.Windows.Controls.StackPanel
+    [void]$sp.Children.Add((New-GuiText -Text ([string]$T.BackupCleanTitle) -Size 14.5 -Weight 'SemiBold'))
+    [void]$sp.Children.Add((New-GuiText -Text (($T.BackupGovSummary) -f [int]$gov.BatchCount, [int]$gov.ZipCount, [double]$gov.TotalMB, [double]$gov.ZipMB) -Size 12.5 -Color '#4B5763' -Top 5))
+    [void]$sp.Children.Add((New-GuiText -Text (($T.BackupPolicy) -f [int]$gov.Policy.Keep, [int]$gov.Policy.Days) -Size 11.5 -Color '#69727D' -Top 3))
+    $ops = New-Object System.Windows.Controls.StackPanel
+    $ops.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $ops.Margin = [System.Windows.Thickness]::new(0, 10, 0, 0)
+
+    $bArchOld = New-GuiButton -Text ([string]$T.BackupBtnArchiveOld) -StyleKey 'BtnStyle'
+    $bArchOld.IsEnabled = (-not $busy) -and ([int]$gov.BatchCount -gt 0)
+    $bArchOld.Add_Click({
+        param($s, $e)
+        if ($null -ne $script:GuiJob) { return }
+        $T2 = $script:GuiTextCur
+        $g2 = $null
+        try { $g2 = Get-BackupGovernance -Root (Join-Path $script:GuiRoot 'WinTrashBackups') -PrefsFile $script:GuiPrefsFile } catch { $g2 = $null }
+        if ($null -eq $g2) { return }
+        $dirs = @(); $names = @()
+        foreach ($b in @($g2.Batches)) { if ([bool]$b.Suggested) { $dirs += [string]$b.Dir; $names += [string]$b.Name } }
+        if ($dirs.Count -eq 0) { Show-GuiToast ([string]$T2.BackupNoSuggested) 3; return }
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupArchiveOldAsk) -f $dirs.Count, ($names -join ', ')), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+        Start-GuiBackupJob -Action 'archive' -Payload @{ Dirs = @($dirs) }
+    })
+    [void]$ops.Children.Add($bArchOld)
+
+    $bDelOld = New-GuiButton -Text ([string]$T.BackupBtnDeleteOld) -StyleKey 'BtnStyle'
+    $bDelOld.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
+    $bDelOld.IsEnabled = (-not $busy) -and ([int]$gov.BatchCount -gt 0)
+    $bDelOld.Add_Click({
+        param($s, $e)
+        if ($null -ne $script:GuiJob) { return }
+        $T2 = $script:GuiTextCur
+        $g2 = $null
+        try { $g2 = Get-BackupGovernance -Root (Join-Path $script:GuiRoot 'WinTrashBackups') -PrefsFile $script:GuiPrefsFile } catch { $g2 = $null }
+        if ($null -eq $g2) { return }
+        $dirs = @(); $mb = 0.0
+        foreach ($b in @($g2.Batches)) { if ([bool]$b.Suggested) { $dirs += [string]$b.Dir; $mb += [double]$b.MB } }
+        if ($dirs.Count -eq 0) { Show-GuiToast ([string]$T2.BackupNoSuggested) 3; return }
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupDeleteOldAsk) -f $dirs.Count, [math]::Round($mb, 1)), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Warning)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+        Start-GuiBackupJob -Action 'delete' -Payload @{ Kind = 'batch'; Paths = @($dirs) }
+    })
+    [void]$ops.Children.Add($bDelOld)
+
+    $bMig = New-GuiButton -Text ([string]$T.BackupBtnMigrate) -StyleKey 'BtnStyle'
+    $bMig.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
+    $bMig.IsEnabled = (-not $busy)
+    $bMig.Add_Click({
+        param($s, $e)
+        if ($null -ne $script:GuiJob) { return }
+        $T2 = $script:GuiTextCur
+        $inc = $false
+        $ck = $null
+        if ($null -ne $script:GuiRefs) { $ck = $script:GuiRefs['ChkMigrateBackups'] }
+        if ($null -ne $ck -and $ck.IsChecked -eq $true) { $inc = $true }
+        $root2 = Join-Path $script:GuiRoot 'WinTrashBackups'
+        if (-not (Test-Path -LiteralPath $root2)) {
+            try { New-Item -ItemType Directory -Path $root2 -Force | Out-Null } catch { }
+        }
+        $dest = Join-Path $root2 ('WinTrashMigrate_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.zip')
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupMigrateAsk) -f $dest), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+        Start-GuiBackupJob -Action 'migrate' -Payload @{ Dest = $dest; IncludeBackups = $inc }
+    })
+    [void]$ops.Children.Add($bMig)
+
+    $chk = New-Object System.Windows.Controls.CheckBox
+    $chk.Content = [string]$T.BackupIncludeBackups
+    $chk.FontSize = 12
+    $chk.Margin = [System.Windows.Thickness]::new(12, 0, 0, 0)
+    $chk.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    $chk.IsEnabled = (-not $busy)
+    [void]$ops.Children.Add($chk)
+    $script:GuiRefs['ChkMigrateBackups'] = $chk
+    [void]$sp.Children.Add($ops)
+    $sum.Child = $sp
+    [void]$panel.Children.Add($sum)
+
+    $batches = @($gov.Batches)
+    $zips = @($gov.Zips)
+    if ($batches.Count -eq 0 -and $zips.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.BackupEmpty) -Size 13 -Color '#69727D'))
         return
     }
-    foreach ($d in $dirs) {
-        $files = @(Get-ChildItem -LiteralPath $d.FullName -File -Recurse -ErrorAction SilentlyContinue)
-        $bytes = 0.0
-        foreach ($f in $files) { $bytes += [double]$f.Length }
-        $mb = [math]::Round($bytes / 1MB, 1)
+
+    foreach ($b in $batches) {
         $row = New-Object System.Windows.Controls.Border
         $row.Background = New-GuiBrush '#FFFFFF'
         $row.BorderBrush = New-GuiBrush '#E3E7EC'
@@ -9323,18 +11898,23 @@ function Update-GuiBackupList {
         $c2.Width = [System.Windows.GridLength]::new(0, [System.Windows.GridUnitType]::Auto)
         $g.ColumnDefinitions.Add($c1)
         $g.ColumnDefinitions.Add($c2)
-        $sp = New-Object System.Windows.Controls.StackPanel
-        [void]$sp.Children.Add((New-GuiText -Text ([string]$d.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Bottom 2))
-        [void]$sp.Children.Add((New-GuiText -Text ($T.BackupSubRow -f $files.Count, $mb) -Size 12 -Color '#69727D' -Wrap $false))
-        [void]$g.Children.Add($sp)
+        $spl = New-Object System.Windows.Controls.StackPanel
+        $headRow = New-Object System.Windows.Controls.StackPanel
+        $headRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+        [void]$headRow.Children.Add((New-GuiText -Text ([string]$b.Name) -Size 13 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Wrap $false))
+        if ([bool]$b.Suggested) { [void]$headRow.Children.Add((New-GuiPill -Text ([string]$T.BackupSuggested) -Bg '#FDF1DF' -Fg '#8A5308')) }
+        elseif ([bool]$b.KeepFlag) { [void]$headRow.Children.Add((New-GuiPill -Text ([string]$T.BackupRetained) -Bg '#E7F5EC' -Fg '#12683F')) }
+        [void]$spl.Children.Add($headRow)
+        $sub = ([string]$b.DateText + ' · ' + [string]$b.AgeDays + 'd · ' + (($T.BackupSubRow) -f [int]$b.Files, [double]$b.MB))
+        [void]$spl.Children.Add((New-GuiText -Text $sub -Size 12 -Color '#69727D' -Wrap $false))
+        [void]$g.Children.Add($spl)
+
         $btns = New-Object System.Windows.Controls.StackPanel
         $btns.Orientation = [System.Windows.Controls.Orientation]::Horizontal
         $btns.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $bRestore = New-Object System.Windows.Controls.Button
-        $bRestore.Style = $script:GuiWindow.FindResource('BtnPrimaryStyle')
-        $bRestore.Content = $T.Restore
-        $bRestore.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5)
-        $bRestore.Tag = $d.FullName
+        $bRestore = New-GuiButton -Text ([string]$T.Restore) -StyleKey 'BtnPrimaryStyle'
+        $bRestore.IsEnabled = (-not $busy)
+        $bRestore.Tag = [string]$b.Dir
         $bRestore.Add_Click({
             param($s, $e)
             $dir = [string]$s.Tag
@@ -9343,21 +11923,103 @@ function Update-GuiBackupList {
             if ($ans -eq [System.Windows.MessageBoxResult]::OK) { Start-GuiRestoreJob -Dir $dir }
         })
         [void]$btns.Children.Add($bRestore)
-        $bOpen = New-Object System.Windows.Controls.Button
-        $bOpen.Style = $script:GuiWindow.FindResource('BtnStyle')
-        $bOpen.Content = $T.OpenDir
-        $bOpen.Padding = [System.Windows.Thickness]::new(10, 5, 10, 5)
+        $bOpen = New-GuiButton -Text ([string]$T.OpenDir) -StyleKey 'BtnSmallStyle' -PadX 10
         $bOpen.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
-        $bOpen.Tag = $d.FullName
+        $bOpen.Tag = [string]$b.Dir
         $bOpen.Add_Click({
             param($s, $e)
             try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + [string]$s.Tag + '"') | Out-Null } catch { }
         })
         [void]$btns.Children.Add($bOpen)
+        $bArch = New-GuiButton -Text ([string]$T.BackupBtnArchiveOne) -StyleKey 'BtnSmallStyle' -PadX 10
+        $bArch.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
+        $bArch.IsEnabled = (-not $busy)
+        $bArch.Tag = [string]$b.Dir
+        $bArch.Add_Click({
+            param($s, $e)
+            if ($null -ne $script:GuiJob) { return }
+            $T2 = $script:GuiTextCur
+            $dir = [string]$s.Tag
+            $name = Split-Path $dir -Leaf
+            $files = 0; $mb = 0.0
+            try {
+                $st = Get-BackupDirStats -Dir $dir
+                $files = [int]$st.Files
+                $mb = [math]::Round([double]$st.Bytes / 1MB, 1)
+            } catch { }
+            $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupArchiveAsk) -f $name, ($name + '.zip')), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+            if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+            if ($files -gt 5000 -or $mb -ge 2048.0) {
+                $ans2 = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupArchiveBigAsk) -f $files, $mb), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Warning)
+                if ($ans2 -ne [System.Windows.MessageBoxResult]::OK) { return }
+            }
+            Start-GuiBackupJob -Action 'archive' -Payload @{ Dirs = @($dir) }
+        })
+        [void]$btns.Children.Add($bArch)
+        $bDel = New-GuiButton -Text ([string]$T.BackupBtnDeleteOne) -StyleKey 'BtnSmallStyle' -PadX 10
+        $bDel.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
+        $bDel.IsEnabled = (-not $busy)
+        $bDel.Tag = [string]$b.Dir
+        $bDel.Add_Click({
+            param($s, $e)
+            if ($null -ne $script:GuiJob) { return }
+            $T2 = $script:GuiTextCur
+            $dir = [string]$s.Tag
+            $name = Split-Path $dir -Leaf
+            $mb = 0.0
+            try { $st = Get-BackupDirStats -Dir $dir; $mb = [math]::Round([double]$st.Bytes / 1MB, 1) } catch { }
+            $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupDeleteAsk) -f $name, $mb), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Warning)
+            if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+            Start-GuiBackupJob -Action 'delete' -Payload @{ Kind = 'batch'; Paths = @($dir) }
+        })
+        [void]$btns.Children.Add($bDel)
         [System.Windows.Controls.Grid]::SetColumn($btns, 1)
         [void]$g.Children.Add($btns)
         $row.Child = $g
         [void]$panel.Children.Add($row)
+    }
+
+    if ($zips.Count -gt 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.BackupZipSection) -Size 12 -Color '#69727D' -Top 6 -Bottom 6))
+        foreach ($z in $zips) {
+            $zr = New-Object System.Windows.Controls.Border
+            $zr.Background = New-GuiBrush '#F7FAFA'
+            $zr.BorderBrush = New-GuiBrush '#DCEEEE'
+            $zr.BorderThickness = [System.Windows.Thickness]::new(1)
+            $zr.CornerRadius = [System.Windows.CornerRadius]::new(9)
+            $zr.Padding = [System.Windows.Thickness]::new(14, 9, 14, 9)
+            $zr.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+            $zg = New-Object System.Windows.Controls.Grid
+            $zc1 = New-Object System.Windows.Controls.ColumnDefinition
+            $zc2 = New-Object System.Windows.Controls.ColumnDefinition
+            $zc2.Width = [System.Windows.GridLength]::new(0, [System.Windows.GridUnitType]::Auto)
+            $zg.ColumnDefinitions.Add($zc1)
+            $zg.ColumnDefinitions.Add($zc2)
+            $zsp = New-Object System.Windows.Controls.StackPanel
+            [void]$zsp.Children.Add((New-GuiText -Text ([string]$z.Name) -Size 12.5 -Weight 'SemiBold' -Font (Get-GuiFontStack -Kind 'mono') -Wrap $false))
+            [void]$zsp.Children.Add((New-GuiText -Text (([string]$z.DateText + ' · ' + [string]$z.MB + ' MB')) -Size 11.5 -Color '#69727D' -Wrap $false))
+            [void]$zg.Children.Add($zsp)
+            $zDel = New-GuiButton -Text ([string]$T.BackupBtnDeleteOne) -StyleKey 'BtnSmallStyle' -PadX 10
+            $zDel.IsEnabled = (-not $busy)
+            $zDel.Tag = [string]$z.Path
+            $zDel.Add_Click({
+                param($s, $e)
+                if ($null -ne $script:GuiJob) { return }
+                $T2 = $script:GuiTextCur
+                $pth = [string]$s.Tag
+                $name = Split-Path $pth -Leaf
+                $mb = 0.0
+                try { $mb = [math]::Round([double](Get-Item -LiteralPath $pth).Length / 1MB, 1) } catch { $mb = 0.0 }
+                $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T2.BackupDeleteZipAsk) -f $name, $mb), [string]$T2.BackupCleanTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Warning)
+                if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+                Start-GuiBackupJob -Action 'delete' -Payload @{ Kind = 'zip'; Paths = @($pth) }
+            })
+            [System.Windows.Controls.Grid]::SetColumn($zDel, 1)
+            $zDel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+            [void]$zg.Children.Add($zDel)
+            $zr.Child = $zg
+            [void]$panel.Children.Add($zr)
+        }
     }
 }
 
@@ -9368,6 +12030,7 @@ function Refresh-GuiIgnoreState {
         $it.Ignored = $hash.ContainsKey([string]$it.Id)
         if ($it.Ignored) { $it.IsSelected = $false }
     }
+    Update-GuiVendorFilter
     Update-GuiChips
     Update-GuiTable
     Update-GuiSelection
@@ -9460,6 +12123,536 @@ function Update-GuiExportInfo {
     $refs['TxtExportInfo'].Text = ($T.ScanStats -f $script:GuiItems.Count, [math]::Round($sum, 1), $script:GuiScanElapsed)
 }
 
+# ── [S5] 规则编辑器视图 ──
+function Get-GuiRuleState {
+    if ($null -eq $script:GuiRuleState) {
+        try { $script:GuiRuleState = New-CnRuleEditorState -File (Get-CnVendorRulesFile) } catch { $script:GuiRuleState = $null }
+    }
+    return $script:GuiRuleState
+}
+
+function Complete-GuiRuleGridEdit {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $grid = $refs['RuleGrid']
+    if ($null -eq $grid -or $grid.IsReadOnly) { return }
+    try {
+        [void]$grid.CommitEdit([System.Windows.Controls.DataGridEditingUnit]::Cell, $true)
+        [void]$grid.CommitEdit([System.Windows.Controls.DataGridEditingUnit]::Row, $true)
+    } catch { }
+}
+
+function New-GuiRuleRow {
+    $t = 'WinTrash.RuleRow' -as [type]
+    if ($null -ne $t) { return (New-Object $t.FullName) }
+    return [pscustomobject]@{ Type = ''; Hive = ''; Path = ''; Name = ''; Severity = 'Medium'; Note = '' }
+}
+
+function Set-GuiRuleButtons {
+    param($Item, [bool]$Locked, [bool]$LegacyFile)
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $has = ($null -ne $Item)
+    $canEdit = ($has -and -not $Locked -and -not $LegacyFile)
+    $org = if ($has) { [string]$Item.Origin } else { '' }
+    $grid = $refs['RuleGrid']
+    if ($null -ne $refs['BtnRuleTest']) { $refs['BtnRuleTest'].IsEnabled = $has }
+    if ($null -ne $refs['BtnRuleCloneVendor']) { $refs['BtnRuleCloneVendor'].IsEnabled = ($has -and -not $LegacyFile) }
+    if ($null -ne $refs['BtnRuleDeleteVendor']) { $refs['BtnRuleDeleteVendor'].IsEnabled = ($has -and -not $LegacyFile) }
+    if ($null -ne $refs['BtnRuleToggleVendor']) { $refs['BtnRuleToggleVendor'].IsEnabled = ($has -and -not $LegacyFile) }
+    if ($null -ne $refs['BtnRuleAddRow']) { $refs['BtnRuleAddRow'].IsEnabled = $canEdit }
+    if ($null -ne $refs['BtnRuleDelRow']) {
+        $rowSel = ($null -ne $grid -and $null -ne $grid.SelectedItem)
+        $refs['BtnRuleDelRow'].IsEnabled = ($canEdit -and $rowSel)
+    }
+    if ($null -ne $refs['BtnRuleRestore']) {
+        $restorable = ($has -and -not $LegacyFile -and ($org -eq 'override' -or $org -eq 'custom' -or ($org -eq 'builtin' -and -not [bool]$Item.Enabled)))
+        $refs['BtnRuleRestore'].IsEnabled = $restorable
+    }
+}
+
+function Show-GuiRuleVendorDetail {
+    param($Item)
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $st = $script:GuiRuleState
+    $legacyFile = ($null -ne $st -and [bool]$st.Legacy)
+    $script:GuiRuleLoading = $true
+    try {
+        if ($null -eq $Item) {
+            $refs['TxtRuleVendorId'].Text = ''
+            $refs['TxtRuleDisplay'].Text = ''
+            $refs['TxtRulePatterns'].Text = ''
+            $refs['TxtRuleFolders'].Text = ''
+            $refs['TxtRuleRegKeys'].Text = ''
+            $refs['RuleGrid'].ItemsSource = $null
+            $refs['RuleGrid'].IsReadOnly = $true
+            foreach ($n in @('TxtRuleVendorId', 'TxtRuleDisplay', 'TxtRulePatterns', 'TxtRuleFolders', 'TxtRuleRegKeys')) { $refs[$n].IsEnabled = $false }
+            if ($null -ne $refs['TxtRuleNotice']) { $refs['TxtRuleNotice'].Text = $(if ($legacyFile) { [string]$T.RuleLegacyReadonly } else { [string]$T.RuleNotice }) }
+            if ($null -ne $refs['TxtRuleTestOut']) { $refs['TxtRuleTestOut'].Text = [string]$T.RuleTestHint }
+            Set-GuiRuleButtons -Item $null -Locked $true -LegacyFile $legacyFile
+            return
+        }
+        $origin = [string]$Item.Origin
+        $locked = ($origin -eq 'builtin' -or $origin -eq 'legacy' -or $legacyFile)
+        $refs['TxtRuleVendorId'].Text = [string]$Item.Vendor
+        $refs['TxtRuleDisplay'].Text = [string]$Item.Display
+        $refs['TxtRulePatterns'].Text = [string]$Item.NamePatterns
+        $refs['TxtRuleFolders'].Text = [string]$Item.Folders
+        $refs['TxtRuleRegKeys'].Text = [string]$Item.RegistryKeys
+        $refs['TxtRuleVendorId'].IsEnabled = ($origin -eq 'custom' -and -not $legacyFile)
+        foreach ($n in @('TxtRuleDisplay', 'TxtRulePatterns', 'TxtRuleFolders', 'TxtRuleRegKeys')) { $refs[$n].IsEnabled = (-not $locked) }
+        $rows = [System.Collections.Generic.List[object]]::new()
+        foreach ($r in $Item.Rules) {
+            if ($null -eq $r) { continue }
+            $o = New-GuiRuleRow
+            $o.Type = [string]$r.Type
+            $o.Hive = [string]$r.Hive
+            $o.Path = [string]$r.Path
+            $o.Name = [string]$r.Name
+            $o.Severity = [string]$r.Severity
+            $o.Note = [string]$r.Note
+            [void]$rows.Add($o)
+        }
+        $Item.Rules = $rows
+        $refs['RuleGrid'].ItemsSource = $rows
+        $refs['RuleGrid'].IsReadOnly = $locked
+        if ($null -ne $refs['TxtRuleTestOut']) { $refs['TxtRuleTestOut'].Text = [string]$T.RuleTestHint }
+        if ($null -ne $refs['TxtRuleNotice']) {
+            if ($legacyFile) { $refs['TxtRuleNotice'].Text = [string]$T.RuleLegacyReadonly }
+            elseif ($origin -eq 'builtin' -or $origin -eq 'legacy') { $refs['TxtRuleNotice'].Text = [string]$T.RuleBuiltinLocked }
+            else { $refs['TxtRuleNotice'].Text = [string]$T.RuleNotice }
+        }
+        Set-GuiRuleButtons -Item $Item -Locked $locked -LegacyFile $legacyFile
+    } finally { $script:GuiRuleLoading = $false }
+}
+
+function Update-GuiRules {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st) {
+        $refs['TxtRuleNotice'].Text = ($T.RuleSaveFail -f 'rules state')
+        return
+    }
+    $legacy = [bool]$st.Legacy
+    $refs['TxtRuleNotice'].Text = $(if ($legacy) { [string]$T.RuleLegacyReadonly } else { [string]$T.RuleNotice })
+    $refs['BtnRuleConvert'].IsEnabled = $legacy
+    $refs['BtnRuleSave'].IsEnabled = (-not $legacy)
+    $list = $refs['RuleVendorList']
+    $script:GuiRuleLoading = $true
+    try {
+        $list.Items.Clear()
+        $selIdx = -1
+        $i = 0
+        foreach ($it in $st.Items) {
+            if ($null -eq $it) { continue }
+            $id = [string]$it.Vendor
+            $disp = if ($it.Display) { [string]$it.Display } else { $id }
+            $org = [string]$it.Origin
+            if ($org -eq 'builtin') { $org = [string]$T.RuleOriginBuiltin }
+            elseif ($org -eq 'override') { $org = [string]$T.RuleOriginOverride }
+            elseif ($org -eq 'custom') { $org = [string]$T.RuleOriginCustom }
+            elseif ($org -eq 'legacy') { $org = [string]$T.RuleOriginLegacy }
+            $text = ($disp + ' · ' + $org)
+            if (-not [bool]$it.Enabled) { $text = $text + ' (' + [string]$T.RuleStateDisabled + ')' }
+            $li = New-Object System.Windows.Controls.ListBoxItem
+            $li.Content = $text
+            $li.Tag = $it
+            [void]$list.Items.Add($li)
+            if ($null -ne $script:GuiRuleSelItem -and [object]::ReferenceEquals($it, $script:GuiRuleSelItem)) { $selIdx = $i }
+            $i++
+        }
+        if ($selIdx -lt 0) {
+            $script:GuiRuleSelItem = $null
+            if ($list.Items.Count -gt 0) {
+                $selIdx = 0
+                $first = $list.Items[0]
+                if ($null -ne $first -and $null -ne $first.Tag) { $script:GuiRuleSelItem = $first.Tag }
+            }
+        }
+        if ($selIdx -ge 0) { $list.SelectedIndex = $selIdx }
+    } finally { $script:GuiRuleLoading = $false }
+    Show-GuiRuleVendorDetail -Item $script:GuiRuleSelItem
+}
+
+function Invoke-GuiRuleSave {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or [bool]$st.Legacy) { return }
+    Complete-GuiRuleGridEdit
+    $r = Save-CnRulesState -State $st
+    if ([bool]$r.Ok) {
+        Show-GuiToast ((($T.RuleSaved) -f [string]$r.Path, ([string]$r.Json).Length)) 4
+        Update-GuiRules
+    } else {
+        [System.Windows.MessageBox]::Show($script:GuiWindow, (($T.RuleSaveFail) -f [string]$r.Error), [string]$T.RulesTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+    }
+}
+
+function Invoke-GuiRuleReload {
+    $T = $script:GuiTextCur
+    $st = $script:GuiRuleState
+    if ($null -ne $st -and [bool]$st.Dirty) {
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, [string]$T.RuleReloadAsk, [string]$T.RulesTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+    }
+    $selId = ''
+    if ($null -ne $script:GuiRuleSelItem) { $selId = [string]$script:GuiRuleSelItem.Vendor }
+    $script:GuiRuleState = $null
+    $script:GuiRuleSelItem = $null
+    $newSt = Get-GuiRuleState
+    if ($null -ne $newSt -and $selId) {
+        foreach ($it in $newSt.Items) {
+            if ($null -ne $it -and [string]$it.Vendor -eq $selId) { $script:GuiRuleSelItem = $it; break }
+        }
+    }
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleRestore {
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or [bool]$st.Legacy) { return }
+    $it = $script:GuiRuleSelItem
+    if ($null -eq $it) { Show-GuiToast ([string]$T.RuleTestNoVendor) 3; return }
+    Complete-GuiRuleGridEdit
+    $id = ([string]$it.Vendor).Trim().ToLowerInvariant()
+    $fresh = $null
+    try { $fresh = New-CnRuleEditorState -File (Get-CnVendorRulesFile) } catch { $fresh = $null }
+    $freshItem = $null
+    if ($null -ne $fresh) {
+        foreach ($fi in $fresh.Items) {
+            if ($null -ne $fi -and ([string]$fi.Vendor).Trim().ToLowerInvariant() -eq $id) { $freshItem = $fi; break }
+        }
+    }
+    if ($null -ne $freshItem) {
+        $idx = $st.Items.IndexOf($it)
+        if ($idx -ge 0) { $st.Items[$idx] = $freshItem } else { [void]$st.Items.Add($freshItem) }
+        $script:GuiRuleSelItem = $freshItem
+        $st.Dirty = $true
+        Show-GuiToast ((($T.RuleRestored) -f [string]$freshItem.Vendor)) 4
+        Update-GuiRules
+        return
+    }
+    $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T.RuleRestoreRemoveAsk) -f [string]$it.Vendor), [string]$T.RulesTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+    if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+    $removedId = [string]$it.Vendor
+    [void]$st.Items.Remove($it)
+    $script:GuiRuleSelItem = $null
+    $st.Dirty = $true
+    Show-GuiToast ((($T.RuleRestoreRemoved) -f $removedId)) 4
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleConvert {
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or -not [bool]$st.Legacy) { return }
+    Convert-CnLegacyStateToV2 -State $st
+    Show-GuiToast ([string]$T.RuleConverted) 4
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleTest {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $it = $script:GuiRuleSelItem
+    if ($null -eq $it) { Show-GuiToast ([string]$T.RuleTestNoVendor) 3; return }
+    Complete-GuiRuleGridEdit
+    $vendor = $null
+    try { $vendor = ConvertFrom-CnEditorVendor -Item $it } catch { Show-GuiToast (($T.ErrorToast) -f $_.Exception.Message) 5; return }
+    $label = if ($it.Display) { [string]$it.Display } else { [string]$it.Vendor }
+    $res = $null
+    try { $res = Invoke-CnVendorRuleTest -Vendor $vendor -Label $label } catch { Show-GuiToast (($T.ErrorToast) -f $_.Exception.Message) 5; return }
+    if ($null -eq $res) { return }
+    $ruleRes = @($res.RuleResults)
+    $total = $ruleRes.Count
+    $hitCount = 0
+    foreach ($rr in $ruleRes) { if ([bool]$rr.Hit) { $hitCount++ } }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    if ([bool]$res.Present) {
+        [void]$lines.Add((($T.RuleTestPresent) -f $label))
+    } else {
+        [void]$lines.Add((($T.RuleTestAbsent) -f $label, $hitCount, $total))
+    }
+    foreach ($rr in $ruleRes) {
+        $mark = if ([bool]$rr.Hit) { [string]$T.RuleTestHitMark } else { [string]$T.RuleTestMissMark }
+        $desc = ('[{0}] {1}' -f [string]$rr.Type, [string]$rr.Target)
+        if ([bool]$rr.Hit) {
+            $size = if ([double]$rr.SizeMB -gt 0) { ('  {0:N1} MB' -f [double]$rr.SizeMB) } else { '' }
+            [void]$lines.Add(('  [{0}] {1} -> {2}  [{3}]{4}' -f $mark, $desc, [string]$rr.HitTarget, [string]$rr.Severity, $size))
+        } else {
+            [void]$lines.Add(('  [{0}] {1}' -f $mark, $desc))
+        }
+    }
+    if ($total -eq 0) { [void]$lines.Add([string]$T.RuleTestNoRules) }
+    $refs['TxtRuleTestOut'].Text = [string]::Join([Environment]::NewLine, $lines.ToArray())
+    Show-GuiToast ([string]$lines[0]) 4
+}
+
+function Invoke-GuiRuleNewVendor {
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or [bool]$st.Legacy) { return }
+    $existing = @{}
+    foreach ($it in $st.Items) { if ($null -ne $it) { $existing[([string]$it.Vendor).ToLowerInvariant()] = $true } }
+    $n = 1
+    $id = 'custom1'
+    while ($existing.ContainsKey($id.ToLowerInvariant())) { $n++; $id = 'custom' + [string]$n }
+    $raw = [pscustomobject]@{ vendor = $id; display = [string]$T.RuleNewVendor; presence = [pscustomobject]@{}; rules = @() }
+    $item = ConvertTo-CnEditorVendor -Vendor $raw -Origin 'custom' -Enabled $true
+    $st.Dirty = $true
+    [void]$st.Items.Add($item)
+    $script:GuiRuleSelItem = $item
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleCloneVendor {
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or [bool]$st.Legacy) { return }
+    $src = $script:GuiRuleSelItem
+    if ($null -eq $src) { Show-GuiToast ([string]$T.RuleTestNoVendor) 3; return }
+    if ([string]$src.Origin -eq 'builtin') {
+        # 内置厂商：原地转为可编辑覆盖项（保存时写入 vendors 覆盖内置）
+        $src.Origin = 'override'
+        $st.Dirty = $true
+        Show-GuiToast ([string]$T.RuleCloned) 4
+        Update-GuiRules
+        return
+    }
+    $existing = @{}
+    foreach ($it in $st.Items) { if ($null -ne $it) { $existing[([string]$it.Vendor).ToLowerInvariant()] = $true } }
+    $baseId = [string]$src.Vendor
+    $n = 2
+    $newId = $baseId + '_copy'
+    while ($existing.ContainsKey($newId.ToLowerInvariant())) { $newId = $baseId + '_copy' + [string]$n; $n++ }
+    $raw = ConvertFrom-CnEditorVendor -Item $src
+    $raw['vendor'] = $newId
+    $raw['display'] = ([string]$src.Display + ' (' + [string]$T.RuleCopySuffix + ')')
+    $item = ConvertTo-CnEditorVendor -Vendor $raw -Origin 'custom' -Enabled $true
+    $st.Dirty = $true
+    [void]$st.Items.Add($item)
+    $script:GuiRuleSelItem = $item
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleDeleteVendor {
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or [bool]$st.Legacy) { return }
+    $it = $script:GuiRuleSelItem
+    if ($null -eq $it) { Show-GuiToast ([string]$T.RuleTestNoVendor) 3; return }
+    $id = [string]$it.Vendor
+    $isBuiltin = $st.BuiltinMap.ContainsKey($id.ToLowerInvariant())
+    if ($isBuiltin) {
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T.RuleDeleteBuiltinAsk) -f $id), [string]$T.RulesTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+        $it.Enabled = $false
+        $st.Dirty = $true
+    } else {
+        $ans = [System.Windows.MessageBox]::Show($script:GuiWindow, (($T.RuleDeleteAsk) -f $id), [string]$T.RulesTitle, [System.Windows.MessageBoxButton]::OKCancel, [System.Windows.MessageBoxImage]::Question)
+        if ($ans -ne [System.Windows.MessageBoxResult]::OK) { return }
+        [void]$st.Items.Remove($it)
+        $script:GuiRuleSelItem = $null
+        $st.Dirty = $true
+    }
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleToggleVendor {
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $st -or [bool]$st.Legacy) { return }
+    $it = $script:GuiRuleSelItem
+    if ($null -eq $it) { Show-GuiToast ([string]$T.RuleTestNoVendor) 3; return }
+    $it.Enabled = (-not [bool]$it.Enabled)
+    $st.Dirty = $true
+    Update-GuiRules
+}
+
+function Invoke-GuiRuleAddRow {
+    $refs = $script:GuiRefs
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $refs -or $null -eq $st -or [bool]$st.Legacy) { return }
+    $it = $script:GuiRuleSelItem
+    if ($null -eq $it) { Show-GuiToast ([string]$T.RuleTestNoVendor) 3; return }
+    if ([string]$it.Origin -eq 'builtin' -or [string]$it.Origin -eq 'legacy') { return }
+    Complete-GuiRuleGridEdit
+    $row = New-GuiRuleRow
+    $row.Type = 'folder'
+    $row.Hive = ''
+    $row.Path = ''
+    $row.Name = ''
+    $row.Severity = 'Medium'
+    $row.Note = ''
+    [void]$it.Rules.Add($row)
+    $st.Dirty = $true
+    $refs['RuleGrid'].ItemsSource = $null
+    $refs['RuleGrid'].ItemsSource = $it.Rules
+    try { $refs['RuleGrid'].ScrollIntoView($row) } catch { }
+}
+
+function Invoke-GuiRuleDelRow {
+    $refs = $script:GuiRefs
+    $T = $script:GuiTextCur
+    $st = Get-GuiRuleState
+    if ($null -eq $refs -or $null -eq $st -or [bool]$st.Legacy) { return }
+    $it = $script:GuiRuleSelItem
+    if ($null -eq $it) { return }
+    if ([string]$it.Origin -eq 'builtin' -or [string]$it.Origin -eq 'legacy') { return }
+    Complete-GuiRuleGridEdit
+    $grid = $refs['RuleGrid']
+    $row = $grid.SelectedItem
+    if ($null -eq $row) { Show-GuiToast ([string]$T.RuleRowNeedSelect) 3; return }
+    [void]$it.Rules.Remove($row)
+    $st.Dirty = $true
+    $grid.ItemsSource = $null
+    $grid.ItemsSource = $it.Rules
+    Set-GuiRuleButtons -Item $it -Locked $false -LegacyFile $false
+}
+
+function Initialize-GuiRuleGrid {
+    param([hashtable]$T)
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $grid = $refs['RuleGrid']
+    if ($null -eq $grid) { return }
+    $grid.Columns.Clear()
+    $defs = @(
+        @{ H = $T.RuleColType; B = 'Type'; W = 86 },
+        @{ H = $T.RuleColHive; B = 'Hive'; W = 58 },
+        @{ H = $T.RuleColPath; B = 'Path'; W = 190 },
+        @{ H = $T.RuleColName; B = 'Name'; W = 96 },
+        @{ H = $T.RuleColSeverity; B = 'Severity'; W = 70 },
+        @{ H = $T.RuleColNote; B = 'Note'; W = 100; Star = $true }
+    )
+    foreach ($d in $defs) {
+        $col = New-Object System.Windows.Controls.DataGridTextColumn
+        $col.Header = [string]$d.H
+        $col.Binding = New-Object System.Windows.Data.Binding([string]$d.B)
+        if ($d.ContainsKey('Star') -and [bool]$d.Star) {
+            $col.Width = [System.Windows.Controls.DataGridLength]::new([double]1, [System.Windows.Controls.DataGridLengthUnitType]::Star)
+            $col.MinWidth = 100
+        } else {
+            $col.Width = [System.Windows.Controls.DataGridLength]::new([double]$d.W)
+            $col.MinWidth = [double]$d.W
+            $col.MaxWidth = [double]$d.W
+        }
+        $grid.Columns.Add($col)
+    }
+}
+
+# ── [M2] 体检视图安全审计面板 + 后台任务 ──
+function Start-GuiAuditJob {
+    if ($null -ne $script:GuiAuditJob) { return }
+    if ($null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $job = Start-GuiBackground -ScriptText $script:GuiAuditRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue)
+    $job.Type = 'audit'
+    $script:GuiAuditJob = $job
+    $script:GuiAuditResult = $null
+    $refs = $script:GuiRefs
+    if ($null -ne $refs -and $null -ne $refs['AuditList']) { $refs['AuditList'].Children.Clear() }
+    Update-GuiAuditPanel
+}
+
+function Update-GuiAuditPanel {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $L = $script:GuiLangTable
+    if ($null -ne $refs['BtnHealthAudit']) { $refs['BtnHealthAudit'].IsEnabled = ($null -eq $script:GuiAuditJob -and $null -eq $script:GuiJob) }
+    $panel = $refs['AuditList']
+    if ($null -eq $panel) { return }
+    if ($null -eq $refs['TxtAuditSummary']) { return }
+    if ($null -ne $script:GuiAuditJob) { $refs['TxtAuditSummary'].Text = [string]$T.AuditRunning; return }
+    $res = $script:GuiAuditResult
+    if ($null -eq $res) {
+        $panel.Children.Clear()
+        $refs['TxtAuditSummary'].Text = [string]$T.AuditIdle
+        return
+    }
+    $panel.Children.Clear()
+    $total = [int]$res.Total
+    $tagged = [int]$res.Tagged
+    $fmt = '{0} / {1} / {2:N2}'
+    if ($null -ne $L -and $L.ContainsKey('AuditCliSummary')) { $fmt = [string]$L.AuditCliSummary }
+    $refs['TxtAuditSummary'].Text = ($fmt -f $total, $tagged, [double]$res.Elapsed)
+    if ($total -eq 0) {
+        $txt = 'No startup items.'
+        if ($null -ne $L -and $L.ContainsKey('AuditCliEmpty')) { $txt = [string]$L.AuditCliEmpty }
+        [void]$panel.Children.Add((New-GuiText -Text $txt -Size 12.5 -Color '#69727D'))
+        return
+    }
+    if ($tagged -eq 0) {
+        $txt = 'No flagged startup items.'
+        if ($null -ne $L -and $L.ContainsKey('AuditCliNone')) { $txt = [string]$L.AuditCliNone }
+        [void]$panel.Children.Add((New-GuiText -Text $txt -Size 12.5 -Color '#12683F'))
+        return
+    }
+    $shown = 0
+    foreach ($e in @($res.Results)) {
+        if ($shown -ge 200) { break }
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = New-GuiBrush '#FFFFFF'
+        $card.BorderBrush = New-GuiBrush '#E3E7EC'
+        $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.CornerRadius = [System.Windows.CornerRadius]::new(8)
+        $card.Padding = [System.Windows.Thickness]::new(12, 9, 12, 9)
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 6)
+        $sp = New-Object System.Windows.Controls.StackPanel
+        $head = New-Object System.Windows.Controls.StackPanel
+        $head.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+        foreach ($tg in @($e.Tags)) {
+            $lbl = Get-AuditTagLabel -Id ([string]$tg.Id) -L $L
+            [void]$head.Children.Add((New-GuiPill -Text $lbl -Bg '#FDF1DF' -Fg '#8A5308'))
+        }
+        [void]$sp.Children.Add($head)
+        [void]$sp.Children.Add((New-GuiText -Text (('[' + [string]$e.Source + '] ' + [string]$e.Name)) -Size 12.5 -Weight 'SemiBold'))
+        if (-not [string]::IsNullOrWhiteSpace([string]$e.Command)) {
+            [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Command) -Size 11.5 -Color '#46525E' -Top 2 -Font (Get-GuiFontStack -Kind 'mono')))
+        }
+        foreach ($tg in @($e.Tags)) {
+            if ([string]::IsNullOrWhiteSpace([string]$tg.Detail)) { continue }
+            $lbl = Get-AuditTagLabel -Id ([string]$tg.Id) -L $L
+            [void]$sp.Children.Add((New-GuiText -Text ('- ' + $lbl + ': ' + [string]$tg.Detail) -Size 11.5 -Color '#69727D' -Top 1))
+        }
+        $card.Child = $sp
+        [void]$panel.Children.Add($card)
+        $shown++
+    }
+}
+
+# ── [M8] 备份治理后台任务 ──
+function New-GuiButton {
+    param([string]$Text, [string]$StyleKey = 'BtnStyle', [double]$PadX = 12, [double]$PadY = 5)
+    $b = New-Object System.Windows.Controls.Button
+    $b.Style = $script:GuiWindow.FindResource($StyleKey)
+    $b.Content = $Text
+    $b.Padding = [System.Windows.Thickness]::new($PadX, $PadY, $PadX, $PadY)
+    return $b
+}
+
+function Start-GuiBackupJob {
+    param([string]$Action, $Payload)
+    if ($null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    Set-GuiBusy -Visible $true -Title ([string]$T.BackupBusyTitle) -Log ('[' + $Action + ']')
+    $json = ''
+    try { $json = ConvertTo-Json -InputObject $Payload -Depth 6 -Compress } catch { $json = '{}' }
+    $job = Start-GuiBackground -ScriptText $script:GuiBackupRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiRoot, $script:GuiQueue, $Action, $json)
+    $job.Type = 'backup'
+    $script:GuiJob = $job
+}
+
 function Update-GuiView {
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
@@ -9468,6 +12661,7 @@ function Update-GuiView {
     Set-GuiVisible $refs['ViewTasks'] ($v -eq 'tasks')
     Set-GuiVisible $refs['ViewBackup'] ($v -eq 'backup')
     Set-GuiVisible $refs['ViewIgnore'] ($v -eq 'ignore')
+    Set-GuiVisible $refs['ViewRules'] ($v -eq 'rules')
     Set-GuiVisible $refs['ViewExport'] ($v -eq 'export')
     Set-GuiVisible $refs['ViewSchedule'] ($v -eq 'schedule')
     Set-GuiVisible $refs['ViewHealth'] ($v -eq 'health')
@@ -9477,7 +12671,7 @@ function Update-GuiView {
     if ($v -eq 'schedule') { Update-GuiSchedule }
     if ($v -eq 'health') { Update-GuiHealth }
     if ($v -eq 'snapshots') { Update-GuiSnapshots }
-    foreach ($pair in @(@('NavScan', 'scan'), @('NavTasks', 'tasks'), @('NavHealth', 'health'), @('NavSnapshots', 'snapshots'), @('NavBackup', 'backup'), @('NavIgnore', 'ignore'), @('NavExport', 'export'), @('NavSchedule', 'schedule'), @('NavSettings', 'settings'))) {
+    foreach ($pair in @(@('NavScan', 'scan'), @('NavTasks', 'tasks'), @('NavHealth', 'health'), @('NavSnapshots', 'snapshots'), @('NavBackup', 'backup'), @('NavIgnore', 'ignore'), @('NavRules', 'rules'), @('NavExport', 'export'), @('NavSchedule', 'schedule'), @('NavSettings', 'settings'))) {
         $b = $refs[$pair[0]]
         if ($null -ne $b) {
             if ($v -eq $pair[1]) {
@@ -9493,6 +12687,7 @@ function Update-GuiView {
     }
     if ($v -eq 'backup') { Update-GuiBackupList }
     elseif ($v -eq 'ignore') { Update-GuiIgnoreList }
+    elseif ($v -eq 'rules') { Update-GuiRules }
     elseif ($v -eq 'export') { Update-GuiExportInfo }
 }
 
@@ -9733,6 +12928,7 @@ function Update-GuiHealth {
     $busy = ($null -ne $script:GuiJob)
     $refs['BtnHealthRun'].IsEnabled = (-not $busy)
     $refs['BtnHealthRescan'].IsEnabled = (-not $busy)
+    Update-GuiAuditPanel
     if (-not $script:GuiScanned -or $script:GuiItems.Count -eq 0) {
         [void]$panel.Children.Add((New-GuiText -Text ([string]$T.HealthEmpty) -Size 13 -Color '#69727D'))
         return
@@ -10006,7 +13202,9 @@ function Start-GuiScan {
     $script:GuiScanned = $false
     $script:GuiScanProg = $null
     $script:GuiCacheSelectedIds = @()
+    $script:GuiFilterVendor = ''
     $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
+    Update-GuiVendorFilter
     Update-GuiChips
     Update-GuiTable
     Update-GuiSelection
@@ -10032,6 +13230,7 @@ function Start-GuiCleanJob {
             RemoveKind = [string]$it.RemoveKind
             RemoveData = $it.RemoveData
             Source = [string]$it.Source
+            Vendor = [string]$it.Vendor
         })
     }
     $json = ''
@@ -10524,6 +13723,13 @@ function Show-GuiWindowOnce {
     $script:GuiItems = New-Object 'System.Collections.Generic.List[object]'
     $script:GuiFilterCat = ''
     $script:GuiFilterSev = ''
+    $script:GuiFilterVendor = ''
+    $script:GuiVendorLoading = $false
+    $script:GuiRuleState = $null
+    $script:GuiRuleSelItem = $null
+    $script:GuiRuleLoading = $false
+    $script:GuiAuditJob = $null
+    $script:GuiAuditResult = $null
     $script:GuiSearch = ''
     $script:GuiView = 'scan'
     $script:GuiScanElapsed = 0.0
@@ -10555,18 +13761,23 @@ function Show-GuiWindowOnce {
     } catch { }
 
     $refNames = @('TxtSubtitle', 'TxtVersion', 'AdminBanner', 'TxtAdminBanner', 'BtnElevate', 'TxtSideFoot',
-        'NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSchedule', 'NavSettings',
+        'NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavRules', 'NavExport', 'NavSchedule', 'NavSettings',
         'ViewTasks', 'TxtTasksTitle', 'TxtTasksTag', 'TxtTasksSub', 'TaskList',
         'ViewSchedule', 'TxtSchedTitle', 'TxtSchedTag', 'TxtSchedIntro', 'TxtSchedStateLabel', 'TxtSchedState', 'TxtSchedKind', 'TxtSchedCfgTitle',
         'TxtFreqLabel', 'CmbFreq', 'TxtDayLabel', 'CmbDay', 'TxtWeekLabel', 'CmbWeekday', 'TxtTimeLabel', 'TxtSchedTime', 'TxtTaskNameLabel', 'TxtSchedName',
         'TxtOtherLabel', 'ChkOtherUsers', 'BtnSchedSave', 'BtnSchedApply', 'BtnSchedDelete', 'BtnSchedFolder',
-        'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'HealthList',
+        'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'BtnHealthAudit', 'HealthList',
+        'TxtAuditTitle', 'TxtAuditSummary', 'TxtAuditDisclaimer', 'AuditList',
         'NavSnapshots', 'ViewSnapshot', 'TxtSnapTitle', 'TxtSnapTag', 'TxtSnapIntro', 'TxtSnapDiffTitle', 'TxtSnapDiff',
         'TxtSnapListTitle', 'SnapList', 'TxtSnapBatchTitle', 'SnapBatchList',
         'TxtSettingsSchedLabel', 'TxtSettingsSchedDesc', 'BtnSettingsSched',
-        'ViewScan', 'TxtScanTitle', 'TxtScanStats', 'BtnRescan', 'BtnQuickHtml', 'CatChips', 'TxtSearch', 'SearchHint', 'CmbSev', 'BtnSelectAll', 'BtnSelectNone', 'ResultsGrid', 'TxtSelStatus', 'TxtReadOnlyHint', 'BtnClean',
+        'ViewScan', 'TxtScanTitle', 'TxtScanStats', 'BtnRescan', 'BtnQuickHtml', 'CatChips', 'TxtSearch', 'SearchHint', 'CmbVendor', 'CmbSev', 'BtnSelectAll', 'BtnSelectNone', 'ResultsGrid', 'TxtSelStatus', 'TxtReadOnlyHint', 'BtnClean',
         'ViewBackup', 'TxtBackupTitle', 'TxtBackupSub', 'BackupList',
         'ViewIgnore', 'TxtIgnoreTitle', 'TxtIgnoreSub', 'BtnIgnoreClear', 'IgnoreList',
+        'ViewRules', 'TxtRulesTitle', 'TxtRulesSub', 'TxtRuleNotice', 'BtnRuleSave', 'BtnRuleTest', 'BtnRuleConvert', 'BtnRuleReload',
+        'RuleVendorList', 'TxtRuleFieldId', 'TxtRuleVendorId', 'TxtRuleFieldDisplay', 'TxtRuleDisplay', 'TxtRuleFieldPatterns', 'TxtRulePatterns',
+        'TxtRuleFieldFolders', 'TxtRuleFolders', 'TxtRuleFieldRegKeys', 'TxtRuleRegKeys', 'BtnRuleNewVendor', 'BtnRuleCloneVendor', 'BtnRuleDeleteVendor',
+        'BtnRuleToggleVendor', 'BtnRuleRestore', 'BtnRuleAddRow', 'BtnRuleDelRow', 'RuleGrid', 'TxtRuleTestOut',
         'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson',
         'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'TxtDisabled',
         'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
@@ -10597,6 +13808,7 @@ function Show-GuiWindowOnce {
     $refs['NavScan'].Content = $T.NavScan
     $refs['NavBackup'].Content = $T.NavBackup
     $refs['NavIgnore'].Content = $T.NavIgnore
+    $refs['NavRules'].Content = $T.NavRules
     $refs['NavExport'].Content = $T.NavExport
     $refs['NavSettings'].Content = $T.NavSettings
     $refs['NavTasks'].Content = $T.NavTasks
@@ -10662,6 +13874,32 @@ function Show-GuiWindowOnce {
     $refs['TxtHealthIntro'].Text = $T.HealthIntro
     $refs['BtnHealthRun'].Content = $T.HealthRunBtn
     $refs['BtnHealthRescan'].Content = $T.HealthRescanBtn
+    $refs['BtnHealthAudit'].Content = $T.HealthAuditBtn
+    $Lg0 = $script:GuiLangTable
+    $refs['TxtAuditTitle'].Text = [string]$Lg0.AuditCliTitle
+    $refs['TxtAuditSummary'].Text = [string]$T.AuditIdle
+    $refs['TxtAuditDisclaimer'].Text = [string]$Lg0.AuditCliDisclaimer
+    # [S5] 规则编辑器视图
+    $refs['TxtRulesTitle'].Text = [string]$T.RulesTitle
+    $refs['TxtRulesSub'].Text = [string]$T.RulesSub
+    $refs['TxtRuleNotice'].Text = [string]$T.RuleNotice
+    $refs['BtnRuleSave'].Content = [string]$T.RuleSave
+    $refs['BtnRuleTest'].Content = [string]$T.RuleTest
+    $refs['BtnRuleConvert'].Content = [string]$T.RuleConvert
+    $refs['BtnRuleReload'].Content = [string]$T.RuleReload
+    $refs['TxtRuleFieldId'].Text = [string]$T.RuleFieldId
+    $refs['TxtRuleFieldDisplay'].Text = [string]$T.RuleFieldDisplay
+    $refs['TxtRuleFieldPatterns'].Text = [string]$T.RuleFieldPatterns
+    $refs['TxtRuleFieldFolders'].Text = [string]$T.RuleFieldFolders
+    $refs['TxtRuleFieldRegKeys'].Text = [string]$T.RuleFieldRegKeys
+    $refs['BtnRuleNewVendor'].Content = [string]$T.RuleNewVendor
+    $refs['BtnRuleCloneVendor'].Content = [string]$T.RuleCloneVendor
+    $refs['BtnRuleDeleteVendor'].Content = [string]$T.RuleDeleteVendor
+    $refs['BtnRuleToggleVendor'].Content = [string]$T.RuleToggleVendor
+    $refs['BtnRuleRestore'].Content = [string]$T.RuleRestoreVendor
+    $refs['BtnRuleAddRow'].Content = [string]$T.RuleAddRow
+    $refs['BtnRuleDelRow'].Content = [string]$T.RuleDelRow
+    $refs['TxtRuleTestOut'].Text = [string]$T.RuleTestHint
     $refs['NavSnapshots'].Content = $T.NavSnapshots
     $refs['TxtSnapTitle'].Text = $T.SnapTitle
     $refs['TxtSnapTag'].Text = $T.G_Snapshots
@@ -10715,6 +13953,8 @@ function Show-GuiWindowOnce {
     $cl.SelectedIndex = $selIdx
 
     Initialize-GuiGrid -Window $window -T $T
+    Initialize-GuiRuleGrid -T $T
+    Update-GuiVendorFilter
 
     $refs['BtnRescan'].Add_Click({ Start-GuiScan })
     $refs['BtnQuickHtml'].Add_Click({ Invoke-GuiExport -Kind 'html' })
@@ -10741,13 +13981,83 @@ function Show-GuiWindowOnce {
     })
     $refs['BtnHealthRun'].Add_Click({ Invoke-GuiHealthRun })
     $refs['BtnHealthRescan'].Add_Click({ Invoke-GuiHealthRescan })
+    $refs['BtnHealthAudit'].Add_Click({ Start-GuiAuditJob })
+
+    # [S5] 规则编辑器事件
+    $refs['BtnRuleSave'].Add_Click({ Invoke-GuiRuleSave })
+    $refs['BtnRuleReload'].Add_Click({ Invoke-GuiRuleReload })
+    $refs['BtnRuleConvert'].Add_Click({ Invoke-GuiRuleConvert })
+    $refs['BtnRuleTest'].Add_Click({ Invoke-GuiRuleTest })
+    $refs['BtnRuleNewVendor'].Add_Click({ Invoke-GuiRuleNewVendor })
+    $refs['BtnRuleCloneVendor'].Add_Click({ Invoke-GuiRuleCloneVendor })
+    $refs['BtnRuleDeleteVendor'].Add_Click({ Invoke-GuiRuleDeleteVendor })
+    $refs['BtnRuleToggleVendor'].Add_Click({ Invoke-GuiRuleToggleVendor })
+    $refs['BtnRuleRestore'].Add_Click({ Invoke-GuiRuleRestore })
+    $refs['BtnRuleAddRow'].Add_Click({ Invoke-GuiRuleAddRow })
+    $refs['BtnRuleDelRow'].Add_Click({ Invoke-GuiRuleDelRow })
+    $refs['RuleGrid'].Add_SelectionChanged({
+        param($s, $e)
+        if ($script:GuiRuleLoading) { return }
+        $st = $script:GuiRuleState
+        $legacyFile = ($null -ne $st -and [bool]$st.Legacy)
+        $it = $script:GuiRuleSelItem
+        $org = if ($null -ne $it) { [string]$it.Origin } else { '' }
+        $locked = ($null -eq $it -or $org -eq 'builtin' -or $org -eq 'legacy' -or $legacyFile)
+        Set-GuiRuleButtons -Item $it -Locked $locked -LegacyFile $legacyFile
+    })
+    $refs['RuleGrid'].Add_CellEditEnding({
+        param($s, $e)
+        if ($script:GuiRuleLoading) { return }
+        $st = $script:GuiRuleState
+        if ($null -ne $st) { $st.Dirty = $true }
+    })
+    $refs['RuleVendorList'].Add_SelectionChanged({
+        param($s, $e)
+        if ($script:GuiRuleLoading) { return }
+        Complete-GuiRuleGridEdit
+        $it = $null
+        if ($null -ne $s.SelectedItem -and $null -ne $s.SelectedItem.Tag) { $it = $s.SelectedItem.Tag }
+        $script:GuiRuleSelItem = $it
+        Show-GuiRuleVendorDetail -Item $it
+    })
+    $ruleTextHandler = {
+        param($s, $e)
+        if ($script:GuiRuleLoading) { return }
+        $it = $script:GuiRuleSelItem
+        if ($null -eq $it) { return }
+        $st = $script:GuiRuleState
+        if ($null -eq $st -or [bool]$st.Legacy) { return }
+        $org = [string]$it.Origin
+        if ($org -eq 'builtin' -or $org -eq 'legacy') { return }
+        $r = $script:GuiRefs
+        $txt = [string]$s.Text
+        if ([object]::ReferenceEquals($s, $r['TxtRuleVendorId'])) { $it.Vendor = $txt.Trim() }
+        elseif ([object]::ReferenceEquals($s, $r['TxtRuleDisplay'])) { $it.Display = $txt }
+        elseif ([object]::ReferenceEquals($s, $r['TxtRulePatterns'])) { $it.NamePatterns = $txt }
+        elseif ([object]::ReferenceEquals($s, $r['TxtRuleFolders'])) { $it.Folders = $txt }
+        elseif ([object]::ReferenceEquals($s, $r['TxtRuleRegKeys'])) { $it.RegistryKeys = $txt }
+        $st.Dirty = $true
+    }
+    foreach ($rn in @('TxtRuleVendorId', 'TxtRuleDisplay', 'TxtRulePatterns', 'TxtRuleFolders', 'TxtRuleRegKeys')) {
+        $refs[$rn].Add_TextChanged($ruleTextHandler)
+    }
+
+    # [M10] 厂商筛选下拉（Tag 存厂商名；每次新扫描重置为全部，不写偏好）
+    $refs['CmbVendor'].Add_SelectionChanged({
+        param($s, $e)
+        if ($script:GuiVendorLoading) { return }
+        $tag = ''
+        if ($null -ne $s.SelectedItem -and $null -ne $s.SelectedItem.Tag) { $tag = [string]$s.SelectedItem.Tag }
+        $script:GuiFilterVendor = $tag
+        if ($null -ne $script:GuiRefs) { Update-GuiTable }
+    })
 
     $navHandler = {
         param($s, $e)
         $script:GuiView = [string]$s.Tag
         Update-GuiView
     }
-    foreach ($navName in @('NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavExport', 'NavSchedule', 'NavSnapshots', 'NavSettings')) {
+    foreach ($navName in @('NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavRules', 'NavExport', 'NavSchedule', 'NavSnapshots', 'NavSettings')) {
         $refs[$navName].Add_Click($navHandler)
     }
 
@@ -10822,6 +14132,11 @@ function Show-GuiWindowOnce {
             $script:GuiJob = $null
             Stop-GuiJob -Job $j
         }
+        if ($script:GuiAuditJob) {
+            $aj = $script:GuiAuditJob
+            $script:GuiAuditJob = $null
+            Stop-GuiJob -Job $aj
+        }
     })
 
     Update-GuiView
@@ -10874,6 +14189,7 @@ function Update-GuiQueue {
                 $script:GuiCacheSelectedIds = @()
                 if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
                 Set-GuiBusy -Visible $false
+                Update-GuiVendorFilter
                 Update-GuiChips
                 Update-GuiTable
                 Update-GuiSelection
@@ -10886,6 +14202,7 @@ function Update-GuiQueue {
                 Set-GuiItemsFromFindings -Findings $arr
                 Restore-GuiFilterPrefs
                 $script:GuiScanned = $true
+                Update-GuiVendorFilter
                 Update-GuiChips
                 Update-GuiTable
                 Update-GuiSelection
@@ -10934,6 +14251,32 @@ function Update-GuiQueue {
             Set-GuiBusy -Visible $false
             [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.SnapRollbackDone -f $ok, $fail), $T.SnapTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
             Update-GuiSnapshots
+        } elseif ($type -eq 'audit-done') {
+            if ($script:GuiAuditJob) { Stop-GuiJob -Job $script:GuiAuditJob; $script:GuiAuditJob = $null }
+            $script:GuiAuditResult = $ev
+            Update-GuiAuditPanel
+        } elseif ($type -eq 'audit-error') {
+            if ($script:GuiAuditJob) { Stop-GuiJob -Job $script:GuiAuditJob; $script:GuiAuditJob = $null }
+            Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
+            Update-GuiAuditPanel
+        } elseif ($type -eq 'backup-op-progress') {
+            $refs['TxtBusyLog'].Text = [string]$ev.Text
+        } elseif ($type -eq 'backup-op-done') {
+            if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
+            Set-GuiBusy -Visible $false
+            $act = [string]$ev.Action
+            $okN = [int]$ev.Ok
+            $failN = [int]$ev.Fail
+            if ($okN -gt 0 -and $failN -eq 0) {
+                if ($act -eq 'archive') { Show-GuiToast (($T.BackupArchiveDone) -f [string]$ev.Name, [int]$ev.Files, [int]$ev.Entries) 4.5 }
+                elseif ($act -eq 'delete') { Show-GuiToast (($T.BackupDeleteDone) -f [string]$ev.Name) 4 }
+                else { Show-GuiToast (($T.BackupMigrateDone) -f [string]$ev.Path, [int]$ev.Files) 5 }
+            } else {
+                if ($act -eq 'archive') { Show-GuiToast (($T.BackupArchiveFail) -f [string]$ev.Error) 5 }
+                elseif ($act -eq 'delete') { Show-GuiToast (($T.BackupDeleteFail) -f [string]$ev.Error) 5 }
+                else { Show-GuiToast (($T.BackupMigrateFail) -f [string]$ev.Error) 5 }
+            }
+            if ($script:GuiView -eq 'backup') { Update-GuiBackupList }
         } elseif ($type -eq 'error') {
             $msg = [string]$ev.Message
             $script:GuiScanProg = $null
@@ -11370,6 +14713,8 @@ function Invoke-OneAction {
         'clean-resume'     { Invoke-FlowCleanResume -L $L }
         'export'           { Invoke-FlowExport -L $L }
         'ignore-manage'    { Invoke-FlowIgnoreManage -L $L }
+        'vendor'           { Invoke-FlowVendor -L $L -Name $Name }
+        'audit'            { Invoke-FlowAudit -L $L }
     }
 }
 

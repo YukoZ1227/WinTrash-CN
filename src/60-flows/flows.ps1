@@ -1,4 +1,4 @@
-function Invoke-AllScans {
+﻿function Invoke-AllScans {
     param([hashtable]$L)
     $script:findings.Clear()
     $script:appFingerprint = $null
@@ -265,8 +265,8 @@ function Invoke-FlowHealth {
         }
     }
     Write-Host ''
-    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; return }
-    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; return }
+    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
+    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
     foreach ($rep in $report) {
         if (-not [bool]$rep.Cleanable) { continue }
         $targets = @(@($rep.Items) | Where-Object { [string]$_.RemoveKind -ne 'None' })
@@ -276,6 +276,114 @@ function Invoke-FlowHealth {
         Remove-SelectedFindings -Selected $targets -L $L -RestorePoint:$script:RestorePoint
     }
     Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
+    Write-Host ''
+    Show-StartupAuditReport -L $L
+}
+
+# ──────────────────────────── [M10] 定向厂商清理（只读报告） ────────────────────────────
+function Invoke-FlowVendor {
+    param([hashtable]$L, [string]$Name)
+    # 只跑 CnVendor 中匹配厂商的规则：只读报告，不清理、不写 HTML / 扫描历史
+    $cfg = Get-CnVendorRulesConfig
+    $all = @($cfg.Vendors | Where-Object { $null -ne $_ -and $_.disabled -ne $true })
+    $labels = @($all | ForEach-Object {
+        $d = if ($_.display) { [string]$_.display } else { [string]$_.vendor }
+        ('{0} ({1})' -f $d, [string]$_.vendor)
+    })
+    $kw = ''
+    if ($Name) { $kw = ([string]$Name).Trim() }
+    if (-not $kw) {
+        Write-Host ''
+        Write-Host ([string]$L.VendorCliUsage) -ForegroundColor Yellow
+        Write-Host (([string]$L.VendorCliAvailable) -f $all.Count, ($labels -join ', ')) -ForegroundColor DarkGray
+        return
+    }
+    $kwLower = $kw.ToLowerInvariant()
+    $matched = [System.Collections.Generic.List[object]]::new()
+    foreach ($v in $all) {
+        $hay = [System.Collections.Generic.List[string]]::new()
+        [void]$hay.Add([string]$v.vendor)
+        [void]$hay.Add([string]$v.display)
+        foreach ($p in @($v.presence.namePatterns)) { if ($p) { [void]$hay.Add([string]$p) } }
+        foreach ($p in @($v.presence.folders)) { if ($p) { [void]$hay.Add([string]$p) } }
+        foreach ($r in @($v.rules)) {
+            if ($null -eq $r) { continue }
+            if ($r.path) { [void]$hay.Add([string]$r.path) }
+            if ($r.name) { [void]$hay.Add([string]$r.name) }
+        }
+        $hit = $false
+        foreach ($h in $hay) {
+            if (([string]$h).ToLowerInvariant().Contains($kwLower)) { $hit = $true; break }
+        }
+        if (-not $hit) {
+            foreach ($p in @($v.presence.namePatterns)) {
+                if (-not $p) { continue }
+                try { if ($kw -match [string]$p) { $hit = $true; break } } catch { }
+            }
+        }
+        if ($hit) { [void]$matched.Add($v) }
+    }
+    if ($matched.Count -eq 0) {
+        Write-Host ''
+        Write-Host (([string]$L.VendorCliNoMatch) -f $kw, $all.Count, ($labels -join ', ')) -ForegroundColor Yellow
+        return
+    }
+    Write-Host ''
+    Write-Host (([string]$L.VendorCliTitle) -f $kw) -ForegroundColor Cyan
+    $totalHits = 0
+    foreach ($v in $matched) {
+        $label = if ($v.display) { [string]$v.display } else { [string]$v.vendor }
+        Write-Host ('  [' + [string]$v.vendor + '] ' + $label) -ForegroundColor White
+        $present = Test-CnVendorPresent -Vendor $v
+        if ($present) {
+            Write-Host ([string]$L.VendorCliPresent) -ForegroundColor Yellow
+            continue
+        }
+        Write-Host ([string]$L.VendorCliAbsent) -ForegroundColor DarkGray
+        $res = Invoke-CnVendorRuleTest -Vendor $v -Label $label
+        $hits = @($res.Hits)
+        $totalHits += $hits.Count
+        if ($hits.Count -eq 0) { Write-Host ([string]$L.VendorCliNoHits) -ForegroundColor DarkGray; continue }
+        Write-Host (([string]$L.VendorCliHitCount) -f $hits.Count) -ForegroundColor Green
+        foreach ($h in $hits) {
+            $size = if ([double]$h.SizeMB -gt 0) { ('  {0:N0} MB' -f [double]$h.SizeMB) } else { '' }
+            Write-Host (([string]$L.VendorCliHitLine) -f [string]$h.Type, [string]$h.Name, [string]$h.Target, [string]$h.Severity, $size) -ForegroundColor Gray
+        }
+    }
+    Write-Host ''
+    Write-Host (([string]$L.VendorCliDone) -f $matched.Count, $totalHits) -ForegroundColor Cyan
+}
+
+# ──────────────────────────── [M2] 启动项安全审计（只读） ────────────────────────────
+function Show-StartupAuditReport {
+    param([hashtable]$L, $Result = $null)
+    if ($null -eq $Result) { $Result = Invoke-StartupAudit -BudgetSeconds 4.0 }
+    Write-Host ([string]$L.AuditCliTitle) -ForegroundColor Cyan
+    Write-Host (([string]$L.AuditCliSummary) -f [int]$Result.Total, [int]$Result.Tagged, [double]$Result.Elapsed) -ForegroundColor Cyan
+    if ([int]$Result.Total -eq 0) { Write-Host ([string]$L.AuditCliEmpty) -ForegroundColor Yellow; return }
+    if ([int]$Result.Tagged -eq 0) {
+        Write-Host ([string]$L.AuditCliNone) -ForegroundColor Green
+    } else {
+        foreach ($e in @($Result.Results)) {
+            $lbl = @()
+            foreach ($tg in @($e.Tags)) { $lbl += (Get-AuditTagLabel -Id ([string]$tg.Id) -L $L) }
+            Write-Host ('  [' + ($lbl -join ' / ') + '] ' + [string]$e.Source + ' · ' + [string]$e.Name) -ForegroundColor Yellow
+            if ([string]$e.Command) { Write-Host ('      ' + [string]$e.Command) -ForegroundColor DarkGray }
+            foreach ($tg in @($e.Tags)) {
+                if ([string]$tg.Detail) { Write-Host ('      - ' + (Get-AuditTagLabel -Id ([string]$tg.Id) -L $L) + ': ' + [string]$tg.Detail) -ForegroundColor DarkGray }
+            }
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.AuditCliDisclaimer) -ForegroundColor DarkGray
+    Write-Host ([string]$L.AuditCliHint) -ForegroundColor DarkGray
+}
+
+function Invoke-FlowAudit {
+    param([hashtable]$L)
+    # [M2] 启动项安全审计（只读；不写 findings、不提供清理交互）
+    Write-Host ''
+    Show-StartupAuditReport -L $L
 }
 
 function Invoke-FlowSnapshot {

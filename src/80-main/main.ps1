@@ -25,6 +25,8 @@ function Invoke-OneAction {
         'clean-resume'     { Invoke-FlowCleanResume -L $L }
         'export'           { Invoke-FlowExport -L $L }
         'ignore-manage'    { Invoke-FlowIgnoreManage -L $L }
+        'vendor'           { Invoke-FlowVendor -L $L -Name $Name }
+        'audit'            { Invoke-FlowAudit -L $L }
     }
 }
 

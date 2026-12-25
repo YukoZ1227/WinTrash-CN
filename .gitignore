@@ -2,6 +2,8 @@
 dist/
 reference/
 .workbuddy/
+docs/发布说明-v1.9.1.md
+docs/功能拓展头脑风暴.md
 
 # 运行时产物（用户数据，绝不入库）
 ScanHistory/

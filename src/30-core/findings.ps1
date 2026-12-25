@@ -159,12 +159,13 @@ function Add-Finding {
         [string]$Category, [string]$Name, [string]$Target, [string]$Detail,
         [string]$Severity = 'High', [double]$SizeMB = 0,
         [string]$RemoveKind = 'None', [hashtable]$RemoveData = $null,
-        [string]$Source = ''
+        [string]$Source = '', [string]$Vendor = ''
     )
     $script:findings.Add([PSCustomObject]@{
         Category = $Category; Severity = $Severity; Name = $Name
         Target = $Target; Detail = $Detail; SizeMB = $SizeMB
         RemoveKind = $RemoveKind; RemoveData = $RemoveData; Source = $Source
+        Vendor = $Vendor
     })
 }
 

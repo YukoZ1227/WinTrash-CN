@@ -1,4 +1,4 @@
-# Pester 5 tests cho các hàm thuần túy của WinTrash.ps1
+﻿# Pester 5 tests cho các hàm thuần túy của WinTrash.ps1
 # Chạy: Invoke-Pester -Path tests\
 # Cơ chế: đặt WINTRASH_TEST=1 rồi dot-source script -> chỉ nạp hàm, không chạy main.
 
@@ -1109,5 +1109,872 @@ Describe 'v1.9.0-fix: quet lai khi elevate + thoi gian quet realtime' {
         ([regex]::Matches($src, $pat)).Count | Should -Be 2
         $src | Should -Match 'if \(\$script:GuiCacheArg -and \(Test-Path -LiteralPath \$script:GuiCacheArg\)\) \{ \$script:GuiCacheFile = \$script:GuiCacheArg \}'
         $src | Should -Match "Get-Variable -Name 'GuiCachePath'"
+    }
+}
+
+Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
+    It 'Split-CnRuleListText / Join-CnRuleListText: tach ; ; xuong dong, khu trung' {
+        $parts = @(Split-CnRuleListText -Text ("a;b" + [char]0xFF1B + "c`nd`n`na"))
+        $parts | Should -Be @('a', 'b', 'c', 'd')
+        @(Split-CnRuleListText -Text '   ') | Should -HaveCount 0
+        (Join-CnRuleListText -List @('a', 'b', $null, '')) | Should -Be 'a; b'
+        (Join-CnRuleListText -List @()) | Should -Be ''
+    }
+    It 'ConvertTo/From-CnRuleRecord: truong theo loai, mac dinh Medium, dong rong -> null' {
+        $rec = ConvertTo-CnRuleRecord -Rule ([pscustomobject]@{ type = 'folder'; path = 'C:\x'; severity = 'High'; note = 'n' })
+        $rec.Type | Should -Be 'folder'
+        $rec.Severity | Should -Be 'High'
+        $rec.Note | Should -Be 'n'
+        $o = ConvertFrom-CnRuleRecord -Record $rec
+        $o['type'] | Should -Be 'folder'
+        $o['path'] | Should -Be 'C:\x'
+        ($o.Contains('name')) | Should -BeFalse
+        $svc = ConvertFrom-CnRuleRecord -Record ([pscustomobject]@{ Type = 'service'; Name = 'SvcX'; Path = 'C:\ignored'; Severity = '' })
+        $svc['name'] | Should -Be 'SvcX'
+        ($svc.Contains('path')) | Should -BeFalse
+        $svc['severity'] | Should -Be 'Medium'
+        $tk = ConvertFrom-CnRuleRecord -Record ([pscustomobject]@{ Type = 'task'; Name = 'T1'; Path = '\Mine\'; Severity = 'Info' })
+        $tk['path'] | Should -Be '\Mine\'
+        $hk = ConvertFrom-CnRuleRecord -Record ([pscustomobject]@{ Type = 'registryKey'; Hive = 'hkcu'; Path = 'Software\X'; Severity = 'Medium' })
+        $hk['hive'] | Should -Be 'HKCU'
+        (ConvertFrom-CnRuleRecord -Record ([pscustomobject]@{ Type = ''; Path = ''; Name = ''; Hive = ''; Severity = ''; Note = '' })) | Should -BeNullOrEmpty
+        (ConvertFrom-CnRuleRecord -Record $null) | Should -BeNullOrEmpty
+    }
+    It 'Get-CnVendorFingerprint doi khi sua quy tac / presence' {
+        $v1 = [pscustomobject]@{ vendor = 'X'; display = 'X'; presence = [pscustomobject]@{ namePatterns = @('x'); folders = @(); registryKeys = @() }; rules = @([pscustomobject]@{ type = 'folder'; path = 'C:\a'; severity = 'Medium'; note = '' }) }
+        $v2 = [pscustomobject]@{ vendor = 'X'; display = 'X'; presence = [pscustomobject]@{ namePatterns = @('x'); folders = @(); registryKeys = @() }; rules = @([pscustomobject]@{ type = 'folder'; path = 'C:\b'; severity = 'Medium'; note = '' }) }
+        (Get-CnVendorFingerprint -Vendor $v1) | Should -Be (Get-CnVendorFingerprint -Vendor $v1)
+        (Get-CnVendorFingerprint -Vendor $v1) | Should -Not -Be (Get-CnVendorFingerprint -Vendor $v2)
+    }
+    It 'Get-CnVendorRulesConfig: khong co file -> builtin 45 nha cung cap' {
+        $f = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-no-such-' + [guid]::NewGuid().ToString('N') + '.json')
+        $cfg = Get-CnVendorRulesConfig -File $f
+        $cfg.Mode | Should -Be 'builtin'
+        @($cfg.Vendors).Count | Should -Be 45
+        $cfg.FileExists | Should -BeFalse
+    }
+    It 'Get-CnVendorRulesConfig: schema 2 merge (override + them moi + disabled)' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-cfg-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $json = '{"schema":2,"disabled":["QQ"],"vendors":[{"vendor":"WeChat","display":"WeChat Edited","presence":{"namePatterns":["WeChatEdited"]},"rules":[{"type":"folder","path":"C:\\x","severity":"High"}]},{"vendor":"NewVendorX","display":"New X","presence":{"namePatterns":["NewX"]},"rules":[{"type":"service","name":"NewXSvc","severity":"Medium"}]}]}'
+            [System.IO.File]::WriteAllText($f, $json, (New-Object System.Text.UTF8Encoding($true)))
+            $cfg = Get-CnVendorRulesConfig -File $f
+            $cfg.Mode | Should -Be 'merge'
+            $cfg.Replace | Should -BeFalse
+            $cfg.Disabled | Should -Contain 'QQ'
+            @($cfg.Vendors).Count | Should -Be 45
+            @($cfg.Vendors | Where-Object { $_.vendor -eq 'WeChat' })[0].display | Should -Be 'WeChat Edited'
+            @($cfg.Vendors | Where-Object { $_.vendor -eq 'QQ' }) | Should -HaveCount 0
+            @($cfg.Vendors | Where-Object { $_.vendor -eq 'NewVendorX' }) | Should -HaveCount 1
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-CnVendorRulesConfig: schema 1 legacy / replace:true / JSON hong' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-cfg-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $f1 = Join-Path $dir 'legacy.json'
+            $json1 = '{"schema":1,"vendors":[{"vendor":"LegacyOnly","display":"Legacy Only","presence":{},"rules":[{"type":"folder","path":"C:\\Legacy","severity":"Medium"}]}]}'
+            [System.IO.File]::WriteAllText($f1, $json1, (New-Object System.Text.UTF8Encoding($true)))
+            $c1 = Get-CnVendorRulesConfig -File $f1
+            $c1.Mode | Should -Be 'legacy'
+            @($c1.Vendors).Count | Should -Be 1
+            @($c1.Vendors)[0].vendor | Should -Be 'LegacyOnly'
+            $f2 = Join-Path $dir 'replace.json'
+            $json2 = '{"schema":2,"replace":true,"vendors":[{"vendor":"OnlyOne","display":"Only","presence":{},"rules":[{"type":"folder","path":"C:\\One","severity":"Info"}]}]}'
+            [System.IO.File]::WriteAllText($f2, $json2, (New-Object System.Text.UTF8Encoding($true)))
+            $c2 = Get-CnVendorRulesConfig -File $f2
+            $c2.Mode | Should -Be 'replace'
+            $c2.Replace | Should -BeTrue
+            @($c2.Vendors).Count | Should -Be 1
+            @($c2.Vendors)[0].vendor | Should -Be 'OnlyOne'
+            $f3 = Join-Path $dir 'broken.json'
+            [System.IO.File]::WriteAllText($f3, '{ not json', (New-Object System.Text.UTF8Encoding($true)))
+            $c3 = Get-CnVendorRulesConfig -File $f3
+            $c3.Mode | Should -Be 'builtin'
+            $c3.Invalid | Should -BeTrue
+            @($c3.Vendors).Count | Should -Be 45
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'New-CnRuleEditorState: builtin / override / custom / disabled' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-ed-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $st0 = New-CnRuleEditorState -File $f
+            $st0.Mode | Should -Be 'builtin'
+            $st0.Legacy | Should -BeFalse
+            $st0.Items.Count | Should -Be 45
+            @($st0.Items | Where-Object { $_.Origin -ne 'builtin' }) | Should -HaveCount 0
+            $json = '{"schema":2,"disabled":["QQ"],"vendors":[{"vendor":"WeChat","display":"WeChat Edited","presence":{"namePatterns":["WeChatEdited"]},"rules":[{"type":"folder","path":"C:\\x","severity":"High"}]},{"vendor":"NewVendorX","display":"New X","presence":{"namePatterns":["NewX"]},"rules":[{"type":"service","name":"NewXSvc","severity":"Medium"}]}]}'
+            [System.IO.File]::WriteAllText($f, $json, (New-Object System.Text.UTF8Encoding($true)))
+            $st = New-CnRuleEditorState -File $f
+            $st.Mode | Should -Be 'merge'
+            $st.Items.Count | Should -Be 46
+            $wc = @($st.Items | Where-Object { $_.Vendor -eq 'WeChat' })[0]
+            $wc.Origin | Should -Be 'override'
+            $wc.Display | Should -Be 'WeChat Edited'
+            $qq = @($st.Items | Where-Object { $_.Vendor -eq 'QQ' })[0]
+            $qq.Origin | Should -Be 'builtin'
+            $qq.Enabled | Should -BeFalse
+            $nv = @($st.Items | Where-Object { $_.Vendor -eq 'NewVendorX' })[0]
+            $nv.Origin | Should -Be 'custom'
+            $nv.Enabled | Should -BeTrue
+            @($st.Items | Where-Object { $_.Origin -eq 'builtin' }).Count | Should -Be 44
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'schema 1 legacy: chi doc + Convert-CnLegacyStateToV2 khoi phuc builtin' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-lg-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $json = '{"schema":1,"vendors":[{"vendor":"MyLegacyApp","display":"My Legacy","presence":{"namePatterns":["MyLegacyApp"]},"rules":[{"type":"folder","path":"C:\\Legacy","severity":"Medium"}]}]}'
+            [System.IO.File]::WriteAllText($f, $json, (New-Object System.Text.UTF8Encoding($true)))
+            $st = New-CnRuleEditorState -File $f
+            $st.Legacy | Should -BeTrue
+            $st.Mode | Should -Be 'legacy'
+            $st.Items.Count | Should -Be 1
+            $st.Items[0].Origin | Should -Be 'legacy'
+            @(Get-CnRuleEditorErrors -State $st).Count | Should -Be 1
+            Convert-CnLegacyStateToV2 -State $st
+            $st.Legacy | Should -BeFalse
+            $st.Mode | Should -Be 'merge'
+            $st.Replace | Should -BeFalse
+            $st.Items.Count | Should -Be 46
+            @($st.Items | Where-Object { $_.Vendor -eq 'MyLegacyApp' })[0].Origin | Should -Be 'custom'
+            @($st.Items | Where-Object { $_.Origin -eq 'builtin' }).Count | Should -Be 45
+            @(Get-CnRuleEditorErrors -State $st).Count | Should -Be 0
+            $payload = ConvertTo-CnRulesPayload -State $st
+            $payload['schema'] | Should -Be 2
+            $payload['replace'] | Should -BeFalse
+            @($payload['vendors']).Count | Should -Be 1
+            $pv = @($payload['vendors'])[0]
+            $pv['vendor'] | Should -Be 'MyLegacyApp'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-CnRuleEditorErrors: bat loi nhap lieu truoc khi luu' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-err-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $st = New-CnRuleEditorState -File $f
+            $bad = ConvertTo-CnEditorVendor -Vendor ([pscustomobject]@{
+                vendor = 'BadVendor'; display = 'Bad'
+                presence = [pscustomobject]@{ namePatterns = @('['); folders = @(); registryKeys = @('Software\NoHive') }
+                rules = @(
+                    [pscustomobject]@{ type = 'bogus'; path = 'C:\x'; severity = 'Medium'; note = '' }
+                    [pscustomobject]@{ type = 'folder'; path = ''; severity = 'Medium'; note = '' }
+                    [pscustomobject]@{ type = 'service'; name = ''; severity = 'Medium'; note = '' }
+                    [pscustomobject]@{ type = 'envVar'; hive = 'HKCR'; name = 'X'; path = ''; severity = 'Low'; note = '' }
+                )
+            }) -Origin 'custom'
+            [void]$st.Items.Add($bad)
+            $errs = @(Get-CnRuleEditorErrors -State $st)
+            $joined = $errs -join ' | '
+            $joined | Should -Match 'invalid namePattern'
+            $joined | Should -Match 'presence\.registryKeys must start'
+            $joined | Should -Match 'unknown type "bogus"'
+            $joined | Should -Match 'folder requires path'
+            $joined | Should -Match 'service requires name'
+            $joined | Should -Match 'severity must be High/Medium/Info'
+            $joined | Should -Match 'envVar hive must be HKLM/HKCU'
+            $errs.Count | Should -BeGreaterOrEqual 7
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-CnRuleEditorErrors: thieu / trung vendor id' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-dup-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $st = New-CnRuleEditorState -File $f
+            $emptyV = [pscustomobject]@{ vendor = ''; display = 'NoId'; presence = [pscustomobject]@{}; rules = @() }
+            [void]$st.Items.Add((ConvertTo-CnEditorVendor -Vendor $emptyV -Origin 'custom'))
+            $dup = [pscustomobject]@{ vendor = 'DupVendor'; display = 'Dup'; presence = [pscustomobject]@{}; rules = @() }
+            [void]$st.Items.Add((ConvertTo-CnEditorVendor -Vendor $dup -Origin 'custom'))
+            [void]$st.Items.Add((ConvertTo-CnEditorVendor -Vendor $dup -Origin 'custom'))
+            $errs = @(Get-CnRuleEditorErrors -State $st)
+            $errs -join ' | ' | Should -Match 'vendor id required'
+            $errs -join ' | ' | Should -Match 'duplicate vendor id'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'ConvertTo-CnRulesPayload merge: chi ghi phan sua; replace giu toan bo' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-pay-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $st = New-CnRuleEditorState -File (Join-Path $dir 'none.json')
+            $p = ConvertTo-CnRulesPayload -State $st
+            $p['schema'] | Should -Be 2
+            $p['replace'] | Should -BeFalse
+            @($p['vendors']).Count | Should -Be 0
+            @($p['disabled']).Count | Should -Be 0
+            $st.Replace = $true
+            $p2 = ConvertTo-CnRulesPayload -State $st
+            $p2['replace'] | Should -BeTrue
+            @($p2['vendors']).Count | Should -Be 45
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Save-CnRulesState: luu nguyen tu schema 2, chi ghi override/custom/disabled' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-save-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $st = New-CnRuleEditorState -File $f
+            $wc = @($st.Items | Where-Object { $_.Vendor -eq 'WeChat' })[0]
+            $wc.Display = 'WeChat Edited'
+            [void]$wc.Rules.Add([pscustomobject]@{ Type = 'file'; Hive = ''; Path = 'C:\x.dat'; Name = ''; Severity = 'High'; Note = 'custom' })
+            $qq = @($st.Items | Where-Object { $_.Vendor -eq 'QQ' })[0]
+            $qq.Enabled = $false
+            $st.Dirty = $true
+            $res = Save-CnRulesState -State $st
+            $res.Ok | Should -BeTrue
+            $res.Error | Should -Be ''
+            (Test-Path -LiteralPath $f) | Should -BeTrue
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.tmp').Count | Should -Be 0
+            $raw = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json
+            $raw.schema | Should -Be 2
+            $raw.replace | Should -BeFalse
+            @($raw.vendors).Count | Should -Be 1
+            $rv = @($raw.vendors)[0]
+            $rv.vendor | Should -Be 'WeChat'
+            $rv.display | Should -Be 'WeChat Edited'
+            @($raw.disabled) | Should -Contain 'QQ'
+            $st.Dirty | Should -BeFalse
+            $cfg = Get-CnVendorRulesConfig -File $f
+            $cfg.Mode | Should -Be 'merge'
+            @($cfg.Vendors).Count | Should -Be 44
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Save-CnRulesState: state khong hop le -> khong ghi file, khong con tmp' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-savebad-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'wintrash.cn-rules.json'
+        try {
+            $st = New-CnRuleEditorState -File $f
+            $badV = [pscustomobject]@{ vendor = 'BadSave'; display = 'Bad'; presence = [pscustomobject]@{}; rules = @([pscustomobject]@{ type = 'nope'; path = 'C:\x'; severity = 'Medium'; note = '' }) }
+            [void]$st.Items.Add((ConvertTo-CnEditorVendor -Vendor $badV -Origin 'custom'))
+            $res = Save-CnRulesState -State $st
+            $res.Ok | Should -BeFalse
+            @($res.Errors).Count | Should -BeGreaterThan 0
+            (Test-Path -LiteralPath $f) | Should -BeFalse
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.tmp').Count | Should -Be 0
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Invoke-CnVendorRuleTest: chi doc, khong them finding, khong xoa gi' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-testrule-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $file = Join-Path $dir 'a.txt'
+            [System.IO.File]::WriteAllText($file, 'x')
+            $v = [pscustomobject]@{
+                vendor = 'TestOnlyVendor'; display = 'Test Only'
+                presence = [pscustomobject]@{ namePatterns = @('^WinTrash_NoSuch_Installed_ZZZ$'); folders = @(); registryKeys = @() }
+                rules = @([pscustomobject]@{ type = 'folder'; path = $dir; severity = 'High'; note = 'n' })
+            }
+            $before = $script:findings.Count
+            $r = Invoke-CnVendorRuleTest -Vendor $v
+            $r.Present | Should -BeFalse
+            $r.Label | Should -Be 'Test Only'
+            @($r.Hits).Count | Should -Be 1
+            @($r.Hits)[0].RemoveKind | Should -Be 'RecycleDir'
+            @($r.Hits)[0].Severity | Should -Be 'High'
+            $script:findings.Count | Should -Be $before
+            (Test-Path -LiteralPath $dir) | Should -BeTrue
+            $vPresent = [pscustomobject]@{
+                vendor = 'TestPresentVendor'; display = 'P'
+                presence = [pscustomobject]@{ namePatterns = @(); folders = @($dir); registryKeys = @() }
+                rules = @([pscustomobject]@{ type = 'folder'; path = $dir; severity = 'High'; note = '' })
+            }
+            $r2 = Invoke-CnVendorRuleTest -Vendor $vPresent
+            $r2.Present | Should -BeTrue
+            @($r2.Hits).Count | Should -Be 0
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Test-CnVendorPresent: presence.registryKeys bat ky key ton tai -> co mat' {
+        $present = [pscustomobject]@{ presence = [pscustomobject]@{ namePatterns = @(); folders = @(); registryKeys = @('HKCU\Software') } }
+        (Test-CnVendorPresent -Vendor $present) | Should -BeTrue
+        $absent = [pscustomobject]@{ presence = [pscustomobject]@{ namePatterns = @(); folders = @(); registryKeys = @('HKCU\Software\WinTrashNoSuchKey_QZ_999') } }
+        (Test-CnVendorPresent -Vendor $absent) | Should -BeFalse
+        $none = [pscustomobject]@{ presence = [pscustomobject]@{ namePatterns = @(); folders = @(); registryKeys = @() } }
+        (Test-CnVendorPresent -Vendor $none) | Should -BeFalse
+    }
+    It 'GUI: view Rules + 10 nut + luu/thi/convert/reload duoc noi day' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Name="NavRules"'
+        $src | Should -Match 'x:Name="ViewRules"'
+        $src | Should -Match 'x:Name="RuleVendorList"'
+        $src | Should -Match 'x:Name="RuleGrid"'
+        foreach ($fn in 'Get-GuiRuleState', 'Update-GuiRules', 'Invoke-GuiRuleSave', 'Invoke-GuiRuleReload', 'Invoke-GuiRuleConvert', 'Invoke-GuiRuleTest', 'Invoke-GuiRuleNewVendor', 'Invoke-GuiRuleCloneVendor', 'Invoke-GuiRuleDeleteVendor', 'Invoke-GuiRuleToggleVendor', 'Invoke-GuiRuleAddRow', 'Invoke-GuiRuleDelRow', 'Initialize-GuiRuleGrid', 'Show-GuiRuleVendorDetail') {
+            $src | Should -Match ('function ' + $fn)
+        }
+        foreach ($nm in 'BtnRuleSave', 'BtnRuleTest', 'BtnRuleConvert', 'BtnRuleReload', 'BtnRuleNewVendor', 'BtnRuleCloneVendor', 'BtnRuleDeleteVendor', 'BtnRuleToggleVendor', 'BtnRuleRestore', 'BtnRuleAddRow', 'BtnRuleDelRow') {
+            $src | Should -Match ('x:Name="' + $nm + '"')
+        }
+        $src | Should -Match 'Save-CnRulesState'
+        $src | Should -Match 'Invoke-CnVendorRuleTest'
+        ([regex]::Matches($src, 'RuleOriginBuiltin = ')).Count | Should -Be 7
+    }
+}
+
+Describe 'v1.9.1 M10: dinh huong nha cung cap' {
+    It 'Add-Finding co tham so Vendor va luu vao finding' {
+        $cmd = Get-Command Add-Finding
+        ($cmd.Parameters.ContainsKey('Vendor')) | Should -BeTrue
+        $cmd.Parameters['Vendor'].ParameterType | Should -Be ([string])
+        $oldCount = $script:findings.Count
+        try {
+            Add-Finding -Category 'CnVendor' -Name 'n' -Target 't' -Detail 'd' -Vendor 'WeChat'
+            $f = $script:findings[$script:findings.Count - 1]
+            $f.Vendor | Should -Be 'WeChat'
+            ($null -ne $f.PSObject.Properties['Vendor']) | Should -BeTrue
+        } finally {
+            while ($script:findings.Count -gt $oldCount) { $script:findings.RemoveAt($script:findings.Count - 1) }
+        }
+    }
+    It 'CLI: -Action vendor/audit + -Name duoc khai bao va phan phoi trong main' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\[string\]\$Name'
+        $src | Should -Match "'vendor'"
+        $src | Should -Match "'audit'"
+        $src | Should -Match 'Invoke-FlowVendor -L \$L -Name \$Name'
+        $src | Should -Match 'Invoke-FlowAudit -L \$L'
+        $src | Should -Match 'function Invoke-FlowVendor'
+        $src | Should -Match 'function Show-StartupAuditReport'
+        $src | Should -Match 'function Invoke-FlowAudit'
+        $src | Should -Match "if \(\`$Quiet -and \`$Action -ne 'scan'\)"
+    }
+    It 'i18n co du khoa VendorCli/AuditCli/AuditTag cho ca 7 ngon ngu' {
+        $keys = @('VendorCliUsage', 'VendorCliAvailable', 'VendorCliNoMatch', 'VendorCliTitle', 'VendorCliPresent', 'VendorCliAbsent', 'VendorCliNoHits', 'VendorCliHitCount', 'VendorCliHitLine', 'VendorCliDone', 'AuditCliTitle', 'AuditCliSummary', 'AuditCliEmpty', 'AuditCliNone', 'AuditCliDisclaimer', 'AuditCliHint', 'AuditTagUserWritable', 'AuditTagSuspiciousCommand', 'AuditTagSystemServiceUserDir', 'AuditTagDoubleExtension', 'AuditTagHidden', 'AuditTagRandomName', 'AuditTagBadSignature', 'AuditTagSignatureUnchecked')
+        foreach ($lang in $script:LangOrder) {
+            $t = Get-LangTable -Code $lang
+            foreach ($k in $keys) {
+                ($t.ContainsKey($k)) | Should -BeTrue -Because ("thieu khoa $k o $lang")
+            }
+        }
+    }
+    It 'GUI: CmbVendor loc theo Vendor, reset moi lan quet, khong ghi vao prefs' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Name="CmbVendor"'
+        $src | Should -Match 'function Update-GuiVendorFilter'
+        $src | Should -Match 'if \(\$script:GuiFilterVendor -and \[string\]\$it\.Vendor -ne \$script:GuiFilterVendor\) \{ continue \}'
+        ([regex]::Matches($src, '\$script:GuiFilterVendor = ''''')).Count | Should -BeGreaterOrEqual 3
+        ([regex]::Matches($src, 'VendorAll = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'VendorCliTitle = ')).Count | Should -Be 7
+        $src | Should -Match 'public string Vendor \{ get; set; \}'
+        $src | Should -Match 'GuiVendorLoading'
+    }
+    It 'GUI: ket qua quet tu runspace giu truong Vendor (dropdown khong con chi co All vendors)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '(?s)\$script:GuiScanRunspaceScript = @''.*?Source = \[string\]\$f\.Source\s*\r?\n\s*Vendor = \[string\]\$f\.Vendor'
+        $src | Should -Match '(?s)function Save-GuiScanCacheForElevate.*?Vendor = \[string\]\$it\.Vendor'
+        $src | Should -Match '(?s)function Sync-GuiFindings.*?Vendor = \[string\]\$it\.Vendor'
+        $src | Should -Match '(?s)function New-GuiRowFromFinding.*?\$item\.Vendor = \[string\]\$Finding\.Vendor'
+        $src | Should -Match '(?s)function Refresh-GuiIgnoreState.*?Update-GuiVendorFilter'
+        # runtime: Sync-GuiFindings giu Vendor tu GuiItems
+        $oldItems = $script:GuiItems
+        $oldFindings = $script:findings
+        try {
+            $script:GuiItems = [System.Collections.Generic.List[object]]::new()
+            $script:GuiItems.Add([pscustomobject]@{
+                Category = 'CnVendor'; Severity = 'High'; Name = 'n'; Target = 'C:\x'; Detail = 'd'
+                SizeMB = 1.0; RemoveKind = 'RecycleDir'; RemoveData = @{ Path = 'C:\x' }
+                Source = 's'; Vendor = 'WeChat'; Ignored = $false
+            })
+            $script:GuiItems.Add([pscustomobject]@{
+                Category = 'TempFile'; Severity = 'Info'; Name = 't'; Target = 'C:\y'; Detail = 'd'
+                SizeMB = 0.0; RemoveKind = 'RecycleFile'; RemoveData = @{ Path = 'C:\y' }
+                Source = ''; Vendor = ''; Ignored = $false
+            })
+            Sync-GuiFindings
+            $script:findings.Count | Should -Be 2
+            $script:findings[0].Vendor | Should -Be 'WeChat'
+            $script:findings[1].Vendor | Should -Be ''
+        } finally {
+            $script:GuiItems = $oldItems
+            $script:findings = $oldFindings
+        }
+    }
+}
+
+Describe 'v1.9.1 M2: kiem tra an toan muc tu khoi dong' {
+    It 'ConvertTo-AuditExecutable: co nhay / khong nhay / bien moi truong / \\?\\' {
+        (ConvertTo-AuditExecutable -Command '"C:\Program Files\App\app.exe" --flag') | Should -Be 'C:\Program Files\App\app.exe'
+        (ConvertTo-AuditExecutable -Command 'C:\Program Files\Gone App\gone.exe /x') | Should -Be 'C:\Program Files\Gone App\gone.exe'
+        (ConvertTo-AuditExecutable -Command '%SystemRoot%\System32\cmd.exe /c echo hi') | Should -Be (Join-Path $env:SystemRoot 'System32\cmd.exe')
+        (ConvertTo-AuditExecutable -Command '\\?\C:\Temp\a.exe') | Should -Be 'C:\Temp\a.exe'
+        (ConvertTo-AuditExecutable -Command '') | Should -Be ''
+        (ConvertTo-AuditExecutable -Command '   ') | Should -Be ''
+    }
+    It 'Get-AuditCommandFlags: nhan dien tham so dang ngo' {
+        @(Get-AuditCommandFlags -Command 'powershell.exe -EncodedCommand AAAA') | Should -Contain '-EncodedCommand'
+        @(Get-AuditCommandFlags -Command 'powershell -w hidden -c x') | Should -Contain '-WindowStyle Hidden'
+        @(Get-AuditCommandFlags -Command 'powershell.exe -ExecutionPolicy Bypass -File x.ps1') | Should -Contain '-ExecutionPolicy Bypass'
+        @(Get-AuditCommandFlags -Command 'powershell -command [Convert]::FromBase64String("x")') | Should -Contain 'FromBase64String'
+        @(Get-AuditCommandFlags -Command 'C:\App\app.exe --normal').Count | Should -Be 0
+        @(Get-AuditCommandFlags -Command '').Count | Should -Be 0
+    }
+    It 'Test-AuditDoubleExtension / Test-AuditRandomName / Test-AuditHiddenFile' {
+        (Test-AuditDoubleExtension -Path 'C:\x\invoice.pdf.exe') | Should -BeTrue
+        (Test-AuditDoubleExtension -Path 'C:\x\photo.jpg.exe') | Should -BeTrue
+        (Test-AuditDoubleExtension -Path 'C:\x\shop.scr') | Should -BeFalse
+        (Test-AuditDoubleExtension -Path 'C:\x\app.exe') | Should -BeFalse
+        (Test-AuditRandomName -Path 'C:\x\aB3dE5fG7h.exe') | Should -BeTrue
+        (Test-AuditRandomName -Path 'C:\x\Abcdef1234.exe') | Should -BeTrue
+        (Test-AuditRandomName -Path 'C:\x\Notepad.exe') | Should -BeFalse
+        (Test-AuditRandomName -Path 'C:\x\abc1234567.exe') | Should -BeFalse
+        (Test-AuditRandomName -Path 'C:\x\Ab3.exe') | Should -BeFalse
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-hidden-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $f = Join-Path $dir 'a.txt'
+            [System.IO.File]::WriteAllText($f, 'x')
+            (Test-AuditHiddenFile -Path $f) | Should -BeFalse
+            [System.IO.File]::SetAttributes($f, [System.IO.FileAttributes]::Hidden)
+            (Test-AuditHiddenFile -Path $f) | Should -BeTrue
+            [System.IO.File]::SetAttributes($f, [System.IO.FileAttributes]::Normal)
+            (Test-AuditHiddenFile -Path (Join-Path $dir 'nope.txt')) | Should -BeFalse
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-AuditSignatureStatus: nguong thoi gian, cache theo exe, bo qua duong dan he thong' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-sig-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $f = Join-Path $dir 'a.exe'
+            [System.IO.File]::WriteAllText($f, 'x')
+            $ctx = New-AuditSignatureContext -BudgetSeconds 4.0 -Signer { param($p) 'Valid' } -FakeClock { 0.0 }
+            $r1 = Get-AuditSignatureStatus -Path $f -Context $ctx
+            $r1.Code | Should -Be 'Valid'
+            $r2 = Get-AuditSignatureStatus -Path $f -Context $ctx
+            $r2.Code | Should -Be 'Valid'
+            $ctx.Checked | Should -Be 1
+            $ctx.Reused | Should -Be 1
+            $ctx2 = New-AuditSignatureContext -BudgetSeconds 4.0 -Signer { 'Valid' } -FakeClock { 10.0 }
+            (Get-AuditSignatureStatus -Path $f -Context $ctx2).Code | Should -Be 'Unchecked'
+            $ctx3 = New-AuditSignatureContext -Signer { 'NotSigned' } -FakeClock { 0.0 }
+            (Get-AuditSignatureStatus -Path $f -Context $ctx3).Code | Should -Be 'Invalid'
+            (Get-AuditSignatureStatus -Path (Join-Path $env:SystemRoot 'System32\cmd.exe')).Code | Should -Be 'Skipped'
+            (Get-AuditSignatureStatus -Path (Join-Path $dir 'missing.exe')).Code | Should -Be 'Skipped'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-AuditEntryTags: thu muc nguoi dung + tham so dang ngo + duoi kep + chua kiem chu ky' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-tags-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $exe = Join-Path $dir 'invoice.pdf.exe'
+            [System.IO.File]::WriteAllText($exe, 'MZ')
+            $ctx = New-AuditSignatureContext -BudgetSeconds 4.0 -Signer { 'Valid' } -FakeClock { 99.0 }
+            $e = [pscustomobject]@{ Source = 'Run'; Name = 'upd'; Command = ('"' + $exe + '" -w hidden'); Executable = $exe; Account = ''; EntryFile = '' }
+            $tags = @(Get-AuditEntryTags -Entry $e -Context $ctx)
+            $ids = @($tags | ForEach-Object { $_.Id })
+            $ids | Should -Contain 'UserWritable'
+            $ids | Should -Contain 'SuspiciousCommand'
+            $ids | Should -Contain 'DoubleExtension'
+            $ids | Should -Contain 'SignatureUnchecked'
+            $ids | Should -Not -Contain 'BadSignature'
+            $ids | Should -Not -Contain 'RandomName'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-AuditEntryTags: service SYSTEM chay tu thu muc nguoi dung' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-svc-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $exe = Join-Path $dir 'svc.exe'
+            [System.IO.File]::WriteAllText($exe, 'MZ')
+            $ctx = New-AuditSignatureContext -BudgetSeconds 4.0 -Signer { 'Valid' } -FakeClock { 0.0 }
+            $e = [pscustomobject]@{ Source = 'Service'; Name = 'SvcX'; Command = $exe; Executable = $exe; Account = 'LocalSystem'; EntryFile = '' }
+            $ids = @(Get-AuditEntryTags -Entry $e -Context $ctx | ForEach-Object { $_.Id })
+            $ids | Should -Contain 'SystemServiceUserDir'
+            $ids | Should -Contain 'UserWritable'
+            $ids | Should -Not -Contain 'BadSignature'
+            $e2 = [pscustomobject]@{ Source = 'Service'; Name = 'SvcY'; Command = $exe; Executable = $exe; Account = 'NT AUTHORITY\NetworkService'; EntryFile = '' }
+            $ids2 = @(Get-AuditEntryTags -Entry $e2 -Context $ctx | ForEach-Object { $_.Id })
+            $ids2 | Should -Not -Contain 'SystemServiceUserDir'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-AuditEntryTags: chu ky khong hop le -> BadSignature' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-badsig-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $exe = Join-Path $dir 'app.exe'
+            [System.IO.File]::WriteAllText($exe, 'MZ')
+            $ctx = New-AuditSignatureContext -BudgetSeconds 4.0 -Signer { 'HashMismatch' } -FakeClock { 0.0 }
+            $e = [pscustomobject]@{ Source = 'Run'; Name = 'x'; Command = $exe; Executable = $exe; Account = ''; EntryFile = '' }
+            $tags = @(Get-AuditEntryTags -Entry $e -Context $ctx)
+            $ids = @($tags | ForEach-Object { $_.Id })
+            $ids | Should -Contain 'BadSignature'
+            $dt = @($tags | Where-Object { $_.Id -eq 'BadSignature' })[0].Detail
+            $dt | Should -Be 'HashMismatch'
+            (Get-AuditTagLabel -Id 'BadSignature' -L @{ AuditTagBadSignature = 'X' }) | Should -Be 'X'
+            (Get-AuditTagLabel -Id 'NoSuchTag' -L @{}) | Should -Be 'NoSuchTag'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Invoke-StartupAudit -Entries: chi doc, tong hop dung, khong them finding' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-audit-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $exe = Join-Path $dir 'tool.exe'
+            [System.IO.File]::WriteAllText($exe, 'MZ')
+            $sysExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+            $e1 = [pscustomobject]@{ Source = 'Run'; Name = 'bad'; Command = $exe; Executable = $exe; Account = ''; EntryFile = '' }
+            $e2 = [pscustomobject]@{ Source = 'Run'; Name = 'sys'; Command = $sysExe; Executable = $sysExe; Account = ''; EntryFile = '' }
+            $before = $script:findings.Count
+            $r = Invoke-StartupAudit -BudgetSeconds 4.0 -Entries @($e1, $e2) -Signer { 'Valid' }
+            $r.Total | Should -Be 2
+            $r.Tagged | Should -Be 1
+            @($r.Results).Count | Should -Be 1
+            @($r.Results)[0].Source | Should -Be 'Run'
+            @($r.Results)[0].Name | Should -Be 'bad'
+            @(@($r.Results)[0].Tags).Count | Should -BeGreaterThan 0
+            $r.SignatureChecked | Should -Be 1
+            $script:findings.Count | Should -Be $before
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'GUI: nut kiem tra an toan + panel + runspace + su kien audit-done' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Name="BtnHealthAudit"'
+        $src | Should -Match 'x:Name="AuditList"'
+        $src | Should -Match 'function Start-GuiAuditJob'
+        $src | Should -Match 'function Update-GuiAuditPanel'
+        $src | Should -Match 'GuiAuditRunspaceScript'
+        $src | Should -Match 'audit-done'
+        $src | Should -Match 'Show-StartupAuditReport'
+        ([regex]::Matches($src, 'AuditCliTitle = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'AuditTagUserWritable = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'AuditIdle = ')).Count | Should -Be 7
+    }
+}
+
+Describe 'v1.9.1 M8: quan tri backup (luu giu / nen zip / goi di chuyen)' {
+    It 'Get-BackupPolicy: mac dinh 5/30, doc BackupKeep/BackupDays' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-pol-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $p0 = Get-BackupPolicy -PrefsFile (Join-Path $dir 'nope.json')
+            $p0.Keep | Should -Be 5
+            $p0.Days | Should -Be 30
+            $f1 = Join-Path $dir 'g1.json'
+            [System.IO.File]::WriteAllText($f1, '{"Width":1000,"BackupKeep":3,"BackupDays":14}', (New-Object System.Text.UTF8Encoding($true)))
+            $p1 = Get-BackupPolicy -PrefsFile $f1
+            $p1.Keep | Should -Be 3
+            $p1.Days | Should -Be 14
+            $f2 = Join-Path $dir 'g2.json'
+            [System.IO.File]::WriteAllText($f2, '{"BackupKeep":0,"BackupDays":"abc"}', (New-Object System.Text.UTF8Encoding($true)))
+            $p2 = Get-BackupPolicy -PrefsFile $f2
+            $p2.Keep | Should -Be 5
+            $p2.Days | Should -Be 30
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-BackupRetention: giu khi trong top Keep HOAC con trong Days' {
+        $now = [datetime]::ParseExact('20260121_120000', 'yyyyMMdd_HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+        $batches = @(
+            @{ Name = '20260101_010101' }, @{ Name = '20260110_010101' }, @{ Name = '20260120_010101' }, @{ Name = '20260105_010101' }
+        )
+        $r = Get-BackupRetention -Batches $batches -Keep 1 -Days 15 -Now $now
+        @($r.Suggested) | Should -Be @('20260101_010101', '20260105_010101')
+        @($r.Kept) | Should -Contain '20260120_010101'
+        @($r.Kept) | Should -Contain '20260110_010101'
+        @($r.Kept) | Should -Not -Contain '20260101_010101'
+        $r2 = Get-BackupRetention -Batches $batches -Keep 2 -Days 1 -Now $now
+        @($r2.Kept) | Should -Contain '20260120_010101'
+        @($r2.Kept) | Should -Contain '20260110_010101'
+        @($r2.Suggested) | Should -Contain '20260105_010101'
+    }
+    It 'Get-BackupGovernance: danh dau de xuat/giu lai + thong ke, khong xoa gi' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-gov-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $root -Force)
+        try {
+            foreach ($n in '20260101_010101', '20260105_010101', '20260120_010101') {
+                $d = Join-Path $root $n
+                [void](New-Item -ItemType Directory -Path $d -Force)
+                [System.IO.File]::WriteAllText((Join-Path $d 'f.txt'), 'hello')
+            }
+            [System.IO.File]::WriteAllText((Join-Path $root '20260101_010101.zip'), 'zipdata')
+            $pf = Join-Path $root 'prefs.json'
+            [System.IO.File]::WriteAllText($pf, '{"BackupKeep":1,"BackupDays":1}', (New-Object System.Text.UTF8Encoding($true)))
+            $now = [datetime]::ParseExact('20260121_120000', 'yyyyMMdd_HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+            $g = Get-BackupGovernance -Root $root -PrefsFile $pf -Now $now
+            $g.BatchCount | Should -Be 3
+            $g.ZipCount | Should -Be 1
+            $g.Policy.Keep | Should -Be 1
+            $b1 = @($g.Batches | Where-Object { $_.Name -eq '20260120_010101' })[0]
+            $b1.KeepFlag | Should -BeTrue
+            $b1.Suggested | Should -BeFalse
+            $b2 = @($g.Batches | Where-Object { $_.Name -eq '20260101_010101' })[0]
+            $b2.Suggested | Should -BeTrue
+            $b2.HasZip | Should -BeTrue
+            $b2.Bytes | Should -BeGreaterThan 0
+            $g.TotalMB | Should -BeGreaterOrEqual 0
+            (Test-Path -LiteralPath (Join-Path $root '20260101_010101')) | Should -BeTrue
+            (Test-Path -LiteralPath (Join-Path $root '20260105_010101')) | Should -BeTrue
+            ([regex]::Matches((Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1') -Raw -Encoding UTF8), 'Get-BackupGovernance -Root')).Count | Should -BeGreaterOrEqual 1
+        } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Invoke-BackupArchive: tao zip, kiem tra so muc == so file roi moi xoa thu muc goc' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-arc-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $root -Force)
+        try {
+            $bd = Join-Path $root '20260101_020202'
+            [void](New-Item -ItemType Directory -Path (Join-Path $bd 'sub') -Force)
+            [System.IO.File]::WriteAllText((Join-Path $bd 'a.txt'), 'aaa')
+            [System.IO.File]::WriteAllText((Join-Path $bd 'sub\b.txt'), 'bbb')
+            $zip = Join-Path $root '20260101_020202.zip'
+            $r = Invoke-BackupArchive -BatchDir $bd -ZipPath $zip
+            $r.Ok | Should -BeTrue
+            $r.Files | Should -Be 2
+            $r.Entries | Should -Be 2
+            (Test-Path -LiteralPath $bd) | Should -BeFalse
+            (Test-Path -LiteralPath $zip -PathType Leaf) | Should -BeTrue
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+            $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
+            try { @($z.Entries).Count | Should -Be 2 } finally { $z.Dispose() }
+        } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Invoke-BackupArchive: zip da ton tai -> that bai, giu nguyen thu muc goc' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-arc2-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $root -Force)
+        try {
+            $bd = Join-Path $root '20260102_020202'
+            [void](New-Item -ItemType Directory -Path $bd -Force)
+            [System.IO.File]::WriteAllText((Join-Path $bd 'a.txt'), 'aaa')
+            $zip = Join-Path $root '20260102_020202.zip'
+            [System.IO.File]::WriteAllText($zip, 'old')
+            $r = Invoke-BackupArchive -BatchDir $bd -ZipPath $zip
+            $r.Ok | Should -BeFalse
+            (Test-Path -LiteralPath $bd) | Should -BeTrue
+            (Test-Path -LiteralPath $zip -PathType Leaf) | Should -BeTrue
+            (Get-Content -LiteralPath $zip -Raw) | Should -Be 'old'
+        } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Remove-BackupBatch / Remove-BackupZip: xoa sau xac nhan, tra Ok + Bytes' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-rmbk-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $root -Force)
+        try {
+            $bd = Join-Path $root '20260102_030303'
+            [void](New-Item -ItemType Directory -Path $bd -Force)
+            [System.IO.File]::WriteAllText((Join-Path $bd 'f.txt'), 'hello')
+            $rb = Remove-BackupBatch -Dir $bd
+            $rb.Ok | Should -BeTrue
+            (Test-Path -LiteralPath $bd) | Should -BeFalse
+            $zf = Join-Path $root 'x.zip'
+            [System.IO.File]::WriteAllText($zf, 'zz')
+            $rz = Remove-BackupZip -Path $zf
+            $rz.Ok | Should -BeTrue
+            (Test-Path -LiteralPath $zf) | Should -BeFalse
+            (Remove-BackupBatch -Dir $bd).Ok | Should -BeFalse
+            (Remove-BackupZip -Path $zf).Ok | Should -BeFalse
+        } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'New-MigrationPackage: gom snapshots + cau hinh, tuy chon kem WinTrashBackups' {
+        $root = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-mig-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path (Join-Path $root 'WinTrashSnapshots\s1') -Force)
+        [void](New-Item -ItemType Directory -Path (Join-Path $root 'WinTrashBackups\20260101_010101') -Force)
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $root 'WinTrashSnapshots\s1\a.json'), '{}')
+            [System.IO.File]::WriteAllText((Join-Path $root 'WinTrashBackups\20260101_010101\b.txt'), 'x')
+            [System.IO.File]::WriteAllText((Join-Path $root 'wintrash.cn-rules.json'), '{}')
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+            $out1 = Join-Path $root 'mig1.zip'
+            $r1 = New-MigrationPackage -Root $root -Dest $out1
+            $r1.Ok | Should -BeTrue
+            $r1.Files | Should -Be 2
+            $z1 = [System.IO.Compression.ZipFile]::OpenRead($out1)
+            try { $n1 = @($z1.Entries | ForEach-Object { $_.FullName }) } finally { $z1.Dispose() }
+            $n1 | Should -Contain 'WinTrashSnapshots/s1/a.json'
+            $n1 | Should -Contain 'wintrash.cn-rules.json'
+            ($n1 -join '|') | Should -Not -Match 'WinTrashBackups/'
+            $out2 = Join-Path $root 'mig2.zip'
+            $r2 = New-MigrationPackage -Root $root -Dest $out2 -IncludeBackups
+            $r2.Ok | Should -BeTrue
+            $z2 = [System.IO.Compression.ZipFile]::OpenRead($out2)
+            try { $n2 = @($z2.Entries | ForEach-Object { $_.FullName }) } finally { $z2.Dispose() }
+            $n2 | Should -Contain 'WinTrashBackups/20260101_010101/b.txt'
+        } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'GUI: governance + runspace archive/migrate/delete + khong tu dong xoa' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Update-GuiBackupList'
+        $src | Should -Match 'function Start-GuiBackupJob'
+        $src | Should -Match 'GuiBackupRunspaceScript'
+        $src | Should -Match 'backup-op-done'
+        $src | Should -Match 'ChkMigrateBackups'
+        $src | Should -Match 'New-MigrationPackage'
+        $src | Should -Match 'function Invoke-BackupArchive'
+        ([regex]::Matches($src, 'BackupGovSummary = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'BackupSuggested = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'BackupRetained = ')).Count | Should -Be 7
+        ([regex]::Matches($src, 'BackupCli|BackupKeep|BackupDays')).Count | Should -BeGreaterOrEqual 1
+    }
+}
+
+Describe 'v1.9.1: phien ban va GuiText' {
+    It 'VERSION = 1.9.1 va WinTrashVersion = 1.9.1' {
+        $root = Split-Path -Parent $PSScriptRoot
+        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.1'
+        $script:WinTrashVersion.ToString() | Should -Be '1.9.1'
+    }
+    It '7 ngon ngu GuiText cung tap khoa (gom khoa moi rules/audit/backup) = 257' {
+        $zhKeys = (@($script:GuiText['zh'].Keys) | Sort-Object) -join ','
+        foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
+            (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
+        }
+        @($script:GuiText['zh'].Keys).Count | Should -Be 269
+        $t = $script:GuiText['zh']
+        foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
+            ($t.ContainsKey($k)) | Should -BeTrue
+        }
+    }
+}
+
+Describe 'v1.9.1-fix: trinh sua quy tac (builtin readonly / chon dong / khoi phuc 1 vendor / goi y de hieu / footer)' {
+    It 'nut AddRow/DelRow bi vo hieu khi vendor builtin hoac legacy (co visual)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Set-GuiRuleButtons'
+        $src | Should -Match "\[\x27BtnRuleAddRow\x27\]\.IsEnabled = \`$canEdit"
+        $src | Should -Match "\[\x27BtnRuleDelRow\x27\]\.IsEnabled = \(\`$canEdit -and \`$rowSel\)"
+        $src | Should -Match 'RuleBuiltinLocked'
+        $src | Should -Match "Show-GuiRuleVendorDetail -Item \`$script:GuiRuleSelItem"
+        $src | Should -Match "BtnRuleRestore'\]\.Content = "
+        $src | Should -Match 'RuleTestHint'
+        $src | Should -Match 'WrapPanel Grid.Row="1"'
+    }
+    It 'RuleGrid co style dong duoc chon (IsSelected trigger)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Key="RuleGridRowStyle"'
+        $src | Should -Match 'RowStyle="\{StaticResource RuleGridRowStyle\}"'
+        $src | Should -Match '(?s)RuleGridRowStyle.*?Property="IsSelected" Value="True".*?Background'
+        $src | Should -Match '(?s)Property="IsSelected" Value="True">\s*<Setter Property="Background" Value="#BFE6E9"/>\s*<Setter Property="Foreground"'
+        $src | Should -Match "\[\x27RuleGrid\x27\]\.Add_SelectionChanged"
+        $src | Should -Match "\[\x27RuleGrid\x27\]\.Add_CellEditEnding"
+    }
+    It 'khoi phuc 1 vendor (khong mat vendor khac) + reload hoi xac nhan khi co thay doi' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Invoke-GuiRuleRestore'
+        $src | Should -Match "\[\x27BtnRuleRestore\x27\]\.Add_Click\(\{ Invoke-GuiRuleRestore \}\)"
+        $src | Should -Match 'RuleReloadAsk'
+        $src | Should -Match 'RuleRestoreRemoveAsk'
+        $src | Should -Match 'New-CnRuleEditorState -File \(Get-CnVendorRulesFile\)'
+        $src | Should -Match 'Show-GuiToast \(\[string\]\$T\.RuleCloned\)'
+    }
+    It 'footer khong con backtick-n nghia den (7 ngon ngu)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Not -Match 'SideFoot2 = \x27[^\x27]*`n'
+        ([regex]::Matches($src, 'SideFoot2 = "')).Count | Should -Be 7
+    }
+    It 'van ban huong dan moi de hieu: khong con thuat ngu schema/merge trong mo ta dau trang' {
+        $t = $script:GuiText['zh']
+        $t['RulesSub'] | Should -Not -Match 'schema'
+        $t['RuleNotice'] | Should -Not -Match 'schema'
+        $t['RuleFieldPatterns'] | Should -Not -Match 'namePatterns'
+        $t['RuleFieldRegKeys'] | Should -Not -Match 'registryKeys'
+        foreach ($lang in $script:LangOrder) {
+            $x = $script:GuiText[$lang]
+            ($x.ContainsKey('RuleBuiltinLocked')) | Should -BeTrue -Because "thieu RuleBuiltinLocked o $lang"
+            ($x.ContainsKey('RuleReloadAsk')) | Should -BeTrue -Because "thieu RuleReloadAsk o $lang"
+            ($x.ContainsKey('RuleRestoreVendor')) | Should -BeTrue -Because "thieu RuleRestoreVendor o $lang"
+        }
+    }
+}
+
+Describe 'v1.9.1-fix2: thu chay tung dong (hit/miss) + toast khong rong' {
+    It 'Invoke-CnVendorRuleTest tra ve RuleResults tung dong (hit/miss) va RuleCount' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-testrule2-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $missing = Join-Path $dir 'not-there-zzz'
+            $v = [pscustomobject]@{
+                vendor = 'TestOnlyVendor2'; display = 'Test Only 2'
+                presence = [pscustomobject]@{ namePatterns = @('^WinTrash_NoSuch_Installed_ZZZ$'); folders = @(); registryKeys = @() }
+                rules = @(
+                    [pscustomobject]@{ type = 'folder'; path = $dir; severity = 'High'; note = 'n' },
+                    [pscustomobject]@{ type = 'folder'; path = $missing; severity = 'Medium'; note = '' }
+                )
+            }
+            $r = Invoke-CnVendorRuleTest -Vendor $v
+            $r.RuleCount | Should -Be 2
+            @($r.RuleResults).Count | Should -Be 2
+            @($r.RuleResults)[0].Hit | Should -BeTrue
+            @($r.RuleResults)[0].Type | Should -Be 'folder'
+            @($r.RuleResults)[0].Target | Should -Be $dir
+            @($r.RuleResults)[1].Hit | Should -BeFalse
+            @($r.RuleResults)[1].Target | Should -Be $missing
+            @($r.Hits).Count | Should -Be 1
+            $vPresent = [pscustomobject]@{
+                vendor = 'TestPresentVendor2'; display = 'P2'
+                presence = [pscustomobject]@{ namePatterns = @(); folders = @($dir); registryKeys = @() }
+                rules = @(
+                    [pscustomobject]@{ type = 'folder'; path = $dir; severity = 'High'; note = '' },
+                    [pscustomobject]@{ type = 'folder'; path = $missing; severity = 'Medium'; note = '' }
+                )
+            }
+            $r2 = Invoke-CnVendorRuleTest -Vendor $vPresent
+            $r2.Present | Should -BeTrue
+            @($r2.Hits).Count | Should -Be 0
+            $r2.RuleCount | Should -Be 2
+            @($r2.RuleResults)[0].Hit | Should -BeTrue
+            @($r2.RuleResults)[1].Hit | Should -BeFalse
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-CnVendorRuleTargetText mo ta duoc cac loai rule' {
+        (Get-CnVendorRuleTargetText -Rule ([pscustomobject]@{ type = 'folder'; path = 'C://a' })) | Should -Be 'C://a'
+        (Get-CnVendorRuleTargetText -Rule ([pscustomobject]@{ type = 'registryKey'; hive = 'HKCU'; path = 'Software\X' })) | Should -Be 'HKCU\Software\X'
+        (Get-CnVendorRuleTargetText -Rule ([pscustomobject]@{ type = 'service'; name = 'SvcX' })) | Should -Be 'SvcX'
+        (Get-CnVendorRuleTargetText -Rule ([pscustomobject]@{ type = 'task'; path = '\My'; name = 'T1' })) | Should -Be '\My\T1'
+        (Get-CnVendorRuleTargetText -Rule ([pscustomobject]@{ type = 'envVar'; hive = 'HKCU'; name = 'MYVAR' })) | Should -Be 'HKCU :: MYVAR'
+    }
+    It 'GUI: Invoke-GuiRuleTest khong con bien $t de len $T, co nhan hit/miss va toast khong rong' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\$res = Invoke-CnVendorRuleTest'
+        $src | Should -Not -Match '\$t = Invoke-CnVendorRuleTest'
+        $src | Should -Match 'RuleTestHitMark'
+        $src | Should -Match 'RuleTestMissMark'
+        $src | Should -Match 'RuleResults'
+        $src | Should -Match 'x:Name="TxtToast" Foreground="#FFFFFF" FontSize="12.5" TextWrapping="Wrap"'
+
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-testgui-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $oldTextCur = $script:GuiTextCur
+        $oldSel = $script:GuiRuleSelItem
+        $oldRefs = $script:GuiRefs
+        $origToast = ${function:Show-GuiToast}
+        $script:TestToastText = ''
+        function Show-GuiToast { param([string]$Text, [double]$Seconds = 2.8) $script:TestToastText = [string]$Text }
+        try {
+            $raw = [pscustomobject]@{
+                vendor = 'GuiTestVendor'; display = 'Gui Test'
+                presence = [pscustomobject]@{ namePatterns = @('^WinTrash_NoSuch_Installed_ZZZ$'); folders = @(); registryKeys = @() }
+                rules = @(
+                    [pscustomobject]@{ type = 'folder'; path = $dir; severity = 'High'; note = '' },
+                    [pscustomobject]@{ type = 'folder'; path = (Join-Path $dir 'nope-zzz'); severity = 'Medium'; note = '' }
+                )
+            }
+            $item = ConvertTo-CnEditorVendor -Vendor $raw -Origin 'custom'
+            $script:GuiTextCur = $script:GuiText['zh']
+            $script:GuiRuleSelItem = $item
+            $script:GuiRefs = @{ TxtRuleTestOut = [pscustomobject]@{ Text = '' }; RuleGrid = $null }
+            Invoke-GuiRuleTest
+            $out = [string]$script:GuiRefs['TxtRuleTestOut'].Text
+            $out | Should -Match '命中 1 / 2'
+            $out | Should -Match '命中'
+            $out | Should -Match '未命中'
+            $script:TestToastText | Should -Not -BeNullOrEmpty
+            $script:TestToastText | Should -Match '试跑'
+        } finally {
+            ${function:Show-GuiToast} = $origToast
+            $script:GuiTextCur = $oldTextCur
+            $script:GuiRuleSelItem = $oldSel
+            $script:GuiRefs = $oldRefs
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }

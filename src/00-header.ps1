@@ -28,7 +28,11 @@
 
 .PARAMETER Action
     Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
-    install-devradar | install-claudefy (ram không tương tác luôn chạy chế độ nhẹ)
+    install-devradar | install-claudefy | health | snapshot | export | ignore-manage |
+    vendor (định hướng nhà cung cấp, chỉ đọc) | audit (kiểm tra mục tự khởi động, chỉ đọc)
+
+.PARAMETER Name
+    Chỉ dùng với -Action vendor: từ khoá nhà cung cấp (ID / tên hiển thị / mẫu tên hiện diện).
 
 .PARAMETER Quiet
     Chỉ dùng cùng -Action scan: chế độ im lặng [B6]. Không in gì ra console,
@@ -68,14 +72,15 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit')]
     [string]$Action,
     [switch]$Quiet,
     [string]$QuietPath,
     [switch]$ScanOtherUsers,
     [switch]$RestorePoint,
     [switch]$NoGui,
-    [string]$GuiCachePath
+    [string]$GuiCachePath,
+    [string]$Name
 )
 
 $ErrorActionPreference = 'Continue'
@@ -84,7 +89,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.0'
+$script:WinTrashVersion = [version]'1.9.1'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）

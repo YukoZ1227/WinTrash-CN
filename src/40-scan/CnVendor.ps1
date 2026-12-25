@@ -1,4 +1,4 @@
-# ════════════════════════ CN VENDOR（中国软件残留规则包） ════════════════════════
+﻿# ════════════════════════ CN VENDOR（中国软件残留规则包） ════════════════════════
 # 数据驱动：内置规则 JSON 见下方 $script:CnVendorRulesJson；可选外部覆盖文件 wintrash.cn-rules.json（脚本同目录）。
 # 判定：先查应用是否仍安装（卸载表 DisplayName 正则 + exe/目录存在性），appAbsent 才上报；
 # 上报即候选，仍走人工勾选 + 备份删除管线。新增厂商只需改数据，不改代码。
@@ -71,13 +71,22 @@ function Get-CnInstalledNames {
 
 function Test-CnVendorPresent {
     param($Vendor)
+    if ($null -eq $Vendor) { return $false }
     foreach ($pat in @($Vendor.presence.namePatterns)) {
         if (-not $pat) { continue }
-        foreach ($n in (Get-CnInstalledNames)) { if ($n -match $pat) { return $true } }
+        foreach ($n in (Get-CnInstalledNames)) {
+            try { if ($n -match [string]$pat) { return $true } } catch { }
+        }
     }
     foreach ($f in @($Vendor.presence.folders)) {
         $expanded = if ($f) { Expand-SafePath -Path ([string]$f) } else { $null }
         if ($expanded -and (Test-Path -LiteralPath $expanded)) { return $true }
+    }
+    # [S5 schema v2] presence.registryKeys：任一注册表键存在即视为「仍安装」
+    foreach ($rk in @($Vendor.presence.registryKeys)) {
+        if (-not $rk) { continue }
+        $ps = ConvertTo-CnPresenceRegPath -Spec ([string]$rk)
+        if ($ps -and (Test-Path -LiteralPath $ps)) { return $true }
     }
     return $false
 }
@@ -112,54 +121,412 @@ function Test-CnRemoveDup {
 }
 
 function Invoke-ScanCnVendor {
-    $jsonText = $script:CnVendorRulesJson
-    $rulesFile = Join-Path $PSScriptRoot 'wintrash.cn-rules.json'
-    if (Test-Path -LiteralPath $rulesFile) {
-        try { $jsonText = Get-Content -LiteralPath $rulesFile -Raw -Encoding UTF8 } catch {}
-    }
-    $cfg = $null
-    try { $cfg = $jsonText | ConvertFrom-Json } catch { return }
-    foreach ($v in @($cfg.vendors)) {
+    # [S5] 读取配置（schema 2 与内置合并 / schema 1 整体覆盖），逐厂商判定在场后执行规则
+    $cfg = Get-CnVendorRulesConfig
+    foreach ($v in @($cfg.Vendors)) {
         if ($null -eq $v) { continue }
+        if ($v.disabled -eq $true) { continue }
         if (Test-CnVendorPresent -Vendor $v) { continue }
         $label = if ($v.display) { [string]$v.display } else { [string]$v.vendor }
         foreach ($r in @($v.rules)) {
             if ($null -eq $r) { continue }
-            $kind = [string]$r.type
-            $sev = if ($r.severity) { [string]$r.severity } else { 'Medium' }
-            $note = if ($r.note) { [string]$r.note } else { '' }
-            $suffix = if ($note) { '——' + $note } else { '' }
-            switch ($kind) {
-                'folder' {
-                    $path = Expand-SafePath -Path ([string]$r.path)
-                    if (-not $path) { continue }
-                    if (-not (Test-Path -LiteralPath $path)) { continue }
-                    if (Test-FindingPathCovered -Path $path) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, (Split-Path $path -Leaf)) -Target $path -Detail ('应用已卸载后的残留目录' + $suffix) -Severity $sev -SizeMB (Get-DirSizeMB -Path $path) -RemoveKind 'RecycleDir' -RemoveData @{ Path = $path } -Source ('在场判定: 卸载表与安装目录均未命中；目录最后写入 ' + ((Get-Item -LiteralPath $path).LastWriteTime.ToString('yyyy-MM-dd')))
+            $hit = Get-CnVendorRuleHit -Rule $r -Label $label -Dedupe
+            if ($null -eq $hit) { continue }
+            Add-Finding -Category 'CnVendor' -Name ([string]$hit.Name) -Target ([string]$hit.Target) -Detail ([string]$hit.Detail) -Severity ([string]$hit.Severity) -SizeMB ([double]$hit.SizeMB) -RemoveKind ([string]$hit.RemoveKind) -RemoveData $hit.RemoveData -Source ([string]$hit.Source) -Vendor $label
+        }
+    }
+}
+
+# ════════════════════════ [S5] SCHEMA v2 规则引擎 ════════════════════════
+# schema 2（外部 wintrash.cn-rules.json）与内置合并：
+#   - 同名 vendor 覆盖内置；新 vendor 追加；"disabled": [id,...] 或 vendor 上 disabled:true 禁用内置
+#   - "replace": true 时退回整体替换（仅用文件里的厂商）
+# schema 1 文件保持旧语义（整体替换）只读兼容，编辑器可一键「转为 v2（合并）」。
+# 规则类型：folder / file / registryKey / service / protocol / shortcut /
+#           envVar / firewallRule / task / fileAssoc / shellExt（全部映射到现有 RemoveKind）
+
+function Get-CnVendorRulesFile {
+    return (Join-Path $PSScriptRoot 'wintrash.cn-rules.json')
+}
+
+function Get-CnVendorBuiltinConfig {
+    try { return ($script:CnVendorRulesJson | ConvertFrom-Json) } catch { return $null }
+}
+
+function Get-CnRegPSPaths {
+    # 把 (hive, 子键路径) 转成 PowerShell 注册表路径候选列表；HKCR 同时给 HKLM / HKCU 两个 Classes 视图
+    param([string]$Hive, [string]$SubPath)
+    $sub = ([string]$SubPath).Trim().TrimStart('\').TrimEnd('\')
+    if (-not $sub) { return @() }
+    $h = ([string]$Hive).Trim().ToUpperInvariant().Replace('_', '')
+    if ($h -eq 'HKCU' -or $h -eq 'HKEY_CURRENT_USER') { return @('HKCU:\' + $sub) }
+    if ($h -eq 'HKLM' -or $h -eq 'HKEY_LOCAL_MACHINE') { return @('HKLM:\' + $sub) }
+    if ($h -eq 'HKCR' -or $h -eq 'HKEY_CLASSES_ROOT') {
+        return @(('HKLM:\Software\Classes\' + $sub), ('HKCU:\Software\Classes\' + $sub))
+    }
+    return @('HKLM:\' + $sub)
+}
+
+function Get-CnPresenceRegPaths {
+    # presence.registryKeys 的规格串（如 "HKCU\Software\Foo" / "HKLM:\Software\Bar"）-> 候选 PS 路径
+    param([string]$Spec)
+    if ([string]::IsNullOrWhiteSpace($Spec)) { return @() }
+    $s = ([string]$Spec).Trim()
+    if ($s -match '^(HKCU|HKLM|HKCR|HKEY_CURRENT_USER|HKEY_LOCAL_MACHINE|HKEY_CLASSES_ROOT):?\\(.+)$') {
+        return @(Get-CnRegPSPaths -Hive $Matches[1] -SubPath $Matches[2])
+    }
+    return @()
+}
+
+function ConvertTo-CnPresenceRegPath {
+    param([string]$Spec)
+    $paths = @(Get-CnPresenceRegPaths -Spec $Spec)
+    if ($paths.Count -gt 0) { return [string]$paths[0] }
+    return ''
+}
+
+function Get-CnShortcutTarget {
+    param([string]$Path)
+    try {
+        $ws = New-Object -ComObject WScript.Shell
+        $sc = $ws.CreateShortcut($Path)
+        return [string]$sc.TargetPath
+    } catch { return '' }
+}
+
+function Get-CnVendorRulesConfig {
+    # 返回 @{ Vendors; Disabled; Mode('builtin'|'merge'|'replace'|'legacy'); Schema; Replace; ExtVendors; File; FileExists; Invalid }
+    param([string]$File = '')
+    if ([string]::IsNullOrWhiteSpace($File)) { $File = Get-CnVendorRulesFile }
+    $builtin = Get-CnVendorBuiltinConfig
+    $builtinVendors = @()
+    if ($null -ne $builtin -and $null -ne $builtin.vendors) { $builtinVendors = @($builtin.vendors | Where-Object { $null -ne $_ }) }
+    $ext = $null
+    $fileExists = $false
+    if (Test-Path -LiteralPath $File) {
+        $fileExists = $true
+        try { $ext = Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ext = $null }
+    }
+    if ($null -eq $ext) {
+        return @{ Vendors = $builtinVendors; Disabled = @(); Mode = 'builtin'; Schema = 0; Replace = $false; ExtVendors = @(); File = $File; FileExists = $fileExists; Invalid = $fileExists }
+    }
+    $schema = 1
+    if ($null -ne $ext.schema) { try { $schema = [int]$ext.schema } catch { $schema = 1 } }
+    $extVendors = @()
+    if ($null -ne $ext.vendors) { $extVendors = @($ext.vendors | Where-Object { $null -ne $_ }) }
+    if ($schema -lt 2) {
+        # schema 1 兼容：整体替换内置规则（旧语义，只读）
+        return @{ Vendors = $extVendors; Disabled = @(); Mode = 'legacy'; Schema = $schema; Replace = $true; ExtVendors = $extVendors; File = $File; FileExists = $true; Invalid = $false }
+    }
+    $replaceFlag = $false
+    if ($null -ne $ext.replace) { $replaceFlag = [bool]$ext.replace }
+    if ($replaceFlag) {
+        $active = @($extVendors | Where-Object { $_.disabled -ne $true })
+        return @{ Vendors = $active; Disabled = @(); Mode = 'replace'; Schema = $schema; Replace = $true; ExtVendors = $extVendors; File = $File; FileExists = $true; Invalid = $false }
+    }
+    $disabled = [System.Collections.Generic.List[string]]::new()
+    foreach ($d in @($ext.disabled)) {
+        if (-not $d) { continue }
+        $ds = [string]$d
+        if ($disabled -notcontains $ds) { [void]$disabled.Add($ds) }
+    }
+    $overrides = @{}
+    foreach ($ev in $extVendors) {
+        $id = [string]$ev.vendor
+        if (-not $id) { continue }
+        $overrides[$id.ToLowerInvariant()] = $ev
+        if ($ev.disabled -eq $true -and $disabled -notcontains $id) { [void]$disabled.Add($id) }
+    }
+    $merged = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($bv in $builtinVendors) {
+        $id = [string]$bv.vendor
+        if (-not $id) { continue }
+        $k = $id.ToLowerInvariant()
+        $seen[$k] = $true
+        if ($disabled -contains $id) { continue }
+        if ($overrides.ContainsKey($k)) { [void]$merged.Add($overrides[$k]) } else { [void]$merged.Add($bv) }
+    }
+    foreach ($ev in $extVendors) {
+        $k = ([string]$ev.vendor).ToLowerInvariant()
+        if (-not $k -or $seen.ContainsKey($k)) { continue }
+        if ($ev.disabled -eq $true) { continue }
+        [void]$merged.Add($ev)
+    }
+    return @{ Vendors = $merged.ToArray(); Disabled = $disabled.ToArray(); Mode = 'merge'; Schema = $schema; Replace = $false; ExtVendors = $extVendors; File = $File; FileExists = $true; Invalid = $false }
+}
+
+function Get-CnVendorRuleHit {
+    # 单条规则的命中判定（只读）；命中返回统一结构，不命中返回 $null。
+    # -Dedupe：扫描模式下去重（路径已被覆盖 / 同服务或协议已报过）。
+    param($Rule, [string]$Label, [switch]$Dedupe)
+    if ($null -eq $Rule) { return $null }
+    $kind = [string]$Rule.type
+    if (-not $kind) { return $null }
+    $sev = if ($Rule.severity) { [string]$Rule.severity } else { 'Medium' }
+    $note = if ($Rule.note) { [string]$Rule.note } else { '' }
+    $suffix = if ($note) { '——' + $note } else { '' }
+    switch ($kind) {
+        'folder' {
+            $path = Expand-SafePath -Path ([string]$Rule.path)
+            if (-not $path) { return $null }
+            if (-not (Test-Path -LiteralPath $path)) { return $null }
+            if ($Dedupe -and (Test-FindingPathCovered -Path $path)) { return $null }
+            $lastWrite = ''
+            try { $lastWrite = (Get-Item -LiteralPath $path).LastWriteTime.ToString('yyyy-MM-dd') } catch { $lastWrite = '' }
+            return @{
+                RemoveKind = 'RecycleDir'; RemoveData = @{ Path = $path }
+                Name = ('{0}: {1}' -f $Label, (Split-Path $path -Leaf))
+                Target = $path
+                Detail = ('应用已卸载后的残留目录' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；目录最后写入 ' + $lastWrite)
+                Severity = $sev; SizeMB = (Get-DirSizeMB -Path $path)
+            }
+        }
+        'file' {
+            $path = Expand-SafePath -Path ([string]$Rule.path)
+            if (-not $path) { return $null }
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+            $mb = 0.0
+            try { $mb = [math]::Round((Get-Item -LiteralPath $path).Length / 1MB, 2) } catch { $mb = 0.0 }
+            return @{
+                RemoveKind = 'RecycleFile'; RemoveData = @{ Path = $path }
+                Name = ('{0}: {1}' -f $Label, (Split-Path $path -Leaf))
+                Target = $path
+                Detail = ('应用已卸载后的残留文件' + $suffix)
+                Source = '在场判定: 卸载表与安装目录均未命中（规则命中残留文件）'
+                Severity = $sev; SizeMB = $mb
+            }
+        }
+        'shortcut' {
+            $path = Expand-SafePath -Path ([string]$Rule.path)
+            if (-not $path) { return $null }
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+            $tgt = Get-CnShortcutTarget -Path $path
+            if ([string]::IsNullOrWhiteSpace($tgt)) { return $null }
+            $expandedTgt = Expand-SafePath -Path $tgt
+            if (-not $expandedTgt) { return $null }
+            if (Test-Path -LiteralPath $expandedTgt) { return $null }   # 目标仍存在 = 快捷方式有效，不报
+            return @{
+                RemoveKind = 'RecycleFile'; RemoveData = @{ Path = $path }
+                Name = ('{0}: {1}' -f $Label, (Split-Path $path -Leaf))
+                Target = $path
+                Detail = ('应用已卸载后的残留快捷方式（目标已不存在：' + $tgt + '）' + $suffix)
+                Source = '在场判定: 卸载表与安装目录均未命中；快捷方式目标缺失'
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'registryKey' {
+            foreach ($psPath in @(Get-CnRegPSPaths -Hive ([string]$Rule.hive) -SubPath ([string]$Rule.path))) {
+                if (-not (Test-Path -LiteralPath $psPath)) { continue }
+                if ($Dedupe -and (Test-FindingPathCovered -Path $psPath)) { continue }
+                return @{
+                    RemoveKind = 'RegKey'; RemoveData = @{ PSPath = $psPath }
+                    Name = ('{0}: {1}' -f $Label, [string]$Rule.path)
+                    Target = $psPath
+                    Detail = ('应用已卸载后的残留注册表项' + $suffix)
+                    Source = '在场判定: 卸载表与安装目录均未命中（规则命中残留键）'
+                    Severity = $sev; SizeMB = 0
                 }
-                'registryKey' {
-                    $psPath = ('{0}:\{1}' -f [string]$r.hive, [string]$r.path)
-                    if (-not (Test-Path -LiteralPath $psPath)) { continue }
-                    if (Test-FindingPathCovered -Path $psPath) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: {1}' -f $label, [string]$r.path) -Target $psPath -Detail ('应用已卸载后的残留注册表项' + $suffix) -Severity $sev -RemoveKind 'RegKey' -RemoveData @{ PSPath = $psPath } -Source '在场判定: 卸载表与安装目录均未命中（规则命中残留键）'
+            }
+            return $null
+        }
+        'fileAssoc' {
+            $sub = ([string]$Rule.path).Trim().TrimStart('\')
+            if (-not $sub) { return $null }
+            if ($sub -notmatch '^(?i)Software\\Classes(\\|$)') { $sub = 'Software\Classes\' + $sub }
+            foreach ($psPath in @(Get-CnRegPSPaths -Hive ([string]$Rule.hive) -SubPath $sub)) {
+                if (-not (Test-Path -LiteralPath $psPath)) { continue }
+                if ($Dedupe -and (Test-FindingPathCovered -Path $psPath)) { continue }
+                return @{
+                    RemoveKind = 'RegKey'; RemoveData = @{ PSPath = $psPath }
+                    Name = ('{0}: 文件关联 {1}' -f $Label, [string]$Rule.path)
+                    Target = $psPath
+                    Detail = ('应用已卸载后的残留文件关联' + $suffix)
+                    Source = '在场判定: 卸载表与安装目录均未命中（规则命中文件关联键）'
+                    Severity = $sev; SizeMB = 0
                 }
-                'service' {
-                    $svcName = [string]$r.name
-                    if (-not $svcName) { continue }
-                    if (Test-CnRemoveDup -Kind 'Service' -Name $svcName) { continue }
-                    $svc = Get-CimInstance Win32_Service -Filter ("Name='" + $svcName + "'") -ErrorAction SilentlyContinue
-                    if ($null -eq $svc) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 服务 {1}' -f $label, $svcName) -Target ('服务 ' + $svcName) -Detail ('应用已卸载后残留的系统服务' + $suffix) -Severity $sev -RemoveKind 'Service' -RemoveData @{ Name = $svcName } -Source ('在场判定: 卸载表与安装目录均未命中；服务键仍存在: ' + $svcName)
+            }
+            return $null
+        }
+        'shellExt' {
+            foreach ($psPath in @(Get-CnRegPSPaths -Hive ([string]$Rule.hive) -SubPath ([string]$Rule.path))) {
+                if (-not (Test-Path -LiteralPath $psPath)) { continue }
+                if ($Dedupe -and (Test-FindingPathCovered -Path $psPath)) { continue }
+                return @{
+                    RemoveKind = 'RegKey'; RemoveData = @{ PSPath = $psPath }
+                    Name = ('{0}: 右键扩展 {1}' -f $Label, [string]$Rule.path)
+                    Target = $psPath
+                    Detail = ('应用已卸载后的残留右键扩展' + $suffix)
+                    Source = '在场判定: 卸载表与安装目录均未命中（规则命中 Shell 扩展键）'
+                    Severity = $sev; SizeMB = 0
                 }
-                'protocol' {
-                    $proto = [string]$r.name
-                    if (-not $proto) { continue }
-                    if (Test-CnRemoveDup -Kind 'ProtocolKey' -Name $proto) { continue }
-                    $present = (Test-Path ('HKCU:\Software\Classes\' + $proto)) -or (Test-Path ('HKLM:\Software\Classes\' + $proto))
-                    if (-not $present) { continue }
-                    Add-Finding -Category 'CnVendor' -Name ('{0}: 协议 {1}://' -f $label, $proto) -Target ('协议 ' + $proto) -Detail ('应用已卸载后残留的 URL 协议注册' + $suffix) -Severity $sev -RemoveKind 'ProtocolKey' -RemoveData @{ Name = $proto } -Source ('在场判定: 卸载表与安装目录均未命中；协议键仍存在: ' + $proto)
-                }
+            }
+            return $null
+        }
+        'service' {
+            $svcName = [string]$Rule.name
+            if (-not $svcName) { return $null }
+            if ($Dedupe -and (Test-CnRemoveDup -Kind 'Service' -Name $svcName)) { return $null }
+            $svc = $null
+            try { $svc = Get-CimInstance Win32_Service -Filter ("Name='" + ($svcName -replace "'", "''") + "'") -ErrorAction SilentlyContinue } catch { $svc = $null }
+            if ($null -eq $svc) { return $null }
+            return @{
+                RemoveKind = 'Service'; RemoveData = @{ Name = $svcName }
+                Name = ('{0}: 服务 {1}' -f $Label, $svcName)
+                Target = ('服务 ' + $svcName)
+                Detail = ('应用已卸载后残留的系统服务' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；服务键仍存在: ' + $svcName)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'protocol' {
+            $proto = [string]$Rule.name
+            if (-not $proto) { return $null }
+            if ($Dedupe -and (Test-CnRemoveDup -Kind 'ProtocolKey' -Name $proto)) { return $null }
+            $present = (Test-Path ('HKCU:\Software\Classes\' + $proto)) -or (Test-Path ('HKLM:\Software\Classes\' + $proto))
+            if (-not $present) { return $null }
+            return @{
+                RemoveKind = 'ProtocolKey'; RemoveData = @{ Name = $proto }
+                Name = ('{0}: 协议 {1}://' -f $Label, $proto)
+                Target = ('协议 ' + $proto)
+                Detail = ('应用已卸载后残留的 URL 协议注册' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；协议键仍存在: ' + $proto)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'firewallRule' {
+            $ruleName = [string]$Rule.name
+            if (-not $ruleName) { return $null }
+            $fw = $null
+            try { $fw = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop } catch { $fw = $null }
+            if ($null -eq $fw) { return $null }
+            $display = [string]$ruleName
+            try { if ($fw.DisplayName) { $display = [string]$fw.DisplayName } } catch { }
+            return @{
+                RemoveKind = 'Firewall'; RemoveData = @{ RuleName = $ruleName }
+                Name = ('{0}: 防火墙规则 {1}' -f $Label, $display)
+                Target = ('防火墙规则 ' + $ruleName)
+                Detail = ('应用已卸载后残留的防火墙规则' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；防火墙规则仍存在: ' + $ruleName)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'task' {
+            $taskName = [string]$Rule.name
+            if (-not $taskName) { return $null }
+            $taskPath = if ($Rule.path) { [string]$Rule.path } else { '\' }
+            if (-not $taskPath.StartsWith('\')) { $taskPath = '\' + $taskPath }
+            if (-not $taskPath.EndsWith('\')) { $taskPath = $taskPath + '\' }
+            $tk = $null
+            try { $tk = Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop } catch { $tk = $null }
+            if ($null -eq $tk) { return $null }
+            return @{
+                RemoveKind = 'Task'; RemoveData = @{ TaskPath = $taskPath; TaskName = $taskName }
+                Name = ('{0}: 计划任务 {1}' -f $Label, $taskName)
+                Target = ('计划任务 ' + $taskPath + $taskName)
+                Detail = ('应用已卸载后残留的计划任务' + $suffix)
+                Source = ('在场判定: 卸载表与安装目录均未命中；计划任务仍存在: ' + $taskPath + $taskName)
+                Severity = $sev; SizeMB = 0
+            }
+        }
+        'envVar' {
+            $valName = [string]$Rule.name
+            if (-not $valName) { return $null }
+            $hive = ([string]$Rule.hive).ToUpperInvariant()
+            $psPath = if ($hive -eq 'HKLM' -or $hive -eq 'HKEY_LOCAL_MACHINE') { 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'HKCU:\Environment' }
+            $val = $null
+            try { $val = (Get-ItemProperty -Path $psPath -Name $valName -ErrorAction Stop).$valName } catch { $val = $null }
+            if ($null -eq $val) { return $null }
+            $valStr = [string]$val
+            if ([string]::IsNullOrWhiteSpace($valStr)) { return $null }
+            if ($valStr -notmatch '[\\/]') { return $null }      # 非路径型变量不按残留处理
+            $expandedVal = Expand-SafePath -Path $valStr
+            if (-not $expandedVal) { return $null }
+            if (Test-Path -LiteralPath $expandedVal) { return $null }
+            return @{
+                RemoveKind = 'RegValue'; RemoveData = @{ PSPath = $psPath; Value = $valName }
+                Name = ('{0}: 环境变量 {1}' -f $Label, $valName)
+                Target = ($psPath + ' :: ' + $valName)
+                Detail = ('应用已卸载后残留的环境变量（指向不存在的路径：' + $valStr + '）' + $suffix)
+                Source = '在场判定: 卸载表与安装目录均未命中；环境变量值路径缺失'
+                Severity = $sev; SizeMB = 0
             }
         }
     }
+    return $null
+}
+
+function Get-CnVendorRuleTargetText {
+    # 单条规则目标的可读描述（试跑逐条反馈用）
+    param($Rule)
+    if ($null -eq $Rule) { return '' }
+    $kind = [string]$Rule.type
+    $hive = [string]$Rule.hive
+    $path = [string]$Rule.path
+    $name = [string]$Rule.name
+    switch ($kind) {
+        'registryKey' { if ($hive -and $path) { return ($hive + '\' + $path) } return ($hive + $path) }
+        'fileAssoc' { if ($hive -and $path) { return ($hive + '\' + $path) } return ($hive + $path) }
+        'shellExt' { if ($hive -and $path) { return ($hive + '\' + $path) } return ($hive + $path) }
+        'envVar' { if ($hive -and $name) { return ($hive + ' :: ' + $name) } return $name }
+        'task' {
+            $tp = if ($path) { $path } else { '\' }
+            if (-not $tp.StartsWith('\')) { $tp = '\' + $tp }
+            if (-not $tp.EndsWith('\')) { $tp = $tp + '\' }
+            return ($tp + $name)
+        }
+        'service' { return $name }
+        'protocol' { return $name }
+        'firewallRule' { return $name }
+    }
+    if ($path) { return $path }
+    return $name
+}
+
+function Invoke-CnVendorRuleTest {
+    # 规则试跑（只读）：不写 findings、不改系统；返回在场判定 + 逐条规则命中/未命中结果 + 命中项
+    param($Vendor, [string]$Label = '')
+    if ($null -eq $Vendor) { return $null }
+    if (-not $Label) { $Label = if ($Vendor.display) { [string]$Vendor.display } else { [string]$Vendor.vendor } }
+    $present = Test-CnVendorPresent -Vendor $Vendor
+    $hits = [System.Collections.Generic.List[object]]::new()
+    $results = [System.Collections.Generic.List[object]]::new()
+    $idx = 0
+    foreach ($r in @($Vendor.rules)) {
+        if ($null -eq $r) { continue }
+        $idx++
+        $hit = $null
+        try { $hit = Get-CnVendorRuleHit -Rule $r -Label $Label } catch { $hit = $null }
+        $isHit = ($null -ne $hit)
+        $sev = if ($r.severity) { [string]$r.severity } else { 'Medium' }
+        $rr = [pscustomobject]@{
+            Index = $idx
+            Type = [string]$r.type
+            Target = (Get-CnVendorRuleTargetText -Rule $r)
+            Severity = $sev
+            Hit = $isHit
+            HitName = ''
+            HitTarget = ''
+            SizeMB = 0.0
+        }
+        if ($isHit) {
+            $rr.HitName = [string]$hit.Name
+            $rr.HitTarget = [string]$hit.Target
+            $rr.SizeMB = [double]$hit.SizeMB
+            if (-not $present) {
+                [void]$hits.Add([pscustomobject]@{
+                    Type = [string]$r.type
+                    Name = [string]$hit.Name
+                    Target = [string]$hit.Target
+                    Severity = [string]$hit.Severity
+                    RemoveKind = [string]$hit.RemoveKind
+                    SizeMB = [double]$hit.SizeMB
+                    Detail = [string]$hit.Detail
+                })
+            }
+        }
+        [void]$results.Add($rr)
+    }
+    return [pscustomobject]@{ Vendor = [string]$Vendor.vendor; Label = $Label; Present = $present; Hits = $hits.ToArray(); RuleResults = $results.ToArray(); RuleCount = $idx }
 }

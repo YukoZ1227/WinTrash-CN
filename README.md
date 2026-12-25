@@ -65,7 +65,7 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 
 ## 界面与操作
 
-WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与恢复 / 忽略列表 / 报告与导出 / 一键体检 / 快照与回滚 / 自动扫描 / 设置**。表格支持逐行勾选，右侧实时显示清理影响面与溯源依据。
+WPF 图形界面包含 10 个视图：**扫描结果 / 清理任务 / 备份与恢复 / 忽略列表 / 规则 / 报告与导出 / 一键体检 / 快照与回滚 / 自动扫描 / 设置**。表格支持逐行勾选，右侧实时显示清理影响面与溯源依据；扫描结果可按类别 / 严重度 / 厂商筛选。
 
 <details>
 <summary>查看控制台交互与报告截图</summary>
@@ -172,6 +172,34 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 
 **防误删判定**：卸载表查不到 **且** 安装目录不存在，才报告残留。路径解析采用「环境变量 → 已知文件夹 API → 系统默认根」三级回退，解析失败即跳过，避免产生假路径。
 
+### 规则编辑器（schema v2）
+
+GUI 第 10 个视图「**规则**」可在界面里维护 `wintrash.cn-rules.json`：
+
+- 左列：内置厂商（只读）+ 自定义 / 覆盖 / 已禁用项；右列：厂商 ID、显示名、在场判定（`namePatterns` / `folders` / `registryKeys`）与规则表（类型 / Hive / 路径 / 名称 / 严重度 / 备注）。
+- 按钮：保存 / 试跑（只读，不写扫描结果、不落盘）/ 转为 v2 / 重新载入 / 新建厂商 / 复制为自定义 / 删除（内置为确认后禁用）/ 启用·禁用 / 增删规则行。
+- **schema 2 = 与内置合并**：同名厂商覆盖内置、新厂商追加、`disabled` 数组（或厂商对象 `disabled: true`）禁用内置；保存只写自定义 / 覆盖 / 禁用部分，未编辑的内置项不写盘；需要整份替换可显式写 `"replace": true`。
+- **schema 1 只读兼容**：旧「整体替换」文件按旧语义加载，编辑器只读展示并提供「转为 v2」。
+- **11 种规则类型**：`folder` / `file` / `registryKey` / `service` / `protocol` / `shortcut` / `envVar` / `firewallRule` / `task` / `fileAssoc` / `shellExt`；`presence.registryKeys` 任一键存在即视为仍安装（跳过清理）。
+- 保存前校验厂商 ID、`namePatterns` 正则、`registryKeys` 前缀（`HKCU\` / `HKLM\` / `HKCR\`）、规则必填项与严重度，先写临时文件再原子替换。
+
+### 定向厂商清理（只读报告）
+
+- CLI：`.\WinTrash.ps1 -Language zh -Action vendor -Name 微信`。按厂商 ID、显示名、`namePatterns`（字面片段 + 正则）与规则路径 / 名称匹配；只读报告在场判定与命中项（类型 / 名称 / 目标 / 严重度 / 体积），不清理、不写报告与扫描历史。
+- GUI：扫描结果工具栏严重度下拉旁新增「厂商」下拉，仅列出当前结果里出现的厂商，可与其他筛选叠加；每次新扫描重置为「全部厂商」。
+
+### 启动项安全审计（只读、按需）
+
+- 入口：GUI「一键体检」视图的「运行安全审计」按钮，或 CLI `.\WinTrash.ps1 -Action audit`（`-Action health` 末尾也会追加同一段报告）。
+- 范围：`Run` / `RunOnce`（HKLM / HKCU，含 WOW6432Node）、当前用户 + 公共启动文件夹 `.lnk`、`Win32_Service`、计划任务全部 Action。
+- 8 个风险标签：`UserWritable`（可执行文件在 TEMP / APPDATA / 下载 / 回收站）、`SuspiciousCommand`（`-EncodedCommand` / `-WindowStyle Hidden` / `-ExecutionPolicy Bypass` / `FromBase64String`）、`SystemServiceUserDir`（SYSTEM 服务指向用户可写目录）、`DoubleExtension`、`Hidden`、`RandomName`、`BadSignature`、`SignatureUnchecked`。
+- 签名校验只查不在系统目录 / Program Files 且真实存在的 exe（按 exe 去重，总预算 4 秒，超时标「未校验」，不联网做吊销检查）。**只作提示，不提供一键删除**，不替代杀毒软件。
+
+### 备份治理
+
+- 「备份与恢复」视图顶部显示批次数 / 归档数 / 占用 / 保留策略；默认保留**最近 5 份且 30 天内**（任一满足即保留），可在脚本同目录 `wintrash.gui.json` 手改 `"BackupKeep"` / `"BackupDays"`。超出策略的批次只标记「建议清理」，**绝不自动删除**。
+- 可把旧批次「归档为 zip」（`WinTrashBackups\<批次名>.zip`，校验条目数等于原文件数后才删除原目录）；可单批删除（二次确认走回收站）；可「导出迁移包」（`WinTrashBackups\WinTrashMigrate_<时间>.zip`，含快照与配置文件，默认不含备份，勾选「同时包含备份」才含；只导出不导入）。
+
 ### 浏览器扩展残留
 
 - **Chromium 系**：浏览器整体残留（高危）、孤儿扩展目录（高危）、扩展关联数据（中危）、幽灵登记（中危，只报告不改配置）、旧版本堆积（提示）。
@@ -205,6 +233,10 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 .\WinTrash.ps1 -Action health
 .\WinTrash.ps1 -Action snapshot
 .\WinTrash.ps1 -Action schedule
+
+# 定向查看某厂商残留（只读报告）/ 启动项安全审计（只读）
+.\WinTrash.ps1 -Language zh -Action vendor -Name 微信
+.\WinTrash.ps1 -Language zh -Action audit
 ```
 
 ### 常用参数
@@ -216,6 +248,7 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 | `-Action` | 见下方折叠表 | 跳过菜单直接执行 |
 | `-Quiet` | 开关 | 仅配 `-Action scan`，stdout 仅输出 JSON |
 | `-QuietPath` | 文件路径 | 静默模式额外落盘 JSON |
+| `-Name` | 关键字 | 仅配 `-Action vendor`：厂商 ID / 显示名 / 名称模式片段或正则 / 规则路径关键字 |
 | `-ScanOtherUsers` | 开关 | 扫描其他用户配置文件（需管理员） |
 | `-NoGui` | 开关 | 进入控制台菜单 |
 
@@ -226,7 +259,9 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 |---|---|
 | `scan` | 全量只读扫描 + HTML 报告；配 `-Quiet` 仅输出 JSON |
 | `gui` | 打开 WPF 图形界面（默认入口） |
-| `health` | 一键体检：基础清理 / 深度清理 / 安全审计三步分组 |
+| `health` | 一键体检：基础清理 / 深度清理 / 安全审计三步分组；末尾追加启动项安全审计报告 |
+| `audit` | 启动项安全审计（只读）：Run/RunOnce、启动文件夹、服务、计划任务的风险标签与命令行 |
+| `vendor` | 定向厂商清理（只读报告）：配 `-Name <关键字>` 匹配厂商并列出命中项 |
 | `snapshot` | 快照对比与整批回滚中心 |
 | `clean` | 扫描 → 勾选 → 备份后清理 |
 | `clean-resume` | 提权后接续上次勾选（内部使用） |
@@ -244,33 +279,45 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 </details>
 
 <details>
-<summary>自定义国产软件规则（wintrash.cn-rules.json）</summary>
+<summary>自定义国产软件规则（wintrash.cn-rules.json，schema v2 与内置合并）</summary>
 
-将 `wintrash.cn-rules.json` 放在脚本同目录即可覆盖内置规则：
+将 `wintrash.cn-rules.json` 放在脚本同目录即可**与内置 45 家规则合并**（也可在 GUI「规则」视图里编辑保存）：
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
+  "disabled": ["QQ"],
   "vendors": [
     {
       "vendor": "MyApp",
       "display": "我的软件",
       "presence": {
         "namePatterns": ["我的软件", "MyApp"],
-        "folders": ["%ProgramFiles%\\MyApp"]
+        "folders": ["%ProgramFiles%\\MyApp"],
+        "registryKeys": ["HKCU\\Software\\MyApp"]
       },
       "rules": [
         { "type": "folder", "path": "%APPDATA%\\MyApp", "severity": "High" },
+        { "type": "file", "path": "%LOCALAPPDATA%\\MyApp\\cache.dat", "severity": "Medium" },
         { "type": "registryKey", "hive": "HKCU", "path": "Software\\MyApp", "severity": "High" },
         { "type": "service", "name": "MyAppService", "severity": "High" },
-        { "type": "protocol", "name": "myapp", "severity": "Medium" }
+        { "type": "protocol", "name": "myapp", "severity": "Medium" },
+        { "type": "shortcut", "path": "%USERPROFILE%\\Desktop\\MyApp.lnk", "severity": "Medium" },
+        { "type": "envVar", "hive": "HKCU", "name": "MYAPP_HOME", "severity": "Low" },
+        { "type": "firewallRule", "name": "MyApp Rule", "severity": "Medium" },
+        { "type": "task", "name": "MyAppUpdate", "path": "\\MyApp\\", "severity": "Medium" },
+        { "type": "fileAssoc", "hive": "HKCU", "path": "Software\\Classes\\myapp.file", "severity": "Low" },
+        { "type": "shellExt", "hive": "HKLM", "path": "Software\\Classes\\*\\shell\\MyApp", "severity": "Medium" }
       ]
     }
   ]
 }
 ```
 
-字段：`presence` 为安装判定；`rules[].type` 支持 `folder` / `registryKey` / `service` / `protocol`；`severity` 为 `High` / `Medium` / `Info`。
+- `presence` 为安装判定：任一 `namePatterns`（正则）命中已装软件、任一 `folders` 存在、或任一 `registryKeys`（`HKCU\` / `HKLM\` / `HKCR\` 开头）存在，即视为**仍安装**并跳过该厂商的清理规则。
+- 同名厂商覆盖内置、新厂商追加、`disabled` 数组（或厂商对象 `"disabled": true`）禁用内置；保存只写自定义 / 覆盖 / 禁用部分。需要整份替换时显式写 `"replace": true`。
+- 旧 `schema: 1` 文件继续按旧「整体替换」语义只读兼容，可在 GUI「规则」视图点「转为 v2」。
+- `rules[].type` 支持 `folder` / `file` / `registryKey` / `service` / `protocol` / `shortcut` / `envVar` / `firewallRule` / `task` / `fileAssoc` / `shellExt`；`severity` 为 `High` / `Medium` / `Info`；`hive` 为 `HKLM` / `HKCU` / `HKCR`。
 
 </details>
 
@@ -279,11 +326,14 @@ WPF 图形界面包含 9 个视图：**扫描结果 / 清理任务 / 备份与�
 | 文件 / 目录 | 说明 |
 |---|---|
 | `wintrash-report_<时间>.html` | 扫描报告（分类统计 + 逐条溯源） |
-| `WinTrashBackups\<时间戳>\` | 清理备份与日志 |
+| `WinTrashBackups\<时间戳>\` | 清理备份与日志；可「归档为 zip」为 `WinTrashBackups\<时间戳>.zip` |
+| `WinTrashBackups\WinTrashMigrate_<时间>.zip` | 迁移包（快照 + 配置文件，可选含备份；只导出不导入） |
+| `WinTrashSnapshots\` | 清理前后系统状态快照（快照对比与整批回滚） |
 | `ScanHistory\scan_<时间>.json` | 扫描快照（用于前后对比） |
 | `wintrash.ignore.json` | 永久忽略列表 |
-| `wintrash.cn-rules.json` | 可选自定义国产软件规则 |
+| `wintrash.cn-rules.json` | 可选自定义国产软件规则（schema 2 合并 / schema 1 只读兼容） |
 | `wintrash.schedule.json` | 自动扫描计划配置 |
+| `wintrash.gui.json` | GUI 偏好（窗口、筛选、还原点勾选、`BackupKeep` / `BackupDays` 保留策略） |
 
 ---
 
