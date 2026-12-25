@@ -241,7 +241,7 @@ try {
     . $tmp
 } finally {
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-    Remove-Item Env:/WINTRASH_TEST -ErrorAction SilentlyContinue
+    [System.Environment]::SetEnvironmentVariable('WINTRASH_TEST', $null)
 }
 
 $total = $script:HarnessResults.Count

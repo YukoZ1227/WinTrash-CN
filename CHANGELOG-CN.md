@@ -2,6 +2,48 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.9.2] - 2026-12-25
+
+战略投入三项：**M1 C 盘空间分析**、**M3 UWP / Appx 孤儿目录审计**、**M9 体检评分与趋势**。三项均按需触发，默认全量扫描仍只跑原有 22 个模块，耗时与 v1.9.1 持平；新模块只读统计或必须走既有人工确认 / 备份 / 回收站流程，不联网、不一键全清、不自动删除启动项或 Appx 包。M11 扫描并行化顺延。
+
+### 新增
+
+- **M1 空间分析（`src/70-extras/space.ps1`）**
+  - CLI 新增 `-Action space`（只读报告），GUI 侧栏新增第 11 个视图「空间分析」。
+  - 按需后台统计 9 类缓存占用：用户 Temp、Windows Temp、CrashDumps / WER、Windows Update 缓存、传递优化、缩略图 / 图标缓存、CBS 日志、Prefetch、休眠文件 / Windows.old / WER（仅提示）；并列出最大文件 Top 20。
+  - 10 秒共享时间预算 + 每类文件数上限，超预算即停止并标注「部分统计结果」；实测本机约 4.94 s。
+  - 仅用户 Temp / Windows Temp / CrashDumps 中超过 24 小时的文件可勾选，且必须走既有确认面板、备份与回收站流程（`Remove-SelectedFindings`），无「一键全清」。
+- **M3 UWP / Appx 孤儿目录审计（`src/40-scan/Appx.ps1`）**
+  - 按需模块，不进入 `$scanModules`；CLI 新增 `-Action appx`，GUI「一键体检」页新增「Appx 孤儿目录审计」按钮与结果面板。
+  - 管理员自动 `Get-AppxPackage -AllUsers`；非管理员降级为当前用户并明确标注；枚举失败逐项跳过并降级，不中断。
+  - `Microsoft.*` / `Windows.*` / `MicrosoftWindows.*` 系统包白名单；对账 `%LOCALAPPDATA%\Packages\<PackageFamilyName>` 列出孤儿目录；发现 `.vhdx` 仅提示（可能是 WSL 数据）。
+  - 全程只读，GUI 仅提供「打开目录」以便自行核对，不提供删除 Appx 包或目录的操作。
+- **M9 体检评分、趋势与战报（`src/70-extras/health.ps1`、`src/30-core/findings.ps1`）**
+  - 0–100 清洁度评分 + 等级（A/B/C/D）+ 扣分明细，权重公开可解释：安全审计类 -3/项（上限 25）、其他高危 -2/项（上限 30）、其他中危 -1/项（上限 15）、残留 >500 MB 每 500 MB -2（上限 10）、可清理项 >20 每 5 条 -1（上限 10）。
+  - `ScanHistory\scan_*.json` 扩展 `Count` / `SizeMB` / `High` / `Score` 字段并兼容旧文件（旧文件标「旧格式」）；GUI 扫描也写历史；体检页与 `-Action health` 末尾展示最近 12 次趋势。
+  - 清理战报按 `cleanup.log` 汇总累计批次数、成功与失败项数，**不估算释放体积**（回收站与重复清理会让体积相加失真）。
+- **7 种语言文案**：i18n 追加 55 键（M1 / M3 / M9，含 9 类占空间位置的用户可读名称与条目格式），GuiText 追加 32 键（空间分析视图 / Appx 面板，含勾选框下方白话说明与「开始分析 / 重新分析」动态按钮），7 语言键集一致（GuiText 301、i18n 287）。
+
+### 变更
+
+- 版本号升至 1.9.2（`VERSION`、`src/00-header.ps1`）；`build/manifest.json` 新增 `src/40-scan/Appx.ps1` 与 `src/70-extras/space.ps1`。
+- `Save-ScanHistoryAndDiff` 增 `-Silent` / `-Root` 参数（GUI 后台静默写历史、便于隔离测试），清理历史时先收集再逐项删除，避免空管道删除报错。
+- `Show-GuiConfirm` 支持 `-Items` 注入，`Confirm-GuiClean` 支持空间分析定向清理队列，复用既有确认、备份与回收站管线；`Update-GuiQueue` 处理 `space-done` / `space-error` / `appx-done` / `appx-error`。
+- 文档：`docs/发布说明-v1.9.2.md` 新增；`docs/设计文档.md` 升 v1.3；README 同步新动作与视图。
+
+### 修复（验收反馈）
+
+- 空间分析全部文案改为面向普通用户的白话，7 语言同步：三个勾选框由「用户 Temp / Windows Temp / CrashDumps」改为「我的软件临时文件 / Windows 系统临时文件 / 程序崩溃记录」，并在勾选框下方新增一句说明（只处理 24 小时前旧文件、跳过正在使用的文件、清理前再次确认）。
+- 视图标题、介绍、按钮、空态、摘要、分区标题、免责声明与确认弹窗去掉「只读统计 / 10 秒预算 / Top 20 / 一键全清」等术语；首次进入按钮显示「开始分析」，分析后才显示「重新分析」。
+- 9 类占空间位置名称、类别卡片里的文件数/可清理数、最大文件列表里的类别标签全部本地化（新增 `Get-SpaceCategoryLabel` 与 `i18n.SpaceCat*`，CLI 与 GUI 同步）；`Get-SpaceAnalysis` / `Get-SpaceCleanableFindings` 支持 `-L` 语言表，清理确认面板中的文件来源名称跟随界面语言。
+
+### 验证
+
+- 单测：minipester `total=226 passed=226 failed=0`（原有 189 条 + v1.9.2 新增 37 条：9 类缓存 / 24h 过滤 / TopN / 预算截断 / RecycleFile 生成 / 白话文案与分类本地化、Appx 白名单 / vhdx / 孤儿对账 / 只读、评分权重与上限 / 旧格式历史兼容 / 12 次上限 / 战报不估算体积 / GUI 与 CLI 接线 / 7 语言键）。
+- 合并产物 `WinTrash.ps1` AST 解析 0 错误；XAML XML 合法且 188 个引用控件全部存在；7 语言键集一致。
+- CLI 冒烟：`-Action space`（9 类缓存、Top 20、本机 4.94 s）与 `-Action appx`（171 包 / 第三方 32 / 白名单 139 / 孤儿 15、非管理员降级提示、1.27 s）均正常。
+- 未验证：真实桌面 GUI 逐项点击与 UAC 提权后后台任务、exe 重新打包、大批量空间清理（>3000 文件）实测；git 提交 / 打 tag / 上传与 exe 打包由用户手动完成。
+
 ## [1.9.1] - 2026-12-24
 
 阶段 v1.9.1 拓展包：规则编辑器 + schema v2（S5）、启动项安全审计（M2）、备份治理（M8）、定向厂商清理（M10）。四项均按「只读报告 / 用户确认 / 不自动删除」原则落地；默认全量扫描仍只跑原有 22 个模块，耗时与 v1.9.0 持平。

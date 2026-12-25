@@ -118,40 +118,58 @@ function Add-ToIgnoreList {
 
 function Save-ScanHistoryAndDiff {
     # Lưu snapshot lần quét này + so sánh với lần trước (mục mới / mục biến mất)
-    param([hashtable]$L)
-    $histDir = Join-Path $PSScriptRoot 'ScanHistory'
+    # [M9] mở rộng Count / SizeMB / High / Score cho xu hướng; vẫn đọc được file cũ chỉ có Ids
+    param([hashtable]$L, [switch]$Silent, [string]$Root = $null)
+    $histDir = if ($Root) { $Root } else { Join-Path $PSScriptRoot 'ScanHistory' }
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $currentIds = @($script:findings | ForEach-Object { Get-FindingId $_ })
 
     $prevFile = Get-ChildItem -LiteralPath $histDir -Filter 'scan_*.json' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First 1
-    if ($prevFile) {
-        try {
-            $prev = Get-Content -LiteralPath $prevFile.FullName -Raw | ConvertFrom-Json
-            $prevIds = @($prev.Ids)
-            $newIds = @($currentIds | Where-Object { $prevIds -notcontains $_ })
-            $goneCount = @($prevIds | Where-Object { $currentIds -notcontains $_ }).Count
+    if (-not $Silent) {
+        if ($prevFile) {
+            try {
+                $prev = Get-Content -LiteralPath $prevFile.FullName -Raw | ConvertFrom-Json
+                $prevIds = @($prev.Ids)
+                $newIds = @($currentIds | Where-Object { $prevIds -notcontains $_ })
+                $goneCount = @($prevIds | Where-Object { $currentIds -notcontains $_ }).Count
+                Write-Host ''
+                $prevDate = [string]$prev.Date
+                Write-C ($L.DiffNew -f $prevDate, $newIds.Count, $goneCount) -Color $(if ($newIds.Count -gt 0) { 'Yellow' } else { 'Green' })
+                Write-Host ''
+                foreach ($newId in ($newIds | Select-Object -First 10)) {
+                    Write-Host ("    + {0}" -f $newId) -ForegroundColor DarkYellow
+                }
+                if ($newIds.Count -gt 10) { Write-Host ("    ... 还有 {0} 项" -f ($newIds.Count - 10)) -ForegroundColor DarkGray }
+            } catch {}
+        } else {
             Write-Host ''
-            $prevDate = [string]$prev.Date
-            Write-C ($L.DiffNew -f $prevDate, $newIds.Count, $goneCount) -Color $(if ($newIds.Count -gt 0) { 'Yellow' } else { 'Green' })
+            Write-C $L.DiffFirst -Color DarkGray
             Write-Host ''
-            foreach ($newId in ($newIds | Select-Object -First 10)) {
-                Write-Host ("    + {0}" -f $newId) -ForegroundColor DarkYellow
-            }
-            if ($newIds.Count -gt 10) { Write-Host ("    ... 还有 {0} 项" -f ($newIds.Count - 10)) -ForegroundColor DarkGray }
-        } catch {}
-    } else {
-        Write-Host ''
-        Write-C $L.DiffFirst -Color DarkGray
-        Write-Host ''
+        }
     }
 
-    $snapshot = @{ Date = (Get-Date -Format 'yyyy-MM-dd HH:mm'); Ids = $currentIds }
+    $score = 0
+    try { $score = [int](Get-HealthScore -Items @($script:findings)).Score } catch { $score = 0 }
+    $size = 0.0
+    $high = 0
+    foreach ($f in @($script:findings)) {
+        $size += [double]$f.SizeMB
+        if ([string]$f.Severity -eq 'High') { $high++ }
+    }
+    $snapshot = @{
+        Date = (Get-Date -Format 'yyyy-MM-dd HH:mm')
+        Ids = $currentIds
+        Count = $currentIds.Count
+        SizeMB = [math]::Round($size, 1)
+        High = $high
+        Score = $score
+    }
     $snapFile = Join-Path $histDir ("scan_{0}.json" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
     $snapshot | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $snapFile -Encoding UTF8
     # Giữ tối đa 12 bản gần nhất
-    Get-ChildItem -LiteralPath $histDir -Filter 'scan_*.json' | Sort-Object Name -Descending |
-        Select-Object -Skip 12 | Remove-Item -Force -ErrorAction SilentlyContinue
+    $oldFiles = @(Get-ChildItem -LiteralPath $histDir -Filter 'scan_*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -Skip 12)
+    foreach ($of in $oldFiles) { Remove-Item -LiteralPath $of.FullName -Force -ErrorAction SilentlyContinue }
 }
 
 function Add-Finding {

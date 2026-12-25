@@ -247,6 +247,11 @@ function Invoke-FlowCleanResume {
 function Invoke-FlowHealth {
     param([hashtable]$L)
     # [C2] 一键体检：基础清理 -> 深度清理 -> 安全审计（CLI 等价入口，GUI 为主）
+    # [M9] 末尾追加 0-100 评分卡 / 扣分明细 / 最近 12 次趋势 / 清理战报
+    $finishReport = {
+        Show-StartupAuditReport -L $L
+        Show-HealthScoreReport -L $L
+    }
     if ($script:ScanOtherUsers) { Request-MultiUserScan -L $L -Auto } else { Request-MultiUserScan -L $L }
     Invoke-AllScans -L $L
     $report = @(Get-HealthReport -Items @($script:findings))
@@ -265,8 +270,8 @@ function Invoke-FlowHealth {
         }
     }
     Write-Host ''
-    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
-    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
+    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; Write-Host ''; & $finishReport; return }
+    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; Write-Host ''; & $finishReport; return }
     foreach ($rep in $report) {
         if (-not [bool]$rep.Cleanable) { continue }
         $targets = @(@($rep.Items) | Where-Object { [string]$_.RemoveKind -ne 'None' })
@@ -277,7 +282,7 @@ function Invoke-FlowHealth {
     }
     Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
     Write-Host ''
-    Show-StartupAuditReport -L $L
+    & $finishReport
 }
 
 # ──────────────────────────── [M10] 定向厂商清理（只读报告） ────────────────────────────

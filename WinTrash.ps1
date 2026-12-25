@@ -36,7 +36,8 @@
 .PARAMETER Action
     Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
     install-devradar | install-claudefy | health | snapshot | export | ignore-manage |
-    vendor (định hướng nhà cung cấp, chỉ đọc) | audit (kiểm tra mục tự khởi động, chỉ đọc)
+    vendor (định hướng nhà cung cấp, chỉ đọc) | audit (kiểm tra mục tự khởi động, chỉ đọc) |
+    space (phân tích dung lượng 9 nhóm cache + Top 20, chỉ đọc) | appx (kiểm tra UWP/Appx, chỉ đọc)
 
 .PARAMETER Name
     Chỉ dùng với -Action vendor: từ khoá nhà cung cấp (ID / tên hiển thị / mẫu tên hiện diện).
@@ -79,7 +80,7 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit', 'space', 'appx')]
     [string]$Action,
     [switch]$Quiet,
     [string]$QuietPath,
@@ -96,7 +97,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.1'
+$script:WinTrashVersion = [version]'1.9.2'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
@@ -336,6 +337,61 @@ $i18n = @{
         AuditTagRandomName = 'Tên tệp có vẻ ngẫu nhiên'
         AuditTagBadSignature = 'Không có chữ ký số hợp lệ'
         AuditTagSignatureUnchecked = 'Chưa kiểm chữ ký (vượt ngân sách thời gian)'
+        MenuSpace = 'Xem chỗ nào chiếm dung lượng trên ổ C: (chỉ xem, không tự xóa)'
+        MenuAppx = 'Kiểm tra thư mục mồ côi UWP / Appx (chỉ đọc)'
+        SpaceTitle = 'Phân tích dung lượng ổ C: (chỉ xem dung lượng, không tự xóa)'
+        SpaceSummary = 'Đã kiểm tra {0} vị trí, tổng khoảng {1:N1} MB; trong đó {2:N1} MB ({3} tệp không đụng đến quá {4} giờ) có thể chọn dọn. Mất {5:N1} giây.'
+        SpaceTruncated = 'Đã dừng sớm để bạn không phải chờ lâu; dưới đây là kết quả tìm được.'
+        SpaceHintOnly = 'Chỉ nhắc nhở'
+        SpaceCleanable = 'Có thể chọn dọn'
+        SpaceReadOnly = 'Chỉ xem dung lượng'
+        SpaceTopTitle = '20 tệp lớn nhất'
+        SpaceTopEmpty = 'Không tìm thấy tệp lớn.'
+        SpaceDisclaimer = 'Chỉ được chọn tệp cũ trên 24 giờ trong Tệp tạm của ứng dụng của tôi / Tệp tạm của Windows / Bản ghi ứng dụng bị lỗi trong mục Phân tích dung lượng, rồi đi qua xác nhận / sao lưu / Thùng rác hiện có.'
+        SpaceBusy = 'Đang kiểm tra các vị trí chiếm dung lượng trên ổ C:...'
+        SpaceCatUserTemp = 'Tệp tạm của ứng dụng của tôi'
+        SpaceCatWindowsTemp = 'Tệp tạm của Windows'
+        SpaceCatCrashDumps = 'Bản ghi ứng dụng bị lỗi'
+        SpaceCatWinUpdate = 'Tệp tải về của Windows Update'
+        SpaceCatDeliveryOpt = 'Bộ nhớ chia sẻ của Windows Update'
+        SpaceCatThumbCache = 'Ảnh thu nhỏ của hình ảnh và biểu tượng'
+        SpaceCatCbsLogs = 'Nhật ký cài đặt Windows'
+        SpaceCatPrefetch = 'Bản ghi khởi chạy ứng dụng'
+        SpaceCatSysHints = 'Tệp ngủ đông và bản sao Windows cũ'
+        SpaceCatFiles = '{0:N1} MB · {1} tệp'
+        SpaceCatOldFiles = 'Có thể dọn: {0} tệp cũ / {1:N1} MB'
+        SpaceTopLine = '{0,2}. {1,9:N1} MB  [{2}]  {3}'
+        AppxTitle = 'Kiểm tra thư mục mồ côi UWP / Appx (chỉ đọc)'
+        AppxSummary = '{0} · {1} gói · {2} bên thứ ba · {3} danh sách trắng · {4} thư mục mồ côi · {5:N2} s'
+        AppxScopeAll = 'Tất cả người dùng (-AllUsers)'
+        AppxScopeUser = 'Người dùng hiện tại'
+        AppxDegradedAdmin = 'Không phải Administrator: đã hạ xuống phạm vi người dùng hiện tại.'
+        AppxDegradedFail = 'Liệt kê tất cả người dùng thất bại: đã hạ xuống phạm vi người dùng hiện tại.'
+        AppxThirdPartyTitle = 'Gói bên thứ ba (trừ Microsoft.* / Windows.*)'
+        AppxNone = 'Không có gói Appx bên thứ ba.'
+        AppxVhdxHint = 'Tìm thấy .vhdx: chỉ gợi ý, không xóa (có thể là dữ liệu WSL).'
+        AppxOrphanTitle = 'Thư mục gói mồ côi (đối chiếu %LOCALAPPDATA%\Packages)'
+        AppxOrphanNone = 'Không có thư mục gói mồ côi.'
+        AppxDisclaimer = 'Chỉ đọc tuyệt đối: không xóa gói hay thư mục; GUI chỉ mở thư mục để tự kiểm tra.'
+        AppxBusy = 'Đang liệt kê gói Appx và thư mục mồ côi...'
+        HealthScoreTitle = 'Điểm sạch (0–100, trọng số công khai)'
+        HealthScoreLine = '{0} điểm ({1}) · {2} mục · ~{3:N1} MB'
+        HealthScoreClean = 'Không bị trừ điểm; phạm vi quét hiện tại khá sạch.'
+        HealthGradeA = 'Tốt nhất'
+        HealthGradeB = 'Tốt'
+        HealthGradeC = 'Trung bình'
+        HealthGradeD = 'Cần xử lý'
+        HealthScoreAuditItems = 'Mục kiểm tra bảo mật (-3 / mục, tối đa 25)'
+        HealthScoreHighItems = 'Mục nguy hiểm khác (-2 / mục, tối đa 30)'
+        HealthScoreMediumItems = 'Mục trung bình khác (-1 / mục, tối đa 15)'
+        HealthScoreLargeSize = 'Tàn dư trên 500 MB (-2 / 500 MB, tối đa 10)'
+        HealthScoreManyRemovable = 'Trên 20 mục có thể dọn (-1 / 5 mục, tối đa 10)'
+        HealthTrendTitle = 'Xu hướng 12 lần quét gần nhất'
+        HealthTrendEmpty = 'Chưa có lịch sử.'
+        HealthTrendLegacy = 'Cũ'
+        HealthBattleTitle = 'Báo cáo dọn dẹp (từ cleanup.log)'
+        HealthBattleLine = '{0} đợt · {1} thành công · {2} thất bại'
+        HealthBattleNote = 'Chỉ đếm số mục và số đợt; không ước tính dung lượng giải phóng (Thùng rác và dọn lặp làm sai lệch tổng).'
     }
     en = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -570,6 +626,61 @@ $i18n = @{
         AuditTagRandomName = 'Likely random filename'
         AuditTagBadSignature = 'No valid digital signature'
         AuditTagSignatureUnchecked = 'Signature unchecked (time budget)'
+        MenuSpace = 'See what is taking up space on C: (view only, no auto-delete)'
+        MenuAppx = 'UWP / Appx orphan directory audit (read-only)'
+        SpaceTitle = 'C: Drive Space Analysis (size only, no automatic deletion)'
+        SpaceSummary = 'Checked {0} common locations, about {1:N1} MB in total; {2:N1} MB ({3} files untouched for over {4} hours) can be selected for cleanup. Took {5:N1} s.'
+        SpaceTruncated = 'Stopped early so you do not have to wait; below are the results found so far.'
+        SpaceHintOnly = 'Note only'
+        SpaceCleanable = 'Can be cleaned'
+        SpaceReadOnly = 'Size only'
+        SpaceTopTitle = 'The 20 largest files'
+        SpaceTopEmpty = 'No large files found.'
+        SpaceDisclaimer = 'Only old files (over 24 hours) in Temporary files from my apps / Windows system temporary files / App crash reports can be selected in the Space analysis view and go through the existing confirm / backup / Recycle Bin flow.'
+        SpaceBusy = 'Checking what takes up space on drive C:...'
+        SpaceCatUserTemp = 'Temporary files from my apps'
+        SpaceCatWindowsTemp = 'Windows system temporary files'
+        SpaceCatCrashDumps = 'App crash reports'
+        SpaceCatWinUpdate = 'Windows Update downloads'
+        SpaceCatDeliveryOpt = 'Windows Update shared cache'
+        SpaceCatThumbCache = 'Picture and icon thumbnails'
+        SpaceCatCbsLogs = 'Windows install logs'
+        SpaceCatPrefetch = 'App startup cache'
+        SpaceCatSysHints = 'Hibernation file and old Windows backup'
+        SpaceCatFiles = '{0:N1} MB · {1} files'
+        SpaceCatOldFiles = 'Can clean: {0} old files / {1:N1} MB'
+        SpaceTopLine = '{0,2}. {1,9:N1} MB  [{2}]  {3}'
+        AppxTitle = 'UWP / Appx Orphan Directory Audit (read-only)'
+        AppxSummary = '{0} · {1} packages · {2} third-party · {3} whitelisted · {4} orphan dirs · {5:N2} s'
+        AppxScopeAll = 'All users (-AllUsers)'
+        AppxScopeUser = 'Current user'
+        AppxDegradedAdmin = 'Not an administrator: degraded to current-user scope.'
+        AppxDegradedFail = 'All-users enumeration failed: degraded to current-user scope.'
+        AppxThirdPartyTitle = 'Third-party packages (excluding Microsoft.* / Windows.*)'
+        AppxNone = 'No third-party Appx packages found.'
+        AppxVhdxHint = '.vhdx found: hint only, never deleted (may be WSL data).'
+        AppxOrphanTitle = 'Orphan package directories (%LOCALAPPDATA%\Packages reconciliation)'
+        AppxOrphanNone = 'No orphan package directories found.'
+        AppxDisclaimer = 'Strictly read-only: no packages or directories are deleted; GUI offers "Open folder" only.'
+        AppxBusy = 'Enumerating Appx packages and orphan directories...'
+        HealthScoreTitle = 'Cleanliness Score (0-100, transparent weights)'
+        HealthScoreLine = 'Score {0} ({1}) · {2} findings · about {3:N1} MB'
+        HealthScoreClean = 'No deductions; current scan surface looks clean.'
+        HealthGradeA = 'Excellent'
+        HealthGradeB = 'Good'
+        HealthGradeC = 'Fair'
+        HealthGradeD = 'Needs attention'
+        HealthScoreAuditItems = 'Security audit items (-3 each, max 25)'
+        HealthScoreHighItems = 'Other high-severity items (-2 each, max 30)'
+        HealthScoreMediumItems = 'Other medium-severity items (-1 each, max 15)'
+        HealthScoreLargeSize = 'Leftovers over 500 MB (-2 per 500 MB, max 10)'
+        HealthScoreManyRemovable = 'More than 20 removable items (-1 per 5, max 10)'
+        HealthTrendTitle = 'Last 12 Scans Trend'
+        HealthTrendEmpty = 'No history yet.'
+        HealthTrendLegacy = 'Legacy'
+        HealthBattleTitle = 'Cleanup Report (from cleanup.log)'
+        HealthBattleLine = '{0} batches · {1} succeeded · {2} failed'
+        HealthBattleNote = 'Counts items and batches only; freed space is not estimated (Recycle Bin and repeat cleanups make size sums unreliable).'
     }
     zh = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -804,6 +915,61 @@ $i18n = @{
         AuditTagRandomName = '疑似随机文件名'
         AuditTagBadSignature = '无有效数字签名'
         AuditTagSignatureUnchecked = '签名未校验（超出时间预算）'
+        MenuSpace = '看看 C 盘哪些地方占空间（只查看，不自动删除）'
+        MenuAppx = 'UWP / Appx 孤儿目录审计（只读）'
+        SpaceTitle = 'C 盘空间分析（只看大小，不自动删除）'
+        SpaceSummary = '查看了 {0} 处常见位置，约 {1:N1} MB；其中 {2:N1} MB（{3} 个超过 {4} 小时没动过的文件）可以勾选清理。用时 {5:N1} 秒。'
+        SpaceTruncated = '为了不让你等太久，统计提前结束，下面是已找到的部分结果。'
+        SpaceHintOnly = '只提醒'
+        SpaceCleanable = '可以勾选清理'
+        SpaceReadOnly = '只看大小'
+        SpaceTopTitle = '最大的 20 个文件'
+        SpaceTopEmpty = '没有找到比较大的文件。'
+        SpaceDisclaimer = '这里只统计「我的软件临时文件」「Windows 系统临时文件」「程序崩溃记录」等常见位置；只在空间分析里勾选超过 24 小时的旧文件，清理前会再次确认，文件进回收站。'
+        SpaceBusy = '正在查看 C 盘里占空间的地方…'
+        SpaceCatUserTemp = '我的软件临时文件'
+        SpaceCatWindowsTemp = 'Windows 系统临时文件'
+        SpaceCatCrashDumps = '程序崩溃记录'
+        SpaceCatWinUpdate = '系统更新下载包'
+        SpaceCatDeliveryOpt = '系统更新共享缓存'
+        SpaceCatThumbCache = '图片和图标缩略图'
+        SpaceCatCbsLogs = '系统安装日志'
+        SpaceCatPrefetch = '程序启动预读记录'
+        SpaceCatSysHints = '休眠文件和旧系统备份'
+        SpaceCatFiles = '{0:N1} MB · {1} 个文件'
+        SpaceCatOldFiles = '可清理：{0} 个旧文件 / {1:N1} MB'
+        SpaceTopLine = '{0,2}. {1,9:N1} MB  [{2}]  {3}'
+        AppxTitle = 'UWP / Appx 孤儿目录审计（只读）'
+        AppxSummary = '{0} · 已安装 {1} 个包 · 第三方 {2} 个 · 系统白名单 {3} 个 · 孤儿目录 {4} 个 · 耗时 {5:N2} s'
+        AppxScopeAll = '所有用户（-AllUsers）'
+        AppxScopeUser = '当前用户'
+        AppxDegradedAdmin = '非管理员：已降级为当前用户范围，结果不完整。'
+        AppxDegradedFail = '枚举所有用户失败：已降级为当前用户范围。'
+        AppxThirdPartyTitle = '第三方包（不含 Microsoft.* / Windows.*）'
+        AppxNone = '未发现第三方 Appx 包。'
+        AppxVhdxHint = '发现 .vhdx 虚拟磁盘：仅提示，不删除（可能是 WSL 数据）。'
+        AppxOrphanTitle = '孤儿包目录（%LOCALAPPDATA%\Packages 对账）'
+        AppxOrphanNone = '未发现孤儿包目录。'
+        AppxDisclaimer = '全程只读：不删除任何包或目录；GUI 中仅提供「打开目录」以便自行核对。'
+        AppxBusy = '正在枚举 Appx 包与孤儿目录…'
+        HealthScoreTitle = '清洁度评分（0–100，权重公开可解释）'
+        HealthScoreLine = '当前 {0} 分（{1}）· {2} 项发现 · 约 {3:N1} MB'
+        HealthScoreClean = '无扣分项，当前扫描面很干净。'
+        HealthGradeA = '优秀'
+        HealthGradeB = '良好'
+        HealthGradeC = '一般'
+        HealthGradeD = '需处理'
+        HealthScoreAuditItems = '安全审计类项目（-3 / 项，上限 25）'
+        HealthScoreHighItems = '其他高危项目（-2 / 项，上限 30）'
+        HealthScoreMediumItems = '其他中危项目（-1 / 项，上限 15）'
+        HealthScoreLargeSize = '残留体积超过 500 MB（-2 / 500 MB，上限 10）'
+        HealthScoreManyRemovable = '可清理项超过 20 条（-1 / 5 条，上限 10）'
+        HealthTrendTitle = '最近 12 次扫描趋势'
+        HealthTrendEmpty = '暂无历史记录。'
+        HealthTrendLegacy = '旧格式'
+        HealthBattleTitle = '清理战报（按 cleanup.log 汇总）'
+        HealthBattleLine = '累计 {0} 批清理 · 成功 {1} 项 · 失败 {2} 项'
+        HealthBattleNote = '仅统计清理项数与批次数；不估算释放体积（回收站与重复清理会使体积相加失真）。'
     }
     ja = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -1038,6 +1204,61 @@ $i18n = @{
         AuditTagRandomName = 'ランダム風ファイル名'
         AuditTagBadSignature = '有効なデジタル署名なし'
         AuditTagSignatureUnchecked = '署名未検証（時間予算超過）'
+        MenuSpace = 'C ドライブで容量を使っている場所を確認（自動削除なし）'
+        MenuAppx = 'UWP / Appx 孤児ディレクトリ監査（読み取り専用）'
+        SpaceTitle = 'C ドライブの領域分析（サイズ確認のみ・自動削除なし）'
+        SpaceSummary = '{0} か所を確認しました（合計約 {1:N1} MB）。このうち {2:N1} MB（{4} 時間以上触られていない {3} 個のファイル）を選んで削除できます。所要 {5:N1} 秒。'
+        SpaceTruncated = '待たせないよう途中で終了したため、ここまでの結果を表示しています。'
+        SpaceHintOnly = 'お知らせのみ'
+        SpaceCleanable = '選んで削除可'
+        SpaceReadOnly = 'サイズのみ'
+        SpaceTopTitle = 'いちばん大きい 20 個のファイル'
+        SpaceTopEmpty = '大きなファイルは見つかりませんでした。'
+        SpaceDisclaimer = '「自分のアプリの一時ファイル」「Windows の一時ファイル」「アプリのクラッシュ記録」の 24 時間超ファイルだけを領域分析画面で選べ、確認・バックアップ・ごみ箱の手順を経由します。'
+        SpaceBusy = 'C ドライブの容量を使用している場所を確認中…'
+        SpaceCatUserTemp = '自分のアプリの一時ファイル'
+        SpaceCatWindowsTemp = 'Windows の一時ファイル'
+        SpaceCatCrashDumps = 'アプリのクラッシュ記録'
+        SpaceCatWinUpdate = 'Windows Update のダウンロード'
+        SpaceCatDeliveryOpt = 'Windows Update の共有キャッシュ'
+        SpaceCatThumbCache = '画像・アイコンのサムネイル'
+        SpaceCatCbsLogs = 'Windows のインストールログ'
+        SpaceCatPrefetch = 'アプリ起動の読み込み記録'
+        SpaceCatSysHints = '休止ファイルと古い Windows バックアップ'
+        SpaceCatFiles = '{0:N1} MB · {1} 個のファイル'
+        SpaceCatOldFiles = '削除可：{0} 個の古いファイル / {1:N1} MB'
+        SpaceTopLine = '{0,2}. {1,9:N1} MB  [{2}]  {3}'
+        AppxTitle = 'UWP / Appx 孤児ディレクトリ監査（読み取り専用）'
+        AppxSummary = '{0} · インストール {1} 件 · サードパーティ {2} 件 · ホワイトリスト {3} 件 · 孤児 {4} 件 · {5:N2} s'
+        AppxScopeAll = '全ユーザー（-AllUsers）'
+        AppxScopeUser = '現在のユーザー'
+        AppxDegradedAdmin = '管理者ではないため、現在のユーザー範囲に縮小しました。'
+        AppxDegradedFail = '全ユーザーの列挙に失敗したため、現在のユーザー範囲に縮小しました。'
+        AppxThirdPartyTitle = 'サードパーティ パッケージ（Microsoft.* / Windows.* を除く）'
+        AppxNone = 'サードパーティ Appx パッケージはありません。'
+        AppxVhdxHint = '.vhdx を検出：案内のみ、削除しません（WSL データの可能性）。'
+        AppxOrphanTitle = '孤児パッケージ ディレクトリ（%LOCALAPPDATA%\Packages 照合）'
+        AppxOrphanNone = '孤児パッケージ ディレクトリはありません。'
+        AppxDisclaimer = '完全読み取り専用：パッケージやディレクトリは削除しません。GUI では「フォルダーを開く」のみ提供します。'
+        AppxBusy = 'Appx パッケージと孤児ディレクトリを列挙中…'
+        HealthScoreTitle = 'クリーン度スコア（0–100、重み公開）'
+        HealthScoreLine = '現在 {0} 点（{1}）· {2} 件 · 約 {3:N1} MB'
+        HealthScoreClean = '減点項目はありません。'
+        HealthGradeA = '優'
+        HealthGradeB = '良'
+        HealthGradeC = '可'
+        HealthGradeD = '要対応'
+        HealthScoreAuditItems = 'セキュリティ監査項目（-3 / 件、上限 25）'
+        HealthScoreHighItems = 'その他の高リスク項目（-2 / 件、上限 30）'
+        HealthScoreMediumItems = 'その他の中リスク項目（-1 / 件、上限 15）'
+        HealthScoreLargeSize = '残留 500 MB 超（-2 / 500 MB、上限 10）'
+        HealthScoreManyRemovable = '削除可能 20 件超（-1 / 5 件、上限 10）'
+        HealthTrendTitle = '直近 12 回のスキャン推移'
+        HealthTrendEmpty = '履歴がありません。'
+        HealthTrendLegacy = '旧形式'
+        HealthBattleTitle = 'クリーンアップ戦報（cleanup.log 集計）'
+        HealthBattleLine = '累計 {0} 回 · 成功 {1} 件 · 失敗 {2} 件'
+        HealthBattleNote = '件数と回数のみ集計。ごみ箱や重複削除により合計が不正確になるため、解放容量は推算しません。'
     }
     ko = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -1272,6 +1493,61 @@ $i18n = @{
         AuditTagRandomName = '무작위 파일명 의심'
         AuditTagBadSignature = '유효한 디지털 서명 없음'
         AuditTagSignatureUnchecked = '서명 미검증(시간 예산 초과)'
+        MenuSpace = 'C 드라이브에서 공간을 차지하는 곳 확인(자동 삭제 없음)'
+        MenuAppx = 'UWP / Appx 고아 디렉터리 감사(읽기 전용)'
+        SpaceTitle = 'C 드라이브 공간 분석(크기만 확인, 자동 삭제 없음)'
+        SpaceSummary = '{0}곳을 확인했습니다(합계 약 {1:N1} MB). 그중 {2:N1} MB({4}시간 이상 변경되지 않은 {3}개 파일)를 선택해 정리할 수 있습니다. {5:N1}초 소요.'
+        SpaceTruncated = '오래 기다리지 않도록 중간에 멈췄습니다. 지금까지 찾은 결과입니다.'
+        SpaceHintOnly = '안내만'
+        SpaceCleanable = '선택해 정리 가능'
+        SpaceReadOnly = '크기만 확인'
+        SpaceTopTitle = '가장 큰 파일 20개'
+        SpaceTopEmpty = '큰 파일을 찾지 못했습니다.'
+        SpaceDisclaimer = '「내 앱의 임시 파일」「Windows 시스템 임시 파일」「앱 충돌 기록」의 24시간 초과 파일만 공간 분석 화면에서 선택해 기존 확인·백업·휴지통 절차를 거칩니다.'
+        SpaceBusy = 'C 드라이브에서 공간을 차지하는 곳을 확인 중…'
+        SpaceCatUserTemp = '내 앱의 임시 파일'
+        SpaceCatWindowsTemp = 'Windows 시스템 임시 파일'
+        SpaceCatCrashDumps = '앱 충돌 기록'
+        SpaceCatWinUpdate = 'Windows Update 다운로드'
+        SpaceCatDeliveryOpt = 'Windows Update 공유 캐시'
+        SpaceCatThumbCache = '이미지·아이콘 미리보기'
+        SpaceCatCbsLogs = 'Windows 설치 로그'
+        SpaceCatPrefetch = '앱 실행 기록'
+        SpaceCatSysHints = '절전 파일과 이전 Windows 백업'
+        SpaceCatFiles = '{0:N1} MB · {1}개 파일'
+        SpaceCatOldFiles = '정리 가능: {0}개 오래된 파일 / {1:N1} MB'
+        SpaceTopLine = '{0,2}. {1,9:N1} MB  [{2}]  {3}'
+        AppxTitle = 'UWP / Appx 고아 디렉터리 감사(읽기 전용)'
+        AppxSummary = '{0} · 설치 {1}개 · 서드파티 {2}개 · 화이트리스트 {3}개 · 고아 {4}개 · {5:N2} s'
+        AppxScopeAll = '모든 사용자(-AllUsers)'
+        AppxScopeUser = '현재 사용자'
+        AppxDegradedAdmin = '관리자가 아니므로 현재 사용자 범위로 낮췄습니다.'
+        AppxDegradedFail = '모든 사용자 열거 실패: 현재 사용자 범위로 낮췄습니다.'
+        AppxThirdPartyTitle = '서드파티 패키지(Microsoft.* / Windows.* 제외)'
+        AppxNone = '서드파티 Appx 패키지가 없습니다.'
+        AppxVhdxHint = '.vhdx 발견: 안내만 하며 삭제하지 않습니다(WSL 데이터일 수 있음).'
+        AppxOrphanTitle = '고아 패키지 디렉터리(%LOCALAPPDATA%\Packages 대조)'
+        AppxOrphanNone = '고아 패키지 디렉터리가 없습니다.'
+        AppxDisclaimer = '완전 읽기 전용: 패키지나 디렉터리를 삭제하지 않으며 GUI는 「폴더 열기」만 제공합니다.'
+        AppxBusy = 'Appx 패키지와 고아 디렉터리를 열거하는 중…'
+        HealthScoreTitle = '청결도 점수(0–100, 가중치 공개)'
+        HealthScoreLine = '현재 {0}점({1}) · {2}개 발견 · 약 {3:N1} MB'
+        HealthScoreClean = '감점 항목이 없습니다.'
+        HealthGradeA = '우수'
+        HealthGradeB = '양호'
+        HealthGradeC = '보통'
+        HealthGradeD = '조치 필요'
+        HealthScoreAuditItems = '보안 감사 항목(-3 / 개, 최대 25)'
+        HealthScoreHighItems = '기타 고위험 항목(-2 / 개, 최대 30)'
+        HealthScoreMediumItems = '기타 중위험 항목(-1 / 개, 최대 15)'
+        HealthScoreLargeSize = '잔여 500 MB 초과(-2 / 500 MB, 최대 10)'
+        HealthScoreManyRemovable = '정리 가능 20개 초과(-1 / 5개, 최대 10)'
+        HealthTrendTitle = '최근 12회 스캔 추이'
+        HealthTrendEmpty = '기록이 없습니다.'
+        HealthTrendLegacy = '구형식'
+        HealthBattleTitle = '정리 전보(cleanup.log 집계)'
+        HealthBattleLine = '누적 {0}회 · 성공 {1}개 · 실패 {2}개'
+        HealthBattleNote = '항목 수와 회차만 집계합니다. 휴지통과 중복 정리로 합계가 왜곡될 수 있어 해제 용량은 추정하지 않습니다.'
     }
 
     'zh-TW' = @{
@@ -1507,6 +1783,61 @@ $i18n = @{
         AuditTagRandomName = '疑似隨機檔名'
         AuditTagBadSignature = '無有效數位簽章'
         AuditTagSignatureUnchecked = '簽章未校驗（超出時間預算）'
+        MenuSpace = '看看 C 碟哪些地方占空間（只查看，不自動刪除）'
+        MenuAppx = 'UWP / Appx 孤兒目錄稽核（唯讀）'
+        SpaceTitle = 'C 碟空間分析（只看大小，不自動刪除）'
+        SpaceSummary = '查看了 {0} 處常見位置，約 {1:N1} MB；其中 {2:N1} MB（{3} 個超過 {4} 小時沒動過的檔案）可以勾選清理。耗時 {5:N1} 秒。'
+        SpaceTruncated = '為了不讓你等太久，統計提前結束，下面是已找到的部分結果。'
+        SpaceHintOnly = '只提醒'
+        SpaceCleanable = '可以勾選清理'
+        SpaceReadOnly = '只看大小'
+        SpaceTopTitle = '最大的 20 個檔案'
+        SpaceTopEmpty = '沒有找到比較大的檔案。'
+        SpaceDisclaimer = '這裡只統計「我的軟體暫存檔」「Windows 系統暫存檔」「程式當機紀錄」等常見位置；僅可在空間分析檢視勾選超過 24 小時的舊檔，並走確認、備份與回收桶流程。'
+        SpaceBusy = '正在查看 C 碟裡占空間的地方…'
+        SpaceCatUserTemp = '我的軟體暫存檔'
+        SpaceCatWindowsTemp = 'Windows 系統暫存檔'
+        SpaceCatCrashDumps = '程式當機紀錄'
+        SpaceCatWinUpdate = '系統更新下載檔'
+        SpaceCatDeliveryOpt = '系統更新共用快取'
+        SpaceCatThumbCache = '圖片與圖示縮圖'
+        SpaceCatCbsLogs = '系統安裝紀錄'
+        SpaceCatPrefetch = '程式啟動預讀紀錄'
+        SpaceCatSysHints = '休眠檔與舊系統備份'
+        SpaceCatFiles = '{0:N1} MB · {1} 個檔案'
+        SpaceCatOldFiles = '可清理：{0} 個舊檔 / {1:N1} MB'
+        SpaceTopLine = '{0,2}. {1,9:N1} MB  [{2}]  {3}'
+        AppxTitle = 'UWP / Appx 孤兒目錄稽核（唯讀）'
+        AppxSummary = '{0} · 已安裝 {1} 個套件 · 第三方 {2} 個 · 系統白名單 {3} 個 · 孤兒目錄 {4} 個 · 耗時 {5:N2} s'
+        AppxScopeAll = '所有使用者（-AllUsers）'
+        AppxScopeUser = '目前使用者'
+        AppxDegradedAdmin = '非管理員：已降級為目前使用者範圍，結果不完整。'
+        AppxDegradedFail = '列舉所有使用者失敗：已降級為目前使用者範圍。'
+        AppxThirdPartyTitle = '第三方套件（不含 Microsoft.* / Windows.*）'
+        AppxNone = '未發現第三方 Appx 套件。'
+        AppxVhdxHint = '發現 .vhdx 虛擬磁碟：僅提示，不刪除（可能是 WSL 資料）。'
+        AppxOrphanTitle = '孤兒套件目錄（%LOCALAPPDATA%\Packages 對帳）'
+        AppxOrphanNone = '未發現孤兒套件目錄。'
+        AppxDisclaimer = '全程唯讀：不刪除任何套件或目錄；GUI 僅提供「開啟目錄」供自行核對。'
+        AppxBusy = '正在列舉 Appx 套件與孤兒目錄…'
+        HealthScoreTitle = '整潔度評分（0–100，權重公開可解釋）'
+        HealthScoreLine = '目前 {0} 分（{1}）· {2} 項發現 · 約 {3:N1} MB'
+        HealthScoreClean = '無扣分的項目，目前掃描範圍相當乾淨。'
+        HealthGradeA = '優秀'
+        HealthGradeB = '良好'
+        HealthGradeC = '普通'
+        HealthGradeD = '需處理'
+        HealthScoreAuditItems = '安全稽核類項目（-3 / 項，上限 25）'
+        HealthScoreHighItems = '其他高風險項目（-2 / 項，上限 30）'
+        HealthScoreMediumItems = '其他中風險項目（-1 / 項，上限 15）'
+        HealthScoreLargeSize = '殘留體積超過 500 MB（-2 / 500 MB，上限 10）'
+        HealthScoreManyRemovable = '可清理項目超過 20 條（-1 / 5 條，上限 10）'
+        HealthTrendTitle = '最近 12 次掃描趨勢'
+        HealthTrendEmpty = '尚無歷史紀錄。'
+        HealthTrendLegacy = '舊格式'
+        HealthBattleTitle = '清理戰報（依 cleanup.log 彙總）'
+        HealthBattleLine = '累計 {0} 批清理 · 成功 {1} 項 · 失敗 {2} 項'
+        HealthBattleNote = '僅統計清理項數與批次的次數；不估算釋放體積（回收桶與重複清理會使加總失真）。'
     }
     ru = @{
         ChooseLang  = 'Chọn ngôn ngữ / Choose language / 选择语言 / Выберите язык / 言語を選択 / 언어 선택 / 選擇語言:'
@@ -1741,6 +2072,61 @@ $i18n = @{
         AuditTagRandomName = 'Похоже на случайное имя файла'
         AuditTagBadSignature = 'Нет действительной цифровой подписи'
         AuditTagSignatureUnchecked = 'Подпись не проверена (превышен бюджет времени)'
+        MenuSpace = 'Посмотреть, что занимает место на диске C: (без автоудаления)'
+        MenuAppx = 'Аудит осиротевших каталогов UWP / Appx (только чтение)'
+        SpaceTitle = 'Анализ диска C: (только размер, без автоудаления)'
+        SpaceSummary = 'Проверено {0} мест, всего около {1:N1} МБ; из них {2:N1} МБ ({3} файлов старше {4} ч) можно выбрать для уборки. Заняло {5:N1} с.'
+        SpaceTruncated = 'Чтобы не заставлять вас ждать, подсчёт остановлен раньше; ниже найденная часть результатов.'
+        SpaceHintOnly = 'Только подсказка'
+        SpaceCleanable = 'Можно убрать'
+        SpaceReadOnly = 'Только размер'
+        SpaceTopTitle = '20 самых крупных файлов'
+        SpaceTopEmpty = 'Крупных файлов не найдено.'
+        SpaceDisclaimer = 'В разделе анализа диска можно выбрать только файлы старше 24 часов в «Временные файлы моих программ» / «Временные файлы Windows» / «Записи о сбоях программ»; дальше идут подтверждение, резервная копия и корзина.'
+        SpaceBusy = 'Проверяем, что занимает место на диске C:...'
+        SpaceCatUserTemp = 'Временные файлы моих программ'
+        SpaceCatWindowsTemp = 'Временные файлы Windows'
+        SpaceCatCrashDumps = 'Записи о сбоях программ'
+        SpaceCatWinUpdate = 'Загрузки Windows Update'
+        SpaceCatDeliveryOpt = 'Общий кэш Windows Update'
+        SpaceCatThumbCache = 'Миниатюры картинок и значков'
+        SpaceCatCbsLogs = 'Журналы установки Windows'
+        SpaceCatPrefetch = 'Записи о запуске программ'
+        SpaceCatSysHints = 'Файл гибернации и старая копия Windows'
+        SpaceCatFiles = '{0:N1} МБ · {1} файлов'
+        SpaceCatOldFiles = 'Можно убрать: {0} старых файлов / {1:N1} МБ'
+        SpaceTopLine = '{0,2}. {1,9:N1} МБ  [{2}]  {3}'
+        AppxTitle = 'Аудит осиротевших каталогов UWP / Appx (только чтение)'
+        AppxSummary = '{0} · пакетов {1} · сторонних {2} · в белом списке {3} · сирот {4} · {5:N2} с'
+        AppxScopeAll = 'Все пользователи (-AllUsers)'
+        AppxScopeUser = 'Текущий пользователь'
+        AppxDegradedAdmin = 'Не администратор: выполнен переход на область текущего пользователя.'
+        AppxDegradedFail = 'Не удалось перечислить всех пользователей: переход на текущего пользователя.'
+        AppxThirdPartyTitle = 'Сторонние пакеты (кроме Microsoft.* / Windows.*)'
+        AppxNone = 'Сторонние пакеты Appx не найдены.'
+        AppxVhdxHint = 'Найден .vhdx: только подсказка, удаление не выполняется (возможно, данные WSL).'
+        AppxOrphanTitle = 'Осиротевшие каталоги пакетов (сверка %LOCALAPPDATA%\Packages)'
+        AppxOrphanNone = 'Осиротевших каталогов пакетов нет.'
+        AppxDisclaimer = 'Строго только чтение: пакеты и каталоги не удаляются; в GUI доступна только «Открыть папку».'
+        AppxBusy = 'Перечисление пакетов Appx и сирот...'
+        HealthScoreTitle = 'Оценка чистоты (0–100, веса открыты)'
+        HealthScoreLine = 'Сейчас {0} баллов ({1}) · {2} находок · ~{3:N1} МБ'
+        HealthScoreClean = 'Вычетов нет, текущая область сканирования чистая.'
+        HealthGradeA = 'Отлично'
+        HealthGradeB = 'Хорошо'
+        HealthGradeC = 'Удовлетворительно'
+        HealthGradeD = 'Требует внимания'
+        HealthScoreAuditItems = 'Пункты аудита безопасности (-3 за пункт, макс. 25)'
+        HealthScoreHighItems = 'Прочие высокорисковые (-2 за пункт, макс. 30)'
+        HealthScoreMediumItems = 'Прочие среднерисковые (-1 за пункт, макс. 15)'
+        HealthScoreLargeSize = 'Остатки свыше 500 МБ (-2 за 500 МБ, макс. 10)'
+        HealthScoreManyRemovable = 'Более 20 удаляемых пунктов (-1 за 5, макс. 10)'
+        HealthTrendTitle = 'Тренд последних 12 сканирований'
+        HealthTrendEmpty = 'История пока пуста.'
+        HealthTrendLegacy = 'Старый формат'
+        HealthBattleTitle = 'Отчёт об уборке (по cleanup.log)'
+        HealthBattleLine = 'Всего {0} пакетов · успешно {1} · с ошибкой {2}'
+        HealthBattleNote = 'Учитываются только количество пунктов и пакетов; объём освобождённого места не оценивается (корзина и повторная уборка искажают сумму).'
     }
 }
 
@@ -2764,40 +3150,58 @@ function Add-ToIgnoreList {
 
 function Save-ScanHistoryAndDiff {
     # Lưu snapshot lần quét này + so sánh với lần trước (mục mới / mục biến mất)
-    param([hashtable]$L)
-    $histDir = Join-Path $PSScriptRoot 'ScanHistory'
+    # [M9] mở rộng Count / SizeMB / High / Score cho xu hướng; vẫn đọc được file cũ chỉ có Ids
+    param([hashtable]$L, [switch]$Silent, [string]$Root = $null)
+    $histDir = if ($Root) { $Root } else { Join-Path $PSScriptRoot 'ScanHistory' }
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $currentIds = @($script:findings | ForEach-Object { Get-FindingId $_ })
 
     $prevFile = Get-ChildItem -LiteralPath $histDir -Filter 'scan_*.json' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First 1
-    if ($prevFile) {
-        try {
-            $prev = Get-Content -LiteralPath $prevFile.FullName -Raw | ConvertFrom-Json
-            $prevIds = @($prev.Ids)
-            $newIds = @($currentIds | Where-Object { $prevIds -notcontains $_ })
-            $goneCount = @($prevIds | Where-Object { $currentIds -notcontains $_ }).Count
+    if (-not $Silent) {
+        if ($prevFile) {
+            try {
+                $prev = Get-Content -LiteralPath $prevFile.FullName -Raw | ConvertFrom-Json
+                $prevIds = @($prev.Ids)
+                $newIds = @($currentIds | Where-Object { $prevIds -notcontains $_ })
+                $goneCount = @($prevIds | Where-Object { $currentIds -notcontains $_ }).Count
+                Write-Host ''
+                $prevDate = [string]$prev.Date
+                Write-C ($L.DiffNew -f $prevDate, $newIds.Count, $goneCount) -Color $(if ($newIds.Count -gt 0) { 'Yellow' } else { 'Green' })
+                Write-Host ''
+                foreach ($newId in ($newIds | Select-Object -First 10)) {
+                    Write-Host ("    + {0}" -f $newId) -ForegroundColor DarkYellow
+                }
+                if ($newIds.Count -gt 10) { Write-Host ("    ... 还有 {0} 项" -f ($newIds.Count - 10)) -ForegroundColor DarkGray }
+            } catch {}
+        } else {
             Write-Host ''
-            $prevDate = [string]$prev.Date
-            Write-C ($L.DiffNew -f $prevDate, $newIds.Count, $goneCount) -Color $(if ($newIds.Count -gt 0) { 'Yellow' } else { 'Green' })
+            Write-C $L.DiffFirst -Color DarkGray
             Write-Host ''
-            foreach ($newId in ($newIds | Select-Object -First 10)) {
-                Write-Host ("    + {0}" -f $newId) -ForegroundColor DarkYellow
-            }
-            if ($newIds.Count -gt 10) { Write-Host ("    ... 还有 {0} 项" -f ($newIds.Count - 10)) -ForegroundColor DarkGray }
-        } catch {}
-    } else {
-        Write-Host ''
-        Write-C $L.DiffFirst -Color DarkGray
-        Write-Host ''
+        }
     }
 
-    $snapshot = @{ Date = (Get-Date -Format 'yyyy-MM-dd HH:mm'); Ids = $currentIds }
+    $score = 0
+    try { $score = [int](Get-HealthScore -Items @($script:findings)).Score } catch { $score = 0 }
+    $size = 0.0
+    $high = 0
+    foreach ($f in @($script:findings)) {
+        $size += [double]$f.SizeMB
+        if ([string]$f.Severity -eq 'High') { $high++ }
+    }
+    $snapshot = @{
+        Date = (Get-Date -Format 'yyyy-MM-dd HH:mm')
+        Ids = $currentIds
+        Count = $currentIds.Count
+        SizeMB = [math]::Round($size, 1)
+        High = $high
+        Score = $score
+    }
     $snapFile = Join-Path $histDir ("scan_{0}.json" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
     $snapshot | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $snapFile -Encoding UTF8
     # Giữ tối đa 12 bản gần nhất
-    Get-ChildItem -LiteralPath $histDir -Filter 'scan_*.json' | Sort-Object Name -Descending |
-        Select-Object -Skip 12 | Remove-Item -Force -ErrorAction SilentlyContinue
+    $oldFiles = @(Get-ChildItem -LiteralPath $histDir -Filter 'scan_*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -Skip 12)
+    foreach ($of in $oldFiles) { Remove-Item -LiteralPath $of.FullName -Force -ErrorAction SilentlyContinue }
 }
 
 function Add-Finding {
@@ -4620,6 +5024,172 @@ function Invoke-ScanNetConfig {
         }
     }
 }
+# ════════════════════════════ [M3] UWP / APPX ORPHAN AUDIT (按需 · 只读) ════════════════════════════
+# 不进入 $scanModules，默认全量扫描耗时不受影响（由 -Action appx / 体检页按钮按需触发）。
+# 管理员用 Get-AppxPackage -AllUsers；非管理员降级为当前用户并明确标注。
+# 枚举失败逐项跳过，不抛异常中断；Microsoft.* / Windows.* 系统包白名单；
+# WSL vhdx 仅提示不删除；全程只读，GUI 只提供「打开目录」。
+
+function Test-AppxSystemPackage {
+    param([string]$Name)
+    if (-not $Name) { return $false }
+    return ($Name -match '^(Microsoft\.|Windows\.|MicrosoftWindows\.)')
+}
+
+function Get-AppxVhdxHints {
+    # 只看两处常见位置的一层 *.vhdx，不递归整个包目录（避免 10s 预算被撑爆）
+    param([string]$InstallLocation, [string]$PackageFamilyName)
+    $hits = New-Object System.Collections.Generic.List[string]
+    $dirs = @()
+    if ($InstallLocation -and (Test-Path -LiteralPath $InstallLocation -ErrorAction SilentlyContinue)) { $dirs += $InstallLocation }
+    if ($PackageFamilyName) {
+        $local = Get-SafeFolderPath -Name 'LocalAppData'
+        $state = Join-Path (Join-Path $local 'Packages') (Join-Path $PackageFamilyName 'LocalState')
+        if (Test-Path -LiteralPath $state -ErrorAction SilentlyContinue) { $dirs += $state }
+    }
+    foreach ($d in $dirs) {
+        try {
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($d, '*.vhdx', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                [void]$hits.Add($f)
+            }
+        } catch { }
+    }
+    return $hits.ToArray()
+}
+
+function Get-AppxPackages {
+    # -Entries / -PackagesRoot / -OrphanNames 仅供测试注入，生产调用不传
+    param([switch]$AllUsers, [object[]]$Entries = $null, [string]$PackagesRoot = $null, [string[]]$OrphanNames = $null)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $admin = Test-IsAdmin
+    $wantAll = [bool]$AllUsers -and $admin
+    $degraded = $false
+    $reason = ''
+    $errors = New-Object System.Collections.Generic.List[string]
+    if ([bool]$AllUsers -and -not $admin) {
+        $degraded = $true
+        $reason = 'NotAdministrator'
+    }
+    $raw = @()
+    if ($null -ne $Entries) {
+        $raw = @($Entries)
+    } else {
+        try {
+            if ($wantAll) { $raw = @(Get-AppxPackage -AllUsers -ErrorAction Stop) }
+            else { $raw = @(Get-AppxPackage -ErrorAction Stop) }
+        } catch {
+            $errors.Add($_.Exception.Message)
+            if ($wantAll) {
+                # -AllUsers 枚举失败 -> 降级当前用户，不中断
+                $degraded = $true
+                $reason = 'AllUsersFailed'
+                try { $raw = @(Get-AppxPackage -ErrorAction Stop) } catch { $errors.Add($_.Exception.Message); $raw = @() }
+            }
+        }
+    }
+    $families = @{}
+    $packages = New-Object System.Collections.Generic.List[object]
+    $whitelisted = 0
+    foreach ($p in $raw) {
+        if ($null -eq $p) { continue }
+        $name = [string]$p.Name
+        $family = [string]$p.PackageFamilyName
+        if ($family) { $families[$family] = $true }
+        $isSystem = Test-AppxSystemPackage -Name $name
+        if ($isSystem) { $whitelisted++; continue }
+        $loc = [string]$p.InstallLocation
+        $vhdx = @(Get-AppxVhdxHints -InstallLocation $loc -PackageFamilyName $family)
+        [void]$packages.Add([pscustomobject]@{
+            Name = $name
+            PackageFullName = [string]$p.PackageFullName
+            PackageFamilyName = $family
+            Publisher = [string]$p.Publisher
+            InstallLocation = $loc
+            Installed = [bool]($loc -and (Test-Path -LiteralPath $loc -ErrorAction SilentlyContinue))
+            HasVhdx = ($vhdx.Count -gt 0)
+            VhdxPaths = $vhdx
+        })
+    }
+    # 对账 %LOCALAPPDATA%\Packages\<PackageFamilyName>：存在目录但无已安装包 -> 孤儿目录（只提示）
+    $orphans = New-Object System.Collections.Generic.List[object]
+    $pkgRoot = if ($PackagesRoot) { $PackagesRoot } else { Join-Path (Get-SafeFolderPath -Name 'LocalAppData') 'Packages' }
+    if ($null -ne $OrphanNames) {
+        foreach ($n in @($OrphanNames)) {
+            if ($families.ContainsKey([string]$n)) { continue }
+            [void]$orphans.Add([pscustomobject]@{ Name = [string]$n; Path = (Join-Path $pkgRoot ([string]$n)); HasVhdx = $false; VhdxPaths = @() })
+        }
+    } elseif (Test-Path -LiteralPath $pkgRoot -ErrorAction SilentlyContinue) {
+        try {
+            foreach ($d in [System.IO.Directory]::EnumerateDirectories($pkgRoot, '*', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                $fn = Split-Path $d -Leaf
+                if ($families.ContainsKey($fn)) { continue }
+                $vhdx = @(Get-AppxVhdxHints -InstallLocation '' -PackageFamilyName $fn)
+                [void]$orphans.Add([pscustomobject]@{
+                    Name = $fn; Path = $d; HasVhdx = ($vhdx.Count -gt 0); VhdxPaths = $vhdx
+                })
+            }
+        } catch { $errors.Add($_.Exception.Message) }
+    }
+    $sw.Stop()
+    return [pscustomobject]@{
+        Admin = $admin
+        Scope = $(if ($wantAll) { 'AllUsers' } else { 'CurrentUser' })
+        Degraded = $degraded
+        DegradeReason = $reason
+        Total = $raw.Count
+        ThirdParty = $packages.Count
+        Whitelisted = $whitelisted
+        Orphans = $orphans.Count
+        Packages = $packages.ToArray()
+        OrphanDirs = $orphans.ToArray()
+        Errors = $errors.ToArray()
+        Elapsed = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+    }
+}
+
+function Show-AppxReport {
+    param([hashtable]$L, $Result = $null)
+    if ($null -eq $Result) { $Result = Get-AppxPackages -AllUsers }
+    $scopeLbl = if ([string]$Result.Scope -eq 'AllUsers') { [string]$L.AppxScopeAll } else { [string]$L.AppxScopeUser }
+    Write-Host ([string]$L.AppxTitle) -ForegroundColor Cyan
+    Write-Host (([string]$L.AppxSummary) -f $scopeLbl, [int]$Result.Total, [int]$Result.ThirdParty, [int]$Result.Whitelisted, [int]$Result.Orphans, [double]$Result.Elapsed) -ForegroundColor Cyan
+    if ([bool]$Result.Degraded) {
+        $msg = if ([string]$Result.DegradeReason -eq 'AllUsersFailed') { [string]$L.AppxDegradedFail } else { [string]$L.AppxDegradedAdmin }
+        Write-Host ('  ! ' + $msg) -ForegroundColor Yellow
+    }
+    foreach ($e in @($Result.Errors)) { Write-Host ('  ! ' + $e) -ForegroundColor DarkGray }
+    Write-Host ''
+    Write-Host ([string]$L.AppxThirdPartyTitle) -ForegroundColor Cyan
+    if (@($Result.Packages).Count -eq 0) {
+        Write-Host ('  ' + [string]$L.AppxNone) -ForegroundColor DarkGray
+    } else {
+        foreach ($p in @($Result.Packages)) {
+            Write-Host ('  · ' + [string]$p.Name + '  [' + [string]$p.Publisher + ']') -ForegroundColor White
+            if ([string]$p.InstallLocation) { Write-Host ('      ' + [string]$p.InstallLocation) -ForegroundColor DarkGray }
+            if ([bool]$p.HasVhdx) { Write-Host ('      ! ' + [string]$L.AppxVhdxHint) -ForegroundColor Yellow }
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.AppxOrphanTitle) -ForegroundColor Cyan
+    if (@($Result.OrphanDirs).Count -eq 0) {
+        Write-Host ('  ' + [string]$L.AppxOrphanNone) -ForegroundColor DarkGray
+    } else {
+        foreach ($o in @($Result.OrphanDirs)) {
+            Write-Host ('  · ' + [string]$o.Name + '  ->  ' + [string]$o.Path) -ForegroundColor Yellow
+            if ([bool]$o.HasVhdx) { Write-Host ('      ! ' + [string]$L.AppxVhdxHint) -ForegroundColor Yellow }
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.AppxDisclaimer) -ForegroundColor DarkGray
+}
+
+function Invoke-FlowAppx {
+    param([hashtable]$L)
+    # [M3] CLI 等价入口：按需只读审计，不写 findings、不清理
+    $spinnerHandle = Start-ScanSpinner -Text ([string]$L.AppxBusy)
+    try { $res = Get-AppxPackages -AllUsers } finally { Stop-ScanSpinner -Handle $spinnerHandle }
+    Show-AppxReport -L $L -Result $res
+}
 # ════════════════════════ DEV TRASH (Developer) ════════════════════════
 
 function Invoke-ScanDevTrash {
@@ -5327,6 +5897,143 @@ function Get-HealthStepDesc {
         if ($id -eq 'audit' -and $L.ContainsKey('HealthAuditDesc')) { return [string]$L.HealthAuditDesc }
     }
     return ''
+}
+
+# ════════════════════════════ [M9] 0–100 清洁度评分与趋势 ════════════════════════════
+# 权重公开、可解释；只依据当前扫描结果，不编造释放体积。
+# 规则：
+#   1) 安全审计类（IFEO/Defender/NativeMsg/Protocols/Tasks/Services/Certs）每条 -3，上限 25
+#   2) 其余高危项每条 -2，上限 30
+#   3) 其余中危项每条 -1，上限 15
+#   4) 残留体积超过 500 MB，每 500 MB -2，上限 10
+#   5) 可清理项超过 20 条，每 5 条 -1，上限 10
+function Get-HealthScore {
+    param([object[]]$Items)
+    $auditCats = @('IFEO', 'Defender', 'NativeMsg', 'Protocols', 'Tasks', 'Services', 'Certs')
+    $auditHigh = 0; $auditMed = 0; $high = 0; $med = 0
+    $sizeMB = 0.0; $removable = 0; $count = 0
+    foreach ($it in @($Items)) {
+        if ($null -eq $it) { continue }
+        $count++
+        $sizeMB += [double]$it.SizeMB
+        if ([string]$it.RemoveKind -ne 'None') { $removable++ }
+        $sev = [string]$it.Severity
+        if ($auditCats -contains [string]$it.Category) {
+            if ($sev -eq 'High') { $auditHigh++ } elseif ($sev -eq 'Medium') { $auditMed++ }
+        } elseif ($sev -eq 'High') { $high++ }
+        elseif ($sev -eq 'Medium') { $med++ }
+    }
+    $details = New-Object System.Collections.Generic.List[object]
+    $pAudit = [math]::Min(25, 3 * ($auditHigh + $auditMed))
+    $pHigh = [math]::Min(30, 2 * $high)
+    $pMed = [math]::Min(15, 1 * $med)
+    $pSize = if ($sizeMB -gt 500) { [math]::Min(10, 2 * [int][math]::Floor($sizeMB / 500.0)) } else { 0 }
+    $pRem = if ($removable -gt 20) { [math]::Min(10, [int][math]::Floor(($removable - 20) / 5.0)) } else { 0 }
+    if ($pAudit -gt 0) { [void]$details.Add([pscustomobject]@{ Id = 'AuditItems'; Count = ($auditHigh + $auditMed); Points = $pAudit }) }
+    if ($pHigh -gt 0) { [void]$details.Add([pscustomobject]@{ Id = 'HighItems'; Count = $high; Points = $pHigh }) }
+    if ($pMed -gt 0) { [void]$details.Add([pscustomobject]@{ Id = 'MediumItems'; Count = $med; Points = $pMed }) }
+    if ($pSize -gt 0) { [void]$details.Add([pscustomobject]@{ Id = 'LargeSize'; Count = [math]::Round($sizeMB, 1); Points = $pSize }) }
+    if ($pRem -gt 0) { [void]$details.Add([pscustomobject]@{ Id = 'ManyRemovable'; Count = $removable; Points = $pRem }) }
+    $penalty = $pAudit + $pHigh + $pMed + $pSize + $pRem
+    $score = [math]::Max(0, 100 - $penalty)
+    $grade = if ($score -ge 90) { 'A' } elseif ($score -ge 70) { 'B' } elseif ($score -ge 50) { 'C' } else { 'D' }
+    return [pscustomobject]@{
+        Score = [int]$score; Grade = [string]$grade; Penalty = [int]$penalty
+        Details = $details.ToArray(); Count = $count; High = ($auditHigh + $auditMed + $high)
+        Medium = ($auditMed + $med); SizeMB = [math]::Round($sizeMB, 1); Removable = $removable
+    }
+}
+
+function Get-HealthScoreDetailLabel {
+    param([string]$Id, [hashtable]$L)
+    $key = switch ($Id) {
+        'AuditItems'    { 'HealthScoreAuditItems' }
+        'HighItems'     { 'HealthScoreHighItems' }
+        'MediumItems'   { 'HealthScoreMediumItems' }
+        'LargeSize'     { 'HealthScoreLargeSize' }
+        'ManyRemovable' { 'HealthScoreManyRemovable' }
+        default         { '' }
+    }
+    if ($key -and $null -ne $L -and $L.ContainsKey($key)) { return [string]$L[$key] }
+    return $Id
+}
+
+function Get-ScanHistoryTrend {
+    # 读取最近 Max 次扫描记录；旧版文件缺 Count/SizeMB/High/Score 时兼容（Score=$null, Legacy=$true）
+    param([int]$Max = 12, [string]$Root = $null)
+    if (-not $Root) { $Root = Join-Path $PSScriptRoot 'ScanHistory' }
+    if (-not (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue)) { return @() }
+    $files = @(Get-ChildItem -LiteralPath $Root -Filter 'scan_*.json' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First ([int]$Max))
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($f in $files) {
+        try {
+            $raw = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
+            $ids = @($raw.Ids)
+            $props = $raw.PSObject.Properties
+            $legacy = ($props.Match('Score').Count -eq 0)
+            $cnt = if ($props.Match('Count').Count -gt 0) { [int]$raw.Count } else { $ids.Count }
+            $mb = if ($props.Match('SizeMB').Count -gt 0) { [double]$raw.SizeMB } else { 0.0 }
+            $hi = if ($props.Match('High').Count -gt 0) { [int]$raw.High } else { 0 }
+            $sc = if ($legacy) { $null } else { [int]$raw.Score }
+            [void]$rows.Add([pscustomobject]@{ Date = [string]$raw.Date; Count = $cnt; SizeMB = $mb; High = $hi; Score = $sc; Legacy = $legacy })
+        } catch { }
+    }
+    $rows.Reverse()
+    return $rows.ToArray()
+}
+
+function Get-CleanBattleReport {
+    # [M9] 清理战报：只从 cleanup.log 汇总「清理项数 + 批次数」，不编造释放体积
+    # （回收站 / 覆盖 / 同一路径多次清理都会让体积相加失真）
+    param([string]$Root = $null)
+    if (-not $Root) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    $ok = 0; $fail = 0; $batches = 0; $last = ''
+    if (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue) {
+        try {
+            foreach ($d in (Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+                $logPath = Join-Path $d.FullName 'cleanup.log'
+                if (-not (Test-Path -LiteralPath $logPath)) { continue }
+                $batches++
+                if (-not $last) { $last = [string]$d.Name }
+                foreach ($line in (Get-Content -LiteralPath $logPath -ErrorAction SilentlyContinue)) {
+                    if ($line -match '^OK\s+\[') { $ok++ }
+                    elseif ($line -match '^FAIL\s+\[') { $fail++ }
+                }
+            }
+        } catch { }
+    }
+    return [pscustomobject]@{ Batches = $batches; Ok = $ok; Fail = $fail; LastBatch = $last }
+}
+
+function Show-HealthScoreReport {
+    param([hashtable]$L, $Score = $null, $Trend = $null, $Battle = $null)
+    if ($null -eq $Score) { $Score = Get-HealthScore -Items @($script:findings) }
+    if ($null -eq $Trend) { $Trend = @(Get-ScanHistoryTrend -Max 12) }
+    if ($null -eq $Battle) { $Battle = Get-CleanBattleReport }
+    $gradeKey = 'HealthGrade' + [string]$Score.Grade
+    $gradeLbl = if ($L.ContainsKey($gradeKey)) { [string]$L[$gradeKey] } else { [string]$Score.Grade }
+    Write-Host ''
+    Write-Host ([string]$L.HealthScoreTitle) -ForegroundColor Cyan
+    Write-Host (([string]$L.HealthScoreLine) -f [int]$Score.Score, $gradeLbl, [int]$Score.Count, [double]$Score.SizeMB) -ForegroundColor Cyan
+    foreach ($d in @($Score.Details)) {
+        Write-Host ('  - ' + (Get-HealthScoreDetailLabel -Id ([string]$d.Id) -L $L) + ': -' + [int]$d.Points) -ForegroundColor DarkGray
+    }
+    if (@($Score.Details).Count -eq 0) { Write-Host ('  ' + [string]$L.HealthScoreClean) -ForegroundColor Green }
+    Write-Host ''
+    Write-Host ([string]$L.HealthTrendTitle) -ForegroundColor Cyan
+    if (@($Trend).Count -eq 0) {
+        Write-Host ('  ' + [string]$L.HealthTrendEmpty) -ForegroundColor DarkGray
+    } else {
+        foreach ($r in @($Trend)) {
+            $sc = if ($null -eq $r.Score) { [string]$L.HealthTrendLegacy } else { ('{0}' -f [int]$r.Score) }
+            Write-Host (('  {0,-18} score {1,-4} | {2,4} items | {3,8:N1} MB | High {4}') -f [string]$r.Date, $sc, [int]$r.Count, [double]$r.SizeMB, [int]$r.High) -ForegroundColor Gray
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.HealthBattleTitle) -ForegroundColor Cyan
+    Write-Host (([string]$L.HealthBattleLine) -f [int]$Battle.Batches, [int]$Battle.Ok, [int]$Battle.Fail) -ForegroundColor Gray
+    Write-Host ([string]$L.HealthBattleNote) -ForegroundColor DarkGray
 }
 # ════════════════════════ [S5] 规则编辑器模型（纯逻辑，GUI 与测试共用） ════════════════════════
 # 编辑器状态 = 厂商列表（含内置/自定义/覆盖/禁用标记）+ 每个厂商的在场判定字段与规则表。
@@ -6291,6 +6998,333 @@ function New-MigrationPackage {
         return @{ Ok = $false; Error = [string]$_.Exception.Message; Path = $Dest; Files = 0; Bytes = 0.0 }
     }
 }
+# ════════════════════════════ [M1] SPACE ANALYSIS (只读统计 + 可选定向清理) ════════════════════════════
+# 独立按需模块：不进入 $scanModules，默认全量扫描耗时与 v1.9.1 持平。
+# 统计 9 类系统/缓存占用 + 最大文件 Top N（约 10 秒预算，超时即停止并标注 Truncated）。
+# 只读统计；只有 UserTemp / WindowsTemp / CrashDumps 中超过 24 小时的文件可勾选，
+# 且必须走既有确认面板 / 备份 / 回收站管线（Remove-SelectedFindings），不提供一键全清。
+
+function Get-SpaceCategories {
+    $win = Get-SafeFolderPath -Name 'SystemRoot'
+    $local = Get-SafeFolderPath -Name 'LocalAppData'
+    $prog = Get-SafeFolderPath -Name 'ProgramData'
+    return @(
+        [pscustomobject]@{
+            Id = 'UserTemp'; Cleanable = $true; HintOnly = $false
+            Paths = @($env:TEMP)
+            Label = '我的软件临时文件'
+        }
+        [pscustomobject]@{
+            Id = 'WindowsTemp'; Cleanable = $true; HintOnly = $false
+            Paths = @((Join-Path $win 'Temp'))
+            Label = 'Windows 系统临时文件'
+        }
+        [pscustomobject]@{
+            Id = 'CrashDumps'; Cleanable = $true; HintOnly = $false
+            Paths = @((Join-Path $local 'CrashDumps'))
+            Label = '程序崩溃记录'
+        }
+        [pscustomobject]@{
+            Id = 'WinUpdate'; Cleanable = $false; HintOnly = $false
+            Paths = @((Join-Path $win 'SoftwareDistribution\Download'))
+            Label = '系统更新下载包'
+        }
+        [pscustomobject]@{
+            Id = 'DeliveryOpt'; Cleanable = $false; HintOnly = $false
+            Paths = @((Join-Path $win 'SoftwareDistribution\DeliveryOptimization'))
+            Label = '系统更新共享缓存'
+        }
+        [pscustomobject]@{
+            Id = 'ThumbCache'; Cleanable = $false; HintOnly = $false
+            Paths = @((Join-Path $local 'Microsoft\Windows\Explorer'))
+            Label = '图片和图标缩略图'
+        }
+        [pscustomobject]@{
+            Id = 'CbsLogs'; Cleanable = $false; HintOnly = $false
+            Paths = @((Join-Path $win 'Logs\CBS'))
+            Label = '系统安装日志'
+        }
+        [pscustomobject]@{
+            Id = 'Prefetch'; Cleanable = $false; HintOnly = $false
+            Paths = @((Join-Path $win 'Prefetch'))
+            Label = '程序启动预读记录'
+        }
+        [pscustomobject]@{
+            Id = 'SysHints'; Cleanable = $false; HintOnly = $true
+            Paths = @((Join-Path $win 'hiberfil.sys'), (Join-Path $win 'Windows.old'), (Join-Path $prog 'Microsoft\Windows\WER'))
+            Label = '休眠文件和旧系统备份'
+        }
+    )
+}
+
+function Get-SpaceCleanableCategoryIds {
+    return @('UserTemp', 'WindowsTemp', 'CrashDumps')
+}
+
+function Get-SpaceCategoryLabel {
+    # 把内部类别 ID 翻成用户看得懂的名称（7 语言文案表，缺键时回退中文默认名）
+    param([string]$Id, [hashtable]$L = $null)
+    $map = @{
+        UserTemp = 'SpaceCatUserTemp'; WindowsTemp = 'SpaceCatWindowsTemp'
+        CrashDumps = 'SpaceCatCrashDumps'; WinUpdate = 'SpaceCatWinUpdate'
+        DeliveryOpt = 'SpaceCatDeliveryOpt'; ThumbCache = 'SpaceCatThumbCache'
+        CbsLogs = 'SpaceCatCbsLogs'; Prefetch = 'SpaceCatPrefetch'
+        SysHints = 'SpaceCatSysHints'
+    }
+    if ($null -ne $L -and $map.ContainsKey($Id) -and $L.ContainsKey($map[$Id])) {
+        return [string]$L[$map[$Id]]
+    }
+    foreach ($c in @(Get-SpaceCategories)) {
+        if ([string]$c.Id -eq $Id) { return [string]$c.Label }
+    }
+    return $Id
+}
+
+function Get-SpaceDirStats {
+    # 广度优先遍历单个目录：共享预算 + 文件数上限，超时/超限立即停止并标记 Truncated。
+    # 收集遍历过程中最大的 TopN 文件（只保留固定 N 项，避免内存膨胀）。
+    param(
+        [string]$Path,
+        [double]$BudgetSeconds = 10.0,
+        [int]$MaxFiles = 8000,
+        [Nullable[datetime]]$OlderThan = $null,
+        [int]$TopN = 20,
+        [System.Diagnostics.Stopwatch]$Clock = $null,
+        [double]$Deadline = 10.0,
+        [System.Collections.Generic.List[object]]$TopSink = $null,
+        [string]$Category = ''
+    )
+    $files = 0; $bytes = 0.0; $oldFiles = 0; $oldBytes = 0.0
+    $truncated = $false
+    $ownClock = $false
+    if ($null -eq $Clock) { $Clock = [System.Diagnostics.Stopwatch]::StartNew(); $ownClock = $true }
+    if (-not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) {
+        return [pscustomobject]@{ Path = $Path; Files = 0; Bytes = 0.0; SizeMB = 0.0; OldFiles = 0; OldBytes = 0.0; OldSizeMB = 0.0; Truncated = $false }
+    }
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($Path)
+    while ($queue.Count -gt 0) {
+        if ($Clock.Elapsed.TotalSeconds -ge $Deadline -or $files -ge $MaxFiles) { $truncated = $true; break }
+        $dir = $queue.Dequeue()
+        try {
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($dir, '*', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                $files++
+                try {
+                    $fi = [System.IO.FileInfo]::new($f)
+                    $len = [double]$fi.Length
+                    $bytes += $len
+                    $isOld = ($null -ne $OlderThan -and $fi.LastWriteTime -lt $OlderThan)
+                    if ($isOld) { $oldFiles++; $oldBytes += $len }
+                    if ($null -ne $TopSink -and $len -gt 0) {
+                        [void](Add-SpaceTopFile -Sink $TopSink -Path $f -Length $len -Category $Category -Cleanable $isOld -TopN $TopN)
+                    }
+                } catch { }
+                if ($files -ge $MaxFiles -or $Clock.Elapsed.TotalSeconds -ge $Deadline) { $truncated = $true; break }
+            }
+            if ($truncated) { break }
+            foreach ($d in [System.IO.Directory]::EnumerateDirectories($dir, '*', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                $queue.Enqueue($d)
+            }
+        } catch { }
+    }
+    return [pscustomobject]@{
+        Path = $Path; Files = $files; Bytes = $bytes
+        SizeMB = [math]::Round($bytes / 1MB, 1)
+        OldFiles = $oldFiles; OldBytes = $oldBytes; OldSizeMB = [math]::Round($oldBytes / 1MB, 1)
+        Truncated = $truncated
+    }
+}
+
+function Add-SpaceTopFile {
+    # 固定容量 TopN 列表：按字节降序插入，超出直接丢弃最小项
+    param([System.Collections.Generic.List[object]]$Sink, [string]$Path, [double]$Length,
+          [string]$Category, [bool]$Cleanable, [int]$TopN = 20)
+    $i = 0
+    while ($i -lt $Sink.Count -and [double]$Sink[$i].Bytes -ge $Length) { $i++ }
+    if ($i -ge $TopN) { return $false }
+    $item = [pscustomobject]@{
+        Path = $Path; Bytes = $Length; SizeMB = [math]::Round($Length / 1MB, 1)
+        Category = $Category; Cleanable = $Cleanable
+    }
+    if ($i -lt $Sink.Count) { $Sink.Insert($i, $item) } else { $Sink.Add($item) }
+    while ($Sink.Count -gt $TopN) { $Sink.RemoveAt($Sink.Count - 1) }
+    return $true
+}
+
+function Get-SpaceHintStats {
+    # 仅提示项（休眠文件 / Windows.old / WER）：只看存在与大小，不递归
+    param([string[]]$Paths, [System.Diagnostics.Stopwatch]$Clock = $null, [double]$Deadline = 10.0)
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($p in @($Paths)) {
+        if (-not $p -or -not (Test-Path -LiteralPath $p -ErrorAction SilentlyContinue)) { continue }
+        if ($null -ne $Clock -and $Clock.Elapsed.TotalSeconds -ge $Deadline) { break }
+        try {
+            $it = Get-Item -LiteralPath $p -Force -ErrorAction Stop
+            $mb = if ($it.PSIsContainer) { [double](Get-SpaceDirStats -Path $p -Clock $Clock -Deadline $Deadline -MaxFiles 2000 -TopN 0 -TopSink $null).SizeMB } else { [math]::Round([double]$it.Length / 1MB, 1) }
+            [void]$out.Add([pscustomobject]@{ Path = $p; SizeMB = $mb; Kind = $(if ($it.PSIsContainer) { 'Dir' } else { 'File' }) })
+        } catch { }
+    }
+    return $out.ToArray()
+}
+
+function Get-SpaceAnalysis {
+    param([double]$BudgetSeconds = 10.0, [int]$TopN = 20, [int]$CleanHours = 24, [hashtable]$L = $null)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $deadline = [double]$BudgetSeconds
+    $cutoff = (Get-Date).AddHours(-1 * [int]$CleanHours)
+    $topSink = [System.Collections.Generic.List[object]]::new()
+    $cats = New-Object System.Collections.Generic.List[object]
+    $anyTruncated = $false
+    $totalMB = 0.0
+    $cleanableMB = 0.0
+    $cleanableFiles = 0
+
+    foreach ($cat in @(Get-SpaceCategories)) {
+        if ($clock.Elapsed.TotalSeconds -ge $deadline) { $anyTruncated = $true; break }
+        if ([bool]$cat.HintOnly) {
+            $hints = @(Get-SpaceHintStats -Paths @($cat.Paths) -Clock $clock -Deadline $deadline)
+            $mb = 0.0
+            foreach ($h in $hints) { $mb += [double]$h.SizeMB }
+            $mb = [math]::Round($mb, 1)
+            $totalMB += $mb
+            [void]$cats.Add([pscustomobject]@{
+                Id = [string]$cat.Id; Label = Get-SpaceCategoryLabel -Id ([string]$cat.Id) -L $L; Path = ($cat.Paths -join '; ')
+                Cleanable = $false; HintOnly = $true; Files = $hints.Count
+                SizeMB = $mb; OldFiles = 0; OldSizeMB = 0.0
+                Truncated = $false; Hints = $hints
+            })
+            continue
+        }
+        $files = 0; $bytes = 0.0; $oldFiles = 0; $oldBytes = 0.0; $trunc = $false
+        $paths = @($cat.Paths)
+        for ($pi = 0; $pi -lt $paths.Count; $pi++) {
+            if ($clock.Elapsed.TotalSeconds -ge $deadline) { $trunc = $true; break }
+            $st = Get-SpaceDirStats -Path $paths[$pi] -Clock $clock -Deadline $deadline `
+                -MaxFiles 8000 -OlderThan $cutoff -TopN $TopN -TopSink $topSink -Category ([string]$cat.Id)
+            $files += [int]$st.Files; $bytes += [double]$st.Bytes
+            $oldFiles += [int]$st.OldFiles; $oldBytes += [double]$st.OldBytes
+            if ([bool]$st.Truncated) { $trunc = $true }
+        }
+        $mb = [math]::Round($bytes / 1MB, 1)
+        $totalMB += $mb
+        $oldMB = if ([bool]$cat.Cleanable) { [math]::Round($oldBytes / 1MB, 1) } else { 0.0 }
+        $oldCount = if ([bool]$cat.Cleanable) { $oldFiles } else { 0 }
+        if ([bool]$cat.Cleanable) { $cleanableMB += $oldMB; $cleanableFiles += $oldCount }
+        if ($trunc) { $anyTruncated = $true }
+        [void]$cats.Add([pscustomobject]@{
+            Id = [string]$cat.Id; Label = Get-SpaceCategoryLabel -Id ([string]$cat.Id) -L $L; Path = ($paths -join '; ')
+            Cleanable = [bool]$cat.Cleanable; HintOnly = $false; Files = $files
+            SizeMB = $mb; OldFiles = $oldCount; OldSizeMB = $oldMB
+            Truncated = $trunc; Hints = @()
+        })
+    }
+    $top = @($topSink.ToArray())
+    $clock.Stop()
+    return [pscustomobject]@{
+        Categories = $cats.ToArray()
+        TopFiles = $top
+        TotalSizeMB = [math]::Round($totalMB, 1)
+        CleanableSizeMB = [math]::Round($cleanableMB, 1)
+        CleanableFiles = $cleanableFiles
+        CleanHours = [int]$CleanHours
+        Elapsed = [math]::Round($clock.Elapsed.TotalSeconds, 2)
+        Truncated = $anyTruncated
+    }
+}
+
+function Get-SpaceCleanableFindings {
+    # 生成可清理 finding 列表（每个文件一项）：交给既有 Remove-SelectedFindings
+    # （确认面板 -> 备份 -> 回收站 / cleanup.log），不在此函数里做任何删除。
+    # -Paths 仅供测试/定向注入：绕过固定类别路径，直接枚举指定目录。
+    param([string[]]$Categories = $null, [int]$CleanHours = 24, [int]$MaxFiles = 20000,
+          [string[]]$Paths = $null, [string]$Label = '', [hashtable]$L = $null)
+    $allow = if ($null -eq $Categories -or $Categories.Count -eq 0) { @(Get-SpaceCleanableCategoryIds) } else { @($Categories) }
+    $cutoff = (Get-Date).AddHours(-1 * [int]$CleanHours)
+    $out = New-Object System.Collections.Generic.List[object]
+    $truncated = $false
+    $groups = @(Get-SpaceCategories)
+    if ($Paths -and $Paths.Count -gt 0) {
+        $groups = @([pscustomobject]@{ Id = '__custom__'; Label = $(if ($Label) { $Label } else { 'Custom' }); Cleanable = $true; Paths = @($Paths) })
+        $allow = @('__custom__')
+    }
+    foreach ($cat in $groups) {
+        if ($allow -notcontains [string]$cat.Id -or -not [bool]$cat.Cleanable) { continue }
+        foreach ($p in @($cat.Paths)) {
+            if (-not $p -or -not (Test-Path -LiteralPath $p -ErrorAction SilentlyContinue)) { continue }
+            $queue = [System.Collections.Generic.Queue[string]]::new()
+            $queue.Enqueue($p)
+            while ($queue.Count -gt 0) {
+                if ($out.Count -ge $MaxFiles) { $truncated = $true; break }
+                $dir = $queue.Dequeue()
+                try {
+                    foreach ($f in [System.IO.Directory]::EnumerateFiles($dir, '*', [System.IO.SearchOption]::TopDirectoryOnly)) {
+                        try {
+                            $fi = [System.IO.FileInfo]::new($f)
+                            if ($fi.LastWriteTime -ge $cutoff -or $fi.Length -le 0) { continue }
+                            $sizeMB = [math]::Round([double]$fi.Length / 1MB, 2)
+                            $catName = if ($Paths -and $Paths.Count -gt 0 -and $Label) { $Label } else { Get-SpaceCategoryLabel -Id ([string]$cat.Id) -L $L }
+                            $out.Add([PSCustomObject]@{
+                                Category = 'Space'; Severity = 'Info'
+                                Name = ('{0} · {1}' -f $catName, $fi.Name)
+                                Target = $f; Detail = ('{0} 小时前留下的旧文件（空间分析）' -f [int]$CleanHours)
+                                SizeMB = $sizeMB; RemoveKind = 'RecycleFile'
+                                RemoveData = @{ Path = $f }
+                                Source = 'Space'; Vendor = ''; NeedsAdmin = $false
+                            })
+                            if ($out.Count -ge $MaxFiles) { $truncated = $true; break }
+                        } catch { }
+                    }
+                    if ($truncated) { break }
+                    foreach ($d in [System.IO.Directory]::EnumerateDirectories($dir, '*', [System.IO.SearchOption]::TopDirectoryOnly)) { $queue.Enqueue($d) }
+                } catch { }
+            }
+            if ($truncated) { break }
+        }
+        if ($truncated) { break }
+    }
+    return [pscustomobject]@{ Findings = $out.ToArray(); Truncated = $truncated }
+}
+
+function Show-SpaceReport {
+    param([hashtable]$L, $Analysis = $null)
+    if ($null -eq $Analysis) { $Analysis = Get-SpaceAnalysis }
+    Write-Host ''
+    Write-Host ([string]$L.SpaceTitle) -ForegroundColor Cyan
+    Write-Host (([string]$L.SpaceSummary) -f [int]$Analysis.Categories.Count, [double]$Analysis.TotalSizeMB, [double]$Analysis.CleanableSizeMB, [int]$Analysis.CleanableFiles, [int]$Analysis.CleanHours, [double]$Analysis.Elapsed) -ForegroundColor Cyan
+    if ([bool]$Analysis.Truncated) { Write-Host ([string]$L.SpaceTruncated) -ForegroundColor Yellow }
+    Write-Host ''
+    foreach ($c in @($Analysis.Categories)) {
+        $tag = if ([bool]$c.HintOnly) { [string]$L.SpaceHintOnly } elseif ([bool]$c.Cleanable) { [string]$L.SpaceCleanable } else { [string]$L.SpaceReadOnly }
+        $sizeTxt = if ($L.ContainsKey('SpaceCatFiles')) { ([string]$L.SpaceCatFiles -f [double]$c.SizeMB, [int]$c.Files) } else { ('{0:N1} MB · {1} files' -f [double]$c.SizeMB, [int]$c.Files) }
+        $line = '  {0,-28} {1}  [{2}]' -f (Get-SpaceCategoryLabel -Id ([string]$c.Id) -L $L), $sizeTxt, $tag
+        Write-Host $line -ForegroundColor $(if ([bool]$c.Cleanable) { 'Yellow' } else { 'Gray' })
+        if ([bool]$c.HintOnly) {
+            foreach ($h in @($c.Hints)) { Write-Host ('      ! ' + [string]$h.Path + '  (' + ('{0:N1}' -f [double]$h.SizeMB) + ' MB)') -ForegroundColor DarkGray }
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.SpaceTopTitle) -ForegroundColor Cyan
+    $top = @($Analysis.TopFiles)
+    if ($top.Count -eq 0) {
+        Write-Host ('  ' + [string]$L.SpaceTopEmpty) -ForegroundColor DarkGray
+    } else {
+        $fmt = if ($L.ContainsKey('SpaceTopLine')) { [string]$L.SpaceTopLine } else { '{0,2}. {1,9:N1} MB  [{2}]  {3}' }
+        for ($i = 0; $i -lt $top.Count; $i++) {
+            $f = $top[$i]
+            Write-Host ($fmt -f ($i + 1), [double]$f.SizeMB, (Get-SpaceCategoryLabel -Id ([string]$f.Category) -L $L), [string]$f.Path) -ForegroundColor Gray
+        }
+    }
+    Write-Host ''
+    Write-Host ([string]$L.SpaceDisclaimer) -ForegroundColor DarkGray
+}
+
+function Invoke-FlowSpace {
+    param([hashtable]$L)
+    # [M1] CLI 等价入口：只读统计 + 最大文件 Top 20；勾选清理在 GUI「空间分析」视图完成
+    $spinnerHandle = Start-ScanSpinner -Text ([string]$L.SpaceBusy)
+    try { $res = Get-SpaceAnalysis -BudgetSeconds 10.0 -TopN 20 -L $L } finally { Stop-ScanSpinner -Handle $spinnerHandle }
+    Show-SpaceReport -L $L -Analysis $res
+}
 function Invoke-AllScans {
     param([hashtable]$L)
     $script:findings.Clear()
@@ -6540,6 +7574,11 @@ function Invoke-FlowCleanResume {
 function Invoke-FlowHealth {
     param([hashtable]$L)
     # [C2] 一键体检：基础清理 -> 深度清理 -> 安全审计（CLI 等价入口，GUI 为主）
+    # [M9] 末尾追加 0-100 评分卡 / 扣分明细 / 最近 12 次趋势 / 清理战报
+    $finishReport = {
+        Show-StartupAuditReport -L $L
+        Show-HealthScoreReport -L $L
+    }
     if ($script:ScanOtherUsers) { Request-MultiUserScan -L $L -Auto } else { Request-MultiUserScan -L $L }
     Invoke-AllScans -L $L
     $report = @(Get-HealthReport -Items @($script:findings))
@@ -6558,8 +7597,8 @@ function Invoke-FlowHealth {
         }
     }
     Write-Host ''
-    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
-    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; Write-Host ''; Show-StartupAuditReport -L $L; return }
+    if ($total -eq 0) { Write-Host $L.HealthNothing -ForegroundColor Green; Write-Host ''; & $finishReport; return }
+    if (-not (Test-Interactive)) { Write-Host ($L.HealthDone -f $total) -ForegroundColor Green; Write-Host ''; & $finishReport; return }
     foreach ($rep in $report) {
         if (-not [bool]$rep.Cleanable) { continue }
         $targets = @(@($rep.Items) | Where-Object { [string]$_.RemoveKind -ne 'None' })
@@ -6570,7 +7609,7 @@ function Invoke-FlowHealth {
     }
     Write-Host ($L.HealthDone -f $total) -ForegroundColor Green
     Write-Host ''
-    Show-StartupAuditReport -L $L
+    & $finishReport
 }
 
 # ──────────────────────────── [M10] 定向厂商清理（只读报告） ────────────────────────────
@@ -8316,6 +9355,38 @@ $script:GuiText = @{
         BackupBusyTitle = '正在处理备份…'
         BackupCleanTitle = '备份治理'
         BackupZipSection = '归档包（zip）：回滚前请先手动解压'
+        NavSpace = '空间分析'
+        SpaceTitle = 'C 盘空间分析'
+        SpaceIntro = '看看 C 盘哪些地方占空间最大。点「开始分析」才会统计，不会自动删除任何文件。'
+        SpaceRunBtn = '↻ 开始分析'
+        SpaceRunBtnAgain = '↻ 重新分析'
+        SpaceCleanBtn = '清理勾选的文件（24 小时前）'
+        SpaceChkUserTemp = '我的软件临时文件'
+        SpaceChkWinTemp = 'Windows 系统临时文件'
+        SpaceChkCrash = '程序崩溃记录'
+        SpaceChkHint = '只清理超过 24 小时没动过的旧文件；正在使用的文件会跳过，清理前还会再确认一次。'
+        SpaceIdle = '还没有统计。点「开始分析」看看哪些文件占空间；这一步不会删除任何文件。'
+        SpaceBusy = '正在查看 C 盘里占空间的地方，请稍等…'
+        SpaceSummary = '共查看 {0} 处常见位置，约 {1:N1} MB；其中 {2:N1} MB（{3} 个超过 {4} 小时没动过的文件）可以勾选清理。用时 {5:N1} 秒。'
+        SpaceCatTitle = '哪些地方占空间'
+        SpaceTopTitle = '最大的 20 个文件'
+        SpaceTopEmpty = '没有找到比较大的文件。'
+        SpaceTruncated = '为了不让你等太久，统计提前结束，下面是已找到的部分结果。'
+        SpaceCleanableTag = '可以勾选清理'
+        SpaceReadOnlyTag = '只看大小'
+        SpaceHintTag = '只提醒'
+        SpaceCleanAsk = '确定要清理这些 24 小时前留下的旧文件吗？清理前会再让你确认一次，文件先进回收站，可以找回。'
+        SpaceCleanSelectOne = '请先勾选至少一项要清理的内容。'
+        SpaceCleanNothing = '勾选的地方没有超过 24 小时的旧文件可以清理。'
+        SpaceCleanToast = '已找到 {0} 个文件（约 {1:N1} MB），请在下一步确认。'
+        SpaceDisclaimer = '这里只统计「我的软件临时文件」「Windows 系统临时文件」「程序崩溃记录」中超过 24 小时的旧文件；清理前会再次确认，文件进回收站，不会自动删除全部文件。'
+        AppxBtn = 'Appx 孤儿目录审计'
+        AppxTitle = 'UWP / Appx 孤儿目录（只读）'
+        AppxRunning = '正在枚举 Appx 包与孤儿目录…'
+        AppxOpenDir = '打开目录'
+        AppxNone = '未发现第三方包或孤儿目录。'
+        AppxOrphanTitle = '孤儿包目录（仅核对，不删除）'
+        AppxDisclaimer = '全程只读：不删除任何包或目录；.vhdx 仅提示（可能是 WSL 数据）。'
     }
     en = @{
         Title = 'WinTrash-CN — Windows leftover cleaner'
@@ -8593,6 +9664,38 @@ Forced backup before deletion"
         BackupBusyTitle = 'Working on backups...'
         BackupCleanTitle = 'Backup governance'
         BackupZipSection = 'Archive zips (extract manually before rollback)'
+        NavSpace = 'Space analysis'
+        SpaceTitle = 'C: Drive Space Analysis'
+        SpaceIntro = 'See what is taking up space on drive C:. Analysis only runs when you click Start; nothing is deleted automatically.'
+        SpaceRunBtn = '↻ Start analysis'
+        SpaceRunBtnAgain = '↻ Analyze again'
+        SpaceCleanBtn = 'Clean selected old files (over 24 h)'
+        SpaceChkUserTemp = 'Temporary files from my apps'
+        SpaceChkWinTemp = 'Windows system temporary files'
+        SpaceChkCrash = 'App crash reports'
+        SpaceChkHint = 'Only files untouched for over 24 hours are cleaned; files in use are skipped, and you confirm again before anything is deleted.'
+        SpaceIdle = 'Not analyzed yet. Click Start analysis to see what takes up space; this step deletes nothing.'
+        SpaceBusy = 'Checking what takes up space on drive C:...'
+        SpaceSummary = 'Checked {0} common locations, about {1:N1} MB in total; {2:N1} MB ({3} files untouched for over {4} hours) can be selected for cleanup. Took {5:N1} s.'
+        SpaceCatTitle = 'Where the space is used'
+        SpaceTopTitle = 'The 20 largest files'
+        SpaceTopEmpty = 'No large files found.'
+        SpaceTruncated = 'Stopped early so you do not have to wait; below are the results found so far.'
+        SpaceCleanableTag = 'Can be cleaned'
+        SpaceReadOnlyTag = 'Size only'
+        SpaceHintTag = 'Note only'
+        SpaceCleanAsk = 'Clean these old files left over for more than 24 hours? You will confirm once more, and files go to the Recycle Bin so they can be restored.'
+        SpaceCleanSelectOne = 'Select at least one item to clean.'
+        SpaceCleanNothing = 'No files older than 24 hours found in the selected items.'
+        SpaceCleanToast = 'Found {0} files (about {1:N1} MB); please review in the next step.'
+        SpaceDisclaimer = 'Only old files (over 24 hours) in Temporary files from my apps / Windows system temporary files / App crash reports can be selected. No one-click wipe; you always confirm first and files go to the Recycle Bin.'
+        AppxBtn = 'Appx orphan audit'
+        AppxTitle = 'UWP / Appx Orphan Directories (read-only)'
+        AppxRunning = 'Enumerating Appx packages and orphan directories...'
+        AppxOpenDir = 'Open folder'
+        AppxNone = 'No third-party packages or orphan directories found.'
+        AppxOrphanTitle = 'Orphan package directories (inspect only, never deleted)'
+        AppxDisclaimer = 'Strictly read-only: no packages or directories are deleted; .vhdx is hint only (may be WSL data).'
     }
 }
 
@@ -8873,6 +9976,38 @@ $script:GuiText['ja'] = @{
     BackupBusyTitle = 'バックアップを処理中...'
     BackupCleanTitle = 'バックアップ管理'
     BackupZipSection = 'アーカイブ zip（ロールバック前に手動で展開してください）'
+    NavSpace = '領域分析'
+    SpaceTitle = 'C ドライブの領域分析'
+    SpaceIntro = 'C ドライブでどこが容量を使っているかを確認します。「分析を開始」を押した時だけ調べ、自動では削除しません。'
+    SpaceRunBtn = '↻ 分析を開始'
+    SpaceRunBtnAgain = '↻ 再分析'
+    SpaceCleanBtn = '選んだ古いファイルを削除（24 時間超）'
+    SpaceChkUserTemp = '自分のアプリの一時ファイル'
+    SpaceChkWinTemp = 'Windows の一時ファイル'
+    SpaceChkCrash = 'アプリのクラッシュ記録'
+    SpaceChkHint = '24 時間以上触られていない古いファイルだけを対象にします。使用中のファイルは飛ばし、削除前にもう一度確認します。'
+    SpaceIdle = 'まだ調べていません。「分析を開始」を押すと容量の内訳を表示します。この操作中に削除はしません。'
+    SpaceBusy = 'C ドライブの容量を使用している場所を確認中…'
+    SpaceSummary = '{0} か所を確認しました（合計約 {1:N1} MB）。このうち {2:N1} MB（{4} 時間以上触られていない {3} 個のファイル）を選んで削除できます。所要 {5:N1} 秒。'
+    SpaceCatTitle = '容量を使っている場所'
+    SpaceTopTitle = 'いちばん大きい 20 個のファイル'
+    SpaceTopEmpty = '大きなファイルは見つかりませんでした。'
+    SpaceTruncated = '待たせないよう途中で終了したため、ここまでの結果を表示しています。'
+    SpaceCleanableTag = '選んで削除可'
+    SpaceReadOnlyTag = 'サイズのみ'
+    SpaceHintTag = 'お知らせのみ'
+    SpaceCleanAsk = '24 時間以上前の古いファイルを削除しますか？削除前に再度確認し、ファイルはごみ箱へ入るので復元できます。'
+    SpaceCleanSelectOne = '削除する項目を 1 つ以上選んでください。'
+    SpaceCleanNothing = '選んだ項目に 24 時間超の古いファイルはありません。'
+    SpaceCleanToast = '{0} 個のファイル（約 {1:N1} MB）を見つけました。次の画面で確認してください。'
+    SpaceDisclaimer = '「自分のアプリの一時ファイル」「Windows の一時ファイル」「アプリのクラッシュ記録」の 24 時間超ファイルだけを選べます。一括全削除はなく、削除前に確認し、ごみ箱へ入ります。'
+    AppxBtn = 'Appx 孤児監査'
+    AppxTitle = 'UWP / Appx 孤児ディレクトリ（読み取り専用）'
+    AppxRunning = 'Appx パッケージと孤児ディレクトリを列挙中…'
+    AppxOpenDir = 'フォルダーを開く'
+    AppxNone = 'サードパーティや孤児ディレクトリはありません。'
+    AppxOrphanTitle = '孤児パッケージ ディレクトリ（確認のみ・削除なし）'
+    AppxDisclaimer = '完全読み取り専用：削除しません。.vhdx は案内のみ（WSL データの可能性）。'
 }
 
 $script:GuiText['ko'] = @{
@@ -9151,6 +10286,38 @@ $script:GuiText['ko'] = @{
     BackupBusyTitle = '백업 처리 중...'
     BackupCleanTitle = '백업 관리'
     BackupZipSection = '보관 zip(롤백 전에 수동으로 압축을 풀어야 합니다)'
+    NavSpace = '공간 분석'
+    SpaceTitle = 'C 드라이브 공간 분석'
+    SpaceIntro = 'C 드라이브에서 공간을 많이 차지하는 곳을 확인합니다. 「분석 시작」을 누를 때만 확인하며 자동으로 삭제하지 않습니다.'
+    SpaceRunBtn = '↻ 분석 시작'
+    SpaceRunBtnAgain = '↻ 다시 분석'
+    SpaceCleanBtn = '선택한 오래된 파일 정리(24시간 초과)'
+    SpaceChkUserTemp = '내 앱의 임시 파일'
+    SpaceChkWinTemp = 'Windows 시스템 임시 파일'
+    SpaceChkCrash = '앱 충돌 기록'
+    SpaceChkHint = '24시간 이상 건드리지 않은 오래된 파일만 정리합니다. 사용 중인 파일은 건너뛰고, 삭제 전에 한 번 더 확인합니다.'
+    SpaceIdle = '아직 분석하지 않았습니다. 「분석 시작」을 누르면 공간을 차지하는 항목을 보여줍니다. 이 단계에서는 아무것도 삭제하지 않습니다.'
+    SpaceBusy = 'C 드라이브에서 공간을 차지하는 곳을 확인 중…'
+    SpaceSummary = '{0}곳을 확인했습니다(합계 약 {1:N1} MB). 그중 {2:N1} MB({4}시간 이상 변경되지 않은 {3}개 파일)를 선택해 정리할 수 있습니다. {5:N1}초 소요.'
+    SpaceCatTitle = '공간을 차지하는 곳'
+    SpaceTopTitle = '가장 큰 파일 20개'
+    SpaceTopEmpty = '큰 파일을 찾지 못했습니다.'
+    SpaceTruncated = '오래 기다리지 않도록 중간에 멈췄습니다. 지금까지 찾은 결과입니다.'
+    SpaceCleanableTag = '선택해 정리 가능'
+    SpaceReadOnlyTag = '크기만 확인'
+    SpaceHintTag = '안내만'
+    SpaceCleanAsk = '24시간 이상 지난 오래된 파일을 정리할까요? 삭제 전에 한 번 더 확인하며, 파일은 휴지통으로 들어가 되돌릴 수 있습니다.'
+    SpaceCleanSelectOne = '정리할 항목을 하나 이상 선택하세요.'
+    SpaceCleanNothing = '선택한 항목에 24시간 초과 파일이 없습니다.'
+    SpaceCleanToast = '{0}개 파일(약 {1:N1} MB)을 찾았습니다. 다음 화면에서 확인해 주세요.'
+    SpaceDisclaimer = '「내 앱의 임시 파일」「Windows 시스템 임시 파일」「앱 충돌 기록」의 24시간 초과 파일만 선택할 수 있습니다. 한 번에 전부 삭제하지 않으며, 삭제 전 확인하고 휴지통으로 보냅니다.'
+    AppxBtn = 'Appx 고아 감사'
+    AppxTitle = 'UWP / Appx 고아 디렉터리(읽기 전용)'
+    AppxRunning = 'Appx 패키지와 고아 디렉터리를 열거하는 중…'
+    AppxOpenDir = '폴더 열기'
+    AppxNone = '서드파티 패키지나 고아 디렉터리가 없습니다.'
+    AppxOrphanTitle = '고아 패키지 디렉터리(확인만, 삭제 안 함)'
+    AppxDisclaimer = '완전 읽기 전용: 삭제하지 않으며 .vhdx 는 안내만 합니다(WSL 데이터일 수 있음).'
 }
 
 $script:GuiText['zh-TW'] = @{
@@ -9429,6 +10596,38 @@ $script:GuiText['zh-TW'] = @{
     BackupBusyTitle = '正在處理備份…'
     BackupCleanTitle = '備份治理'
     BackupZipSection = '封存包（zip）：回滾前請先手動解壓縮'
+    NavSpace = '空間分析'
+    SpaceTitle = 'C 碟空間分析'
+    SpaceIntro = '看看 C 碟哪些地方最占空間。點「開始分析」才會統計，不會自動刪除任何檔案。'
+    SpaceRunBtn = '↻ 開始分析'
+    SpaceRunBtnAgain = '↻ 重新分析'
+    SpaceCleanBtn = '清理勾選的舊檔（24 小時前）'
+    SpaceChkUserTemp = '我的軟體暫存檔'
+    SpaceChkWinTemp = 'Windows 系統暫存檔'
+    SpaceChkCrash = '程式當機紀錄'
+    SpaceChkHint = '只清理超過 24 小時沒動過的舊檔；正在使用的檔案會跳過，清理前還會再確認一次。'
+    SpaceIdle = '還沒統計。點「開始分析」看看哪些檔案占空間；這一步不會刪除任何檔案。'
+    SpaceBusy = '正在查看 C 碟裡占空間的地方，請稍等…'
+    SpaceSummary = '共查看 {0} 處常見位置，約 {1:N1} MB；其中 {2:N1} MB（{3} 個超過 {4} 小時沒動過的檔案）可以勾選清理。耗時 {5:N1} 秒。'
+    SpaceCatTitle = '哪些地方占空間'
+    SpaceTopTitle = '最大的 20 個檔案'
+    SpaceTopEmpty = '沒有找到比較大的檔案。'
+    SpaceTruncated = '為了不讓你等太久，統計提前結束，下面是已找到的部分結果。'
+    SpaceCleanableTag = '可以勾選清理'
+    SpaceReadOnlyTag = '只看大小'
+    SpaceHintTag = '只提醒'
+    SpaceCleanAsk = '確定要清理這些 24 小時前留下的舊檔嗎？清理前會再讓你確認一次，檔案先進回收桶，可以救回。'
+    SpaceCleanSelectOne = '請先勾選至少一項要清理的內容。'
+    SpaceCleanNothing = '勾選的地方沒有超過 24 小時的舊檔可以清理。'
+    SpaceCleanToast = '已找到 {0} 個檔案（約 {1:N1} MB），請在下一步確認。'
+    SpaceDisclaimer = '這裡只統計「我的軟體暫存檔」「Windows 系統暫存檔」「程式當機紀錄」中超過 24 小時的舊檔；不會一鍵全清，清理前會再次確認，檔案進回收桶。'
+    AppxBtn = 'Appx 孤兒目錄稽核'
+    AppxTitle = 'UWP / Appx 孤兒目錄（唯讀）'
+    AppxRunning = '正在列舉 Appx 套件與孤兒目錄…'
+    AppxOpenDir = '開啟目錄'
+    AppxNone = '未發現第三方套件或孤兒目錄。'
+    AppxOrphanTitle = '孤兒套件目錄（僅核對，不刪除）'
+    AppxDisclaimer = '全程唯讀：不刪除任何套件或目錄；.vhdx 僅提示（可能是 WSL 資料）。'
 }
 
 # [WinTrash-CN][B5] Tên danh mục quét hiển thị cho từng chuyên mục (mỗi ngôn ngữ một bảng)
@@ -9839,6 +11038,38 @@ Sao lưu trước khi xóa"
     BackupBusyTitle = 'Đang xử lý sao lưu...'
     BackupCleanTitle = 'Quản lý sao lưu'
     BackupZipSection = 'Gói lưu trữ (zip): hãy giải nén thủ công trước khi khôi phục'
+    NavSpace = 'Phân tích dung lượng'
+    SpaceTitle = 'Phân tích dung lượng ổ C:'
+    SpaceIntro = 'Xem chỗ nào đang chiếm nhiều dung lượng trên ổ C:. Chỉ kiểm tra khi bạn bấm Bắt đầu phân tích, không tự xóa gì.'
+    SpaceRunBtn = '↻ Bắt đầu phân tích'
+    SpaceRunBtnAgain = '↻ Phân tích lại'
+    SpaceCleanBtn = 'Dọn tệp cũ đã chọn (trên 24 giờ)'
+    SpaceChkUserTemp = 'Tệp tạm của ứng dụng của tôi'
+    SpaceChkWinTemp = 'Tệp tạm của Windows'
+    SpaceChkCrash = 'Bản ghi ứng dụng bị lỗi'
+    SpaceChkHint = 'Chỉ dọn tệp cũ trên 24 giờ không đụng đến; tệp đang dùng sẽ được bỏ qua và bạn sẽ xác nhận lại trước khi xóa.'
+    SpaceIdle = 'Chưa kiểm tra. Bấm Bắt đầu phân tích để xem tệp nào chiếm dung lượng; bước này không xóa gì.'
+    SpaceBusy = 'Đang kiểm tra các vị trí chiếm dung lượng trên ổ C:...'
+    SpaceSummary = 'Đã kiểm tra {0} vị trí, tổng khoảng {1:N1} MB; trong đó {2:N1} MB ({3} tệp không đụng đến quá {4} giờ) có thể chọn dọn. Mất {5:N1} giây.'
+    SpaceCatTitle = 'Những nơi đang chiếm dung lượng'
+    SpaceTopTitle = '20 tệp lớn nhất'
+    SpaceTopEmpty = 'Không tìm thấy tệp lớn.'
+    SpaceTruncated = 'Đã dừng sớm để bạn không phải chờ lâu; dưới đây là kết quả tìm được.'
+    SpaceCleanableTag = 'Có thể chọn dọn'
+    SpaceReadOnlyTag = 'Chỉ xem dung lượng'
+    SpaceHintTag = 'Chỉ nhắc nhở'
+    SpaceCleanAsk = 'Dọn các tệp cũ trên 24 giờ này không? Bạn sẽ xác nhận thêm một lần, tệp đi vào Thùng rác nên vẫn có thể khôi phục.'
+    SpaceCleanSelectOne = 'Hãy chọn ít nhất một mục để dọn.'
+    SpaceCleanNothing = 'Không có tệp cũ trên 24 giờ trong mục đã chọn.'
+    SpaceCleanToast = 'Đã tìm thấy {0} tệp (khoảng {1:N1} MB); hãy kiểm tra ở bước tiếp theo.'
+    SpaceDisclaimer = 'Chỉ được chọn tệp cũ trên 24 giờ trong Tệp tạm của ứng dụng của tôi / Tệp tạm của Windows / Bản ghi ứng dụng bị lỗi. Không có nút xóa tất cả; luôn xác nhận trước và tệp đi vào Thùng rác.'
+    AppxBtn = 'Kiểm tra Appx mồ côi'
+    AppxTitle = 'Thư mục mồ côi UWP / Appx (chỉ đọc)'
+    AppxRunning = 'Đang liệt kê gói Appx và thư mục mồ côi...'
+    AppxOpenDir = 'Mở thư mục'
+    AppxNone = 'Không có gói bên thứ ba hay thư mục mồ côi.'
+    AppxOrphanTitle = 'Thư mục gói mồ côi (chỉ kiểm tra, không xóa)'
+    AppxDisclaimer = 'Chỉ đọc tuyệt đối: không xóa gói hay thư mục; .vhdx chỉ gợi ý (có thể là dữ liệu WSL).'
 }
 $script:GuiCats['vi'] = @{
     'Path' = 'Mục PATH'
@@ -10141,6 +11372,38 @@ $script:GuiText['ru'] = @{
     BackupBusyTitle = 'Обработка резервных копий...'
     BackupCleanTitle = 'Управление копиями'
     BackupZipSection = 'Архивы zip (перед откатом распакуйте вручную)'
+    NavSpace = 'Анализ диска'
+    SpaceTitle = 'Анализ диска C:'
+    SpaceIntro = 'Посмотрите, что занимает место на диске C:. Проверка запускается только по кнопке «Начать анализ»; ничего не удаляется автоматически.'
+    SpaceRunBtn = '↻ Начать анализ'
+    SpaceRunBtnAgain = '↻ Пересчитать'
+    SpaceCleanBtn = 'Убрать выбранные старые файлы (старше 24 ч)'
+    SpaceChkUserTemp = 'Временные файлы моих программ'
+    SpaceChkWinTemp = 'Временные файлы Windows'
+    SpaceChkCrash = 'Записи о сбоях программ'
+    SpaceChkHint = 'Убираются только файлы, не менявшиеся более 24 часов; используемые файлы пропускаются, а перед удалением будет ещё одно подтверждение.'
+    SpaceIdle = 'Ещё не проверяли. Нажмите «Начать анализ», чтобы увидеть, что занимает место; на этом шаге ничего не удаляется.'
+    SpaceBusy = 'Проверяем, что занимает место на диске C:...'
+    SpaceSummary = 'Проверено {0} мест, всего около {1:N1} МБ; из них {2:N1} МБ ({3} файлов старше {4} ч) можно выбрать для уборки. Заняло {5:N1} с.'
+    SpaceCatTitle = 'Где занято место'
+    SpaceTopTitle = '20 самых крупных файлов'
+    SpaceTopEmpty = 'Крупных файлов не найдено.'
+    SpaceTruncated = 'Чтобы не заставлять вас ждать, подсчёт остановлен раньше; ниже найденная часть результатов.'
+    SpaceCleanableTag = 'Можно убрать'
+    SpaceReadOnlyTag = 'Только размер'
+    SpaceHintTag = 'Только подсказка'
+    SpaceCleanAsk = 'Убрать эти старые файлы (старше 24 часов)? Перед удалением будет ещё подтверждение, файлы попадут в корзину и их можно восстановить.'
+    SpaceCleanSelectOne = 'Выберите хотя бы один пункт для уборки.'
+    SpaceCleanNothing = 'В выбранных пунктах нет файлов старше 24 часов.'
+    SpaceCleanToast = 'Найдено {0} файлов (около {1:N1} МБ); проверьте их на следующем шаге.'
+    SpaceDisclaimer = 'Выбирать можно только старые файлы (старше 24 часов) в «Временные файлы моих программ» / «Временные файлы Windows» / «Записи о сбоях программ». Нет удаления всё сразу: сначала подтверждение, затем корзина.'
+    AppxBtn = 'Аудит сирот Appx'
+    AppxTitle = 'Осиротевшие каталоги UWP / Appx (только чтение)'
+    AppxRunning = 'Перечисление пакетов Appx и сирот...'
+    AppxOpenDir = 'Открыть папку'
+    AppxNone = 'Сторонних пакетов и сирот не найдено.'
+    AppxOrphanTitle = 'Осиротевшие каталоги пакетов (только просмотр)'
+    AppxDisclaimer = 'Строго только чтение: ничего не удаляется; .vhdx — только подсказка (возможно, данные WSL).'
 }
 $script:GuiCats['ru'] = @{
     'Path' = 'Записи PATH'
@@ -10197,6 +11460,9 @@ try {
             Source = [string]$f.Source
             Vendor = [string]$f.Vendor
         })
+    }
+    if (-not $AdminSupplement) {
+        try { Save-ScanHistoryAndDiff -Silent } catch { }
     }
     $Queue.Enqueue(@{ Type = 'scan-done'; Findings = @($list.ToArray()); Seconds = [double]$sw.Elapsed.TotalSeconds })
 } catch {
@@ -10356,6 +11622,72 @@ try {
     }
 } catch {
     $Queue.Enqueue(@{ Type = 'error'; Message = [string]$_.Exception.Message })
+}
+'@
+
+# [M1] 空间分析后台 runspace（只读统计，10 秒预算，独立于默认扫描）
+$script:GuiSpaceRunspaceScript = @'
+param($ScriptPath, $Lang, $Queue)
+try {
+    . $ScriptPath
+    $L = Get-LangTable -Code $Lang
+    $a = Get-SpaceAnalysis -BudgetSeconds 10.0 -TopN 20 -L $L
+    $cats = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($c in @($a.Categories)) {
+        [void]$cats.Add(@{
+            Id = [string]$c.Id; Label = [string]$c.Label; Path = [string]$c.Path
+            Cleanable = [bool]$c.Cleanable; HintOnly = [bool]$c.HintOnly
+            Files = [int]$c.Files; SizeMB = [double]$c.SizeMB
+            OldFiles = [int]$c.OldFiles; OldSizeMB = [double]$c.OldSizeMB
+            Truncated = [bool]$c.Truncated
+        })
+    }
+    $top = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($f in @($a.TopFiles)) {
+        [void]$top.Add(@{
+            Path = [string]$f.Path; SizeMB = [double]$f.SizeMB
+            Category = [string]$f.Category; Cleanable = [bool]$f.Cleanable
+        })
+    }
+    $Queue.Enqueue(@{
+        Type = 'space-done'; Categories = @($cats.ToArray()); TopFiles = @($top.ToArray())
+        TotalSizeMB = [double]$a.TotalSizeMB; CleanableSizeMB = [double]$a.CleanableSizeMB
+        CleanableFiles = [int]$a.CleanableFiles; CleanHours = [int]$a.CleanHours
+        Elapsed = [double]$a.Elapsed; Truncated = [bool]$a.Truncated
+    })
+} catch {
+    $Queue.Enqueue(@{ Type = 'space-error'; Message = [string]$_.Exception.Message })
+}
+'@
+
+# [M3] Appx 孤儿目录审计后台 runspace（只读，不删除）
+$script:GuiAppxRunspaceScript = @'
+param($ScriptPath, $Queue)
+try {
+    . $ScriptPath
+    $r = Get-AppxPackages -AllUsers
+    $pkgs = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($p in @($r.Packages)) {
+        [void]$pkgs.Add(@{
+            Name = [string]$p.Name; PackageFullName = [string]$p.PackageFullName
+            PackageFamilyName = [string]$p.PackageFamilyName; Publisher = [string]$p.Publisher
+            InstallLocation = [string]$p.InstallLocation; Installed = [bool]$p.Installed
+            HasVhdx = [bool]$p.HasVhdx; VhdxPaths = @($p.VhdxPaths)
+        })
+    }
+    $orph = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($o in @($r.OrphanDirs)) {
+        [void]$orph.Add(@{ Name = [string]$o.Name; Path = [string]$o.Path; HasVhdx = [bool]$o.HasVhdx })
+    }
+    $Queue.Enqueue(@{
+        Type = 'appx-done'; Admin = [bool]$r.Admin; Scope = [string]$r.Scope
+        Degraded = [bool]$r.Degraded; DegradeReason = [string]$r.DegradeReason
+        Total = [int]$r.Total; ThirdParty = [int]$r.ThirdParty; Whitelisted = [int]$r.Whitelisted
+        Orphans = [int]$r.Orphans; Packages = @($pkgs.ToArray()); OrphanDirs = @($orph.ToArray())
+        Errors = @($r.Errors); Elapsed = [double]$r.Elapsed
+    })
+} catch {
+    $Queue.Enqueue(@{ Type = 'appx-error'; Message = [string]$_.Exception.Message })
 }
 '@
 
@@ -10594,6 +11926,7 @@ $script:GuiXaml = @'
             <Button x:Name="NavBackup" Tag="backup" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavIgnore" Tag="ignore" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavRules" Tag="rules" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
+            <Button x:Name="NavSpace" Tag="space" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavExport" Tag="export" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavSchedule" Tag="schedule" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavSnapshots" Tag="snapshots" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
@@ -10764,6 +12097,37 @@ $script:GuiXaml = @'
             </Grid>
           </Grid>
         </Grid>
+        <Grid x:Name="ViewSpace" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Margin="18,16,18,10">
+            <TextBlock x:Name="TxtSpaceTitle" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock x:Name="TxtSpaceIntro" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"/>
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <Button x:Name="BtnSpaceRun" Style="{StaticResource BtnPrimaryStyle}"/>
+              <Button x:Name="BtnSpaceClean" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+            </StackPanel>
+            <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <CheckBox x:Name="ChkSpaceUserTemp" Margin="0,0,16,4" FontSize="12.5"/>
+              <CheckBox x:Name="ChkSpaceWinTemp" Margin="0,0,16,4" FontSize="12.5"/>
+              <CheckBox x:Name="ChkSpaceCrash" Margin="0,0,16,4" FontSize="12.5"/>
+            </WrapPanel>
+            <TextBlock x:Name="TxtSpaceChkHint" Foreground="#69727D" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left"/>
+          </StackPanel>
+          <TextBlock x:Name="TxtSpaceSummary" Grid.Row="1" Foreground="#0A5D63" FontSize="12.5" Margin="18,0,18,8" TextWrapping="Wrap"/>
+          <ScrollViewer Grid.Row="2" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <TextBlock x:Name="TxtSpaceCatTitle" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+              <StackPanel x:Name="SpaceCatList"/>
+              <TextBlock x:Name="TxtSpaceTopTitle" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,6"/>
+              <StackPanel x:Name="SpaceTopList"/>
+              <TextBlock x:Name="TxtSpaceDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
         <Grid x:Name="ViewExport" Visibility="Collapsed">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -10921,15 +12285,23 @@ $script:GuiXaml = @'
             <Button x:Name="BtnHealthRun" Style="{StaticResource BtnPrimaryStyle}"/>
             <Button x:Name="BtnHealthRescan" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
             <Button x:Name="BtnHealthAudit" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+            <Button x:Name="BtnHealthAppx" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
           </StackPanel>
           <ScrollViewer Grid.Row="2" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
             <StackPanel>
+              <StackPanel x:Name="HealthScoreCard" Margin="0,0,0,10"/>
               <StackPanel x:Name="HealthList"/>
               <StackPanel Margin="0,14,0,0">
                 <TextBlock x:Name="TxtAuditTitle" FontSize="14.5" FontWeight="SemiBold"/>
                 <TextBlock x:Name="TxtAuditSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="TxtAuditDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 <StackPanel x:Name="AuditList" Margin="0,8,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="0,14,0,0">
+                <TextBlock x:Name="TxtAppxTitle" FontSize="14.5" FontWeight="SemiBold"/>
+                <TextBlock x:Name="TxtAppxSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="TxtAppxDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <StackPanel x:Name="AppxList" Margin="0,8,0,0"/>
               </StackPanel>
             </StackPanel>
           </ScrollViewer>
@@ -12631,6 +14003,255 @@ function Update-GuiAuditPanel {
     }
 }
 
+# ── [M1] 空间分析视图（按需后台、只读统计；可勾选 24h 前文件走既有清理管线） ──
+function Start-GuiSpaceJob {
+    if ($null -ne $script:GuiSpaceJob -or $null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $refs = $script:GuiRefs
+    if ($null -ne $refs -and $null -ne $refs['TxtSpaceSummary']) {
+        $refs['TxtSpaceSummary'].Text = [string]$T.SpaceBusy
+    }
+    $script:GuiSpaceResult = $null
+    $job = Start-GuiBackground -ScriptText $script:GuiSpaceRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue)
+    $job.Type = 'space'
+    $script:GuiSpaceJob = $job
+    Update-GuiSpacePanel
+}
+
+function Update-GuiSpacePanel {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $L = $script:GuiLangTable
+    $busy = ($null -ne $script:GuiSpaceJob)
+    $res = $script:GuiSpaceResult
+    $refs['BtnSpaceRun'].IsEnabled = (-not $busy -and $null -eq $script:GuiJob)
+    $refs['BtnSpaceRun'].Content = [string]$T.SpaceRunBtn
+    if ($null -ne $res -and $T.ContainsKey('SpaceRunBtnAgain')) { $refs['BtnSpaceRun'].Content = [string]$T.SpaceRunBtnAgain }
+    $refs['BtnSpaceClean'].IsEnabled = (-not $busy -and $null -eq $script:GuiJob -and $null -ne $res)
+    $catPanel = $refs['SpaceCatList']
+    $topPanel = $refs['SpaceTopList']
+    if ($null -eq $catPanel -or $null -eq $topPanel) { return }
+    $catPanel.Children.Clear()
+    $topPanel.Children.Clear()
+    if ($null -eq $res) {
+        if (-not $busy) { $refs['TxtSpaceSummary'].Text = [string]$T.SpaceIdle }
+        return
+    }
+    $sum = [string]$T.SpaceSummary -f [int]$res.Categories.Count, [double]$res.TotalSizeMB, [double]$res.CleanableSizeMB, [int]$res.CleanableFiles, [int]$res.CleanHours, [double]$res.Elapsed
+    if ([bool]$res.Truncated) { $sum = $sum + '  ' + [string]$T.SpaceTruncated }
+    $refs['TxtSpaceSummary'].Text = $sum
+    foreach ($c in @($res.Categories)) {
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = New-GuiBrush '#FFFFFF'
+        $card.BorderBrush = New-GuiBrush '#E3E7EC'
+        $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.CornerRadius = [System.Windows.CornerRadius]::new(8)
+        $card.Padding = [System.Windows.Thickness]::new(12, 9, 12, 9)
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 6)
+        $sp = New-Object System.Windows.Controls.StackPanel
+        $head = New-Object System.Windows.Controls.StackPanel
+        $head.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+        [void]$head.Children.Add((New-GuiText -Text (Get-SpaceCategoryLabel -Id ([string]$c.Id) -L $L) -Size 13 -Weight 'SemiBold'))
+        $tag = [string]$T.SpaceReadOnlyTag; $bg = '#EEF2F6'; $fg = '#3D4854'
+        if ([bool]$c.HintOnly) { $tag = [string]$T.SpaceHintTag; $bg = '#FDF1DF'; $fg = '#8A5308' }
+        elseif ([bool]$c.Cleanable) { $tag = [string]$T.SpaceCleanableTag; $bg = '#E2F2F3'; $fg = '#0A5D63' }
+        [void]$head.Children.Add((New-GuiPill -Text $tag -Bg $bg -Fg $fg))
+        if ([bool]$c.Truncated) { [void]$head.Children.Add((New-GuiPill -Text ([string]$T.SpaceTruncated) -Bg '#FDE8EC' -Fg '#A3243D')) }
+        [void]$sp.Children.Add($head)
+        $fmtFiles = if ($L.ContainsKey('SpaceCatFiles')) { [string]$L.SpaceCatFiles } else { '{0:N1} MB · {1} files' }
+        $line = $fmtFiles -f [double]$c.SizeMB, [int]$c.Files
+        if ([bool]$c.Cleanable) {
+            $fmtOld = if ($L.ContainsKey('SpaceCatOldFiles')) { [string]$L.SpaceCatOldFiles } else { 'Can clean: {0} old files / {1:N1} MB' }
+            $line = $line + '  |  ' + ($fmtOld -f [int]$c.OldFiles, [double]$c.OldSizeMB)
+        }
+        [void]$sp.Children.Add((New-GuiText -Text $line -Size 12 -Color '#4B5763' -Top 3))
+        if ([string]$c.Path) { [void]$sp.Children.Add((New-GuiText -Text ([string]$c.Path) -Size 11 -Color '#69727D' -Top 2 -Font (Get-GuiFontStack -Kind 'mono'))) }
+        $card.Child = $sp
+        [void]$catPanel.Children.Add($card)
+    }
+    $top = @($res.TopFiles)
+    if ($top.Count -eq 0) {
+        [void]$topPanel.Children.Add((New-GuiText -Text ([string]$T.SpaceTopEmpty) -Size 12.5 -Color '#69727D'))
+    } else {
+        $fmtTop = if ($L.ContainsKey('SpaceTopLine')) { [string]$L.SpaceTopLine } else { '{0,2}. {1,9:N1} MB  [{2}]  {3}' }
+        for ($i = 0; $i -lt $top.Count; $i++) {
+            $f = $top[$i]
+            $txt = $fmtTop -f ($i + 1), [double]$f.SizeMB, (Get-SpaceCategoryLabel -Id ([string]$f.Category) -L $L), [string]$f.Path
+            [void]$topPanel.Children.Add((New-GuiText -Text $txt -Size 11.5 -Color $(if ([bool]$f.Cleanable) { '#0A5D63' } else { '#4B5763' }) -Top 2 -Font (Get-GuiFontStack -Kind 'mono')))
+        }
+    }
+}
+
+function Invoke-GuiSpaceClean {
+    if ($null -ne $script:GuiJob -or $null -ne $script:GuiSpaceJob) { return }
+    $T = $script:GuiTextCur
+    $refs = $script:GuiRefs
+    $cats = New-Object System.Collections.Generic.List[string]
+    if ($refs['ChkSpaceUserTemp'].IsChecked -eq $true) { [void]$cats.Add('UserTemp') }
+    if ($refs['ChkSpaceWinTemp'].IsChecked -eq $true) { [void]$cats.Add('WindowsTemp') }
+    if ($refs['ChkSpaceCrash'].IsChecked -eq $true) { [void]$cats.Add('CrashDumps') }
+    if ($cats.Count -eq 0) { Show-GuiToast ([string]$T.SpaceCleanSelectOne) 4; return }
+    $res = Get-SpaceCleanableFindings -Categories @($cats.ToArray()) -CleanHours 24 -MaxFiles 20000 -L $script:GuiLangTable
+    $items = @($res.Findings)
+    if ($items.Count -eq 0) { Show-GuiToast ([string]$T.SpaceCleanNothing) 4; return }
+    $mb = [math]::Round((($items | Measure-Object SizeMB -Sum).Sum), 1)
+    $script:GuiSpacePending = $items
+    Show-GuiToast (([string]$T.SpaceCleanToast) -f $items.Count, $mb) 4
+    Show-GuiConfirm -Items $items
+}
+
+# ── [M3] Appx 孤儿目录审计（只读 + 打开目录，不删除） ──
+function Start-GuiAppxJob {
+    if ($null -ne $script:GuiAppxJob -or $null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $refs = $script:GuiRefs
+    if ($null -ne $refs -and $null -ne $refs['TxtAppxSummary']) { $refs['TxtAppxSummary'].Text = [string]$T.AppxRunning }
+    $script:GuiAppxResult = $null
+    $job = Start-GuiBackground -ScriptText $script:GuiAppxRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiQueue)
+    $job.Type = 'appx'
+    $script:GuiAppxJob = $job
+    Update-GuiAppxPanel
+}
+
+function Update-GuiAppxPanel {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $L = $script:GuiLangTable
+    if ($null -ne $refs['BtnHealthAppx']) { $refs['BtnHealthAppx'].IsEnabled = ($null -eq $script:GuiAppxJob -and $null -eq $script:GuiJob) }
+    $panel = $refs['AppxList']
+    if ($null -eq $panel) { return }
+    $panel.Children.Clear()
+    $res = $script:GuiAppxResult
+    if ($null -ne $script:GuiAppxJob) { return }
+    if ($null -eq $res) { return }
+    $scope = if ([string]$res.Scope -eq 'AllUsers') { [string]$L.AppxScopeAll } else { [string]$L.AppxScopeUser }
+    $fmt = if ($L.ContainsKey('AppxSummary')) { [string]$L.AppxSummary } else { '{0} / {1} / {2} / {3} / {4}' }
+    $sum = $fmt -f $scope, [int]$res.Total, [int]$res.ThirdParty, [int]$res.Whitelisted, [int]$res.Orphans, [double]$res.Elapsed
+    if ([bool]$res.Degraded) {
+        $msg = if ([string]$res.DegradeReason -eq 'AllUsersFailed') { [string]$L.AppxDegradedFail } else { [string]$L.AppxDegradedAdmin }
+        $sum = $sum + '  ' + $msg
+    }
+    $refs['TxtAppxSummary'].Text = $sum
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($p in @($res.Packages)) {
+        [void]$items.Add(@{ Title = [string]$p.Name; Sub = [string]$p.Publisher; Path = [string]$p.InstallLocation; HasVhdx = [bool]$p.HasVhdx; Orphan = $false })
+    }
+    foreach ($o in @($res.OrphanDirs)) {
+        [void]$items.Add(@{ Title = [string]$o.Name; Sub = [string]$L.AppxOrphanTitle; Path = [string]$o.Path; HasVhdx = [bool]$o.HasVhdx; Orphan = $true })
+    }
+    if ($items.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.AppxNone) -Size 12.5 -Color '#69727D'))
+        return
+    }
+    $shown = 0
+    foreach ($it in $items) {
+        if ($shown -ge 120) { break }
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = New-GuiBrush '#FFFFFF'
+        $card.BorderBrush = New-GuiBrush '#E3E7EC'
+        $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.CornerRadius = [System.Windows.CornerRadius]::new(8)
+        $card.Padding = [System.Windows.Thickness]::new(12, 9, 12, 9)
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 6)
+        $sp = New-Object System.Windows.Controls.StackPanel
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$it.Title) -Size 12.5 -Weight 'SemiBold'))
+        if ([string]$it.Sub) { [void]$sp.Children.Add((New-GuiText -Text ([string]$it.Sub) -Size 11.5 -Color '#69727D' -Top 2)) }
+        if ([string]$it.Path) { [void]$sp.Children.Add((New-GuiText -Text ([string]$it.Path) -Size 11.5 -Color '#46525E' -Top 2 -Font (Get-GuiFontStack -Kind 'mono'))) }
+        if ([bool]$it.HasVhdx) { [void]$sp.Children.Add((New-GuiText -Text ('! ' + [string]$L.AppxVhdxHint) -Size 11.5 -Color '#8A5308' -Top 2)) }
+        if ([string]$it.Path -and (Test-Path -LiteralPath $it.Path -ErrorAction SilentlyContinue)) {
+            $row = New-Object System.Windows.Controls.StackPanel
+            $row.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+            $row.Margin = [System.Windows.Thickness]::new(0, 6, 0, 0)
+            $btn = New-GuiButton -Text ([string]$T.AppxOpenDir) -StyleKey 'BtnSmallStyle'
+            $btn.Tag = [string]$it.Path
+            $btn.Add_Click({
+                param($s, $e)
+                $p = [string]$s.Tag
+                if ($p -and (Test-Path -LiteralPath $p -ErrorAction SilentlyContinue)) {
+                    $fake = [pscustomobject]@{ Target = $p; RemoveData = $null }
+                    $loc = Get-GuiOpenLocation -Item $fake
+                    if ($null -ne $loc -and $loc.Path) { Start-Process explorer.exe -ArgumentList ('"' + $loc.Path + '"') }
+                }
+            })
+            [void]$row.Children.Add($btn)
+            [void]$sp.Children.Add($row)
+        }
+        $card.Child = $sp
+        [void]$panel.Children.Add($card)
+        $shown++
+    }
+}
+
+# ── [M9] 体检页顶部评分卡 + 扣分明细 + 最近 12 次趋势 + 战报 ──
+function Update-GuiHealthScore {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs -or $null -eq $refs['HealthScoreCard']) { return }
+    $card = $refs['HealthScoreCard']
+    $card.Children.Clear()
+    $L = $script:GuiLangTable
+    $T = $script:GuiTextCur
+    if (-not $script:GuiScanned -or $script:GuiItems.Count -eq 0) {
+        [void]$card.Children.Add((New-GuiText -Text ([string]$T.HealthEmpty) -Size 13 -Color '#69727D'))
+        return
+    }
+    $score = Get-HealthScore -Items $script:GuiItems
+    $trend = @(Get-ScanHistoryTrend -Max 12)
+    $battle = Get-CleanBattleReport
+    $gradeKey = 'HealthGrade' + [string]$score.Grade
+    $gradeLbl = if ($L.ContainsKey($gradeKey)) { [string]$L[$gradeKey] } else { [string]$score.Grade }
+    $border = New-Object System.Windows.Controls.Border
+    $border.Background = New-GuiBrush '#FFFFFF'
+    $border.BorderBrush = New-GuiBrush '#E3E7EC'
+    $border.BorderThickness = [System.Windows.Thickness]::new(1)
+    $border.CornerRadius = [System.Windows.CornerRadius]::new(9)
+    $border.Padding = [System.Windows.Thickness]::new(16, 13, 16, 13)
+    $sp = New-Object System.Windows.Controls.StackPanel
+    [void]$sp.Children.Add((New-GuiText -Text ([string]$L.HealthScoreTitle) -Size 14.5 -Weight 'SemiBold'))
+    $head = New-Object System.Windows.Controls.StackPanel
+    $head.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    [void]$head.Children.Add((New-GuiText -Text ([string]$score.Score + ' / 100') -Size 22 -Weight 'Bold' -Color '#0A5D63' -Top 4))
+    $bg = '#EEF2F6'; $fg = '#3D4854'
+    if ($score.Score -ge 90) { $bg = '#E7F5EC'; $fg = '#12683F' }
+    elseif ($score.Score -lt 50) { $bg = '#FDE8EC'; $fg = '#A3243D' }
+    $pill = New-GuiPill -Text $gradeLbl -Bg $bg -Fg $fg
+    $pill.Margin = [System.Windows.Thickness]::new(10, 8, 0, 0)
+    [void]$head.Children.Add($pill)
+    [void]$sp.Children.Add($head)
+    $bar = New-Object System.Windows.Controls.ProgressBar
+    $bar.Maximum = 100; $bar.Value = [double]$score.Score; $bar.Height = 8
+    $bar.Margin = [System.Windows.Thickness]::new(0, 8, 0, 0)
+    [void]$sp.Children.Add($bar)
+    $fmt = if ($L.ContainsKey('HealthScoreLine')) { [string]$L.HealthScoreLine } else { '{0} ({1}) · {2} items · {3:N1} MB' }
+    [void]$sp.Children.Add((New-GuiText -Text ($fmt -f [int]$score.Score, $gradeLbl, [int]$score.Count, [double]$score.SizeMB) -Size 12 -Color '#4B5763' -Top 6))
+    if (@($score.Details).Count -eq 0) {
+        [void]$sp.Children.Add((New-GuiText -Text ('  ' + [string]$L.HealthScoreClean) -Size 12 -Color '#12683F' -Top 3))
+    } else {
+        foreach ($d in @($score.Details)) {
+            $lbl = Get-HealthScoreDetailLabel -Id ([string]$d.Id) -L $L
+            [void]$sp.Children.Add((New-GuiText -Text ('  - ' + $lbl + ': -' + [int]$d.Points) -Size 12 -Color '#8A5308' -Top 2))
+        }
+    }
+    [void]$sp.Children.Add((New-GuiText -Text ([string]$L.HealthTrendTitle) -Size 12.5 -Weight 'SemiBold' -Top 10))
+    if (@($trend).Count -eq 0) {
+        [void]$sp.Children.Add((New-GuiText -Text ('  ' + [string]$L.HealthTrendEmpty) -Size 11.5 -Color '#69727D' -Top 2))
+    } else {
+        foreach ($r in @($trend)) {
+            $sc = if ($null -eq $r.Score) { [string]$L.HealthTrendLegacy } else { ('{0}' -f [int]$r.Score) }
+            $line = ('  {0,-18}  {1,-6} | {2,4} items | {3,8:N1} MB | High {4}' -f [string]$r.Date, $sc, [int]$r.Count, [double]$r.SizeMB, [int]$r.High)
+            [void]$sp.Children.Add((New-GuiText -Text $line -Size 11.5 -Color '#4B5763' -Top 1 -Font (Get-GuiFontStack -Kind 'mono')))
+        }
+    }
+    if ($L.ContainsKey('HealthBattleLine')) {
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$L.HealthBattleTitle) -Size 12.5 -Weight 'SemiBold' -Top 10))
+        [void]$sp.Children.Add((New-GuiText -Text ('  ' + ([string]$L.HealthBattleLine -f [int]$battle.Batches, [int]$battle.Ok, [int]$battle.Fail)) -Size 11.5 -Color '#4B5763' -Top 2))
+        [void]$sp.Children.Add((New-GuiText -Text ('  ' + [string]$L.HealthBattleNote) -Size 11 -Color '#69727D' -Top 1))
+    }
+    $border.Child = $sp
+    [void]$card.Children.Add($border)
+}
+
 # ── [M8] 备份治理后台任务 ──
 function New-GuiButton {
     param([string]$Text, [string]$StyleKey = 'BtnStyle', [double]$PadX = 12, [double]$PadY = 5)
@@ -12662,6 +14283,7 @@ function Update-GuiView {
     Set-GuiVisible $refs['ViewBackup'] ($v -eq 'backup')
     Set-GuiVisible $refs['ViewIgnore'] ($v -eq 'ignore')
     Set-GuiVisible $refs['ViewRules'] ($v -eq 'rules')
+    Set-GuiVisible $refs['ViewSpace'] ($v -eq 'space')
     Set-GuiVisible $refs['ViewExport'] ($v -eq 'export')
     Set-GuiVisible $refs['ViewSchedule'] ($v -eq 'schedule')
     Set-GuiVisible $refs['ViewHealth'] ($v -eq 'health')
@@ -12671,7 +14293,7 @@ function Update-GuiView {
     if ($v -eq 'schedule') { Update-GuiSchedule }
     if ($v -eq 'health') { Update-GuiHealth }
     if ($v -eq 'snapshots') { Update-GuiSnapshots }
-    foreach ($pair in @(@('NavScan', 'scan'), @('NavTasks', 'tasks'), @('NavHealth', 'health'), @('NavSnapshots', 'snapshots'), @('NavBackup', 'backup'), @('NavIgnore', 'ignore'), @('NavRules', 'rules'), @('NavExport', 'export'), @('NavSchedule', 'schedule'), @('NavSettings', 'settings'))) {
+    foreach ($pair in @(@('NavScan', 'scan'), @('NavTasks', 'tasks'), @('NavHealth', 'health'), @('NavSnapshots', 'snapshots'), @('NavBackup', 'backup'), @('NavIgnore', 'ignore'), @('NavRules', 'rules'), @('NavSpace', 'space'), @('NavExport', 'export'), @('NavSchedule', 'schedule'), @('NavSettings', 'settings'))) {
         $b = $refs[$pair[0]]
         if ($null -ne $b) {
             if ($v -eq $pair[1]) {
@@ -12688,6 +14310,7 @@ function Update-GuiView {
     if ($v -eq 'backup') { Update-GuiBackupList }
     elseif ($v -eq 'ignore') { Update-GuiIgnoreList }
     elseif ($v -eq 'rules') { Update-GuiRules }
+    elseif ($v -eq 'space') { Update-GuiSpacePanel }
     elseif ($v -eq 'export') { Update-GuiExportInfo }
 }
 
@@ -12928,7 +14551,9 @@ function Update-GuiHealth {
     $busy = ($null -ne $script:GuiJob)
     $refs['BtnHealthRun'].IsEnabled = (-not $busy)
     $refs['BtnHealthRescan'].IsEnabled = (-not $busy)
+    Update-GuiHealthScore
     Update-GuiAuditPanel
+    Update-GuiAppxPanel
     if (-not $script:GuiScanned -or $script:GuiItems.Count -eq 0) {
         [void]$panel.Children.Add((New-GuiText -Text ([string]$T.HealthEmpty) -Size 13 -Color '#69727D'))
         return
@@ -13257,8 +14882,9 @@ function Start-GuiRestoreJob {
 }
 
 function Show-GuiConfirm {
+    param([object[]]$Items = $null)
     if ($null -ne $script:GuiJob) { return }
-    $sel = Get-GuiSelectedItems
+    $sel = if ($null -ne $Items) { @($Items) } else { @(Get-GuiSelectedItems) }
     if ($sel.Count -eq 0) { return }
     $T = $script:GuiTextCur
     $refs = $script:GuiRefs
@@ -13271,7 +14897,9 @@ function Show-GuiConfirm {
     $n = 0
     foreach ($it in $sel) {
         if ($n -ge 6) { break }
-        $lines.Add('• [' + [string]$it.CatLabel + '] ' + [string]$it.Name)
+        $catLbl = [string]$it.CatLabel
+        if (-not $catLbl) { $catLbl = [string]$it.Category }
+        $lines.Add('• [' + $catLbl + '] ' + [string]$it.Name)
         $n++
     }
     if ($sel.Count -gt 6) { $lines.Add(($T.ConfirmMore -f ($sel.Count - 6))) }
@@ -13290,7 +14918,10 @@ function Confirm-GuiClean {
     $wantRestorePoint = ($refs['ChkRestorePoint'].IsChecked -eq $true)
     $refs['ConfirmOverlay'].Visibility = [System.Windows.Visibility]::Collapsed
     if ($null -ne $script:GuiJob) { return }
-    $sel = @(Get-GuiSelectedItems)
+    if ($null -ne $script:GuiSpacePending) {
+        $sel = @($script:GuiSpacePending)
+        $script:GuiSpacePending = $null
+    } else { $sel = @(Get-GuiSelectedItems) }
     if ($sel.Count -eq 0) { return }
     $adminSel = @()
     foreach ($it in $sel) { if ($it.NeedsAdmin) { $adminSel += $it } }
@@ -13730,6 +15361,11 @@ function Show-GuiWindowOnce {
     $script:GuiRuleLoading = $false
     $script:GuiAuditJob = $null
     $script:GuiAuditResult = $null
+    $script:GuiSpaceJob = $null
+    $script:GuiSpaceResult = $null
+    $script:GuiSpacePending = $null
+    $script:GuiAppxJob = $null
+    $script:GuiAppxResult = $null
     $script:GuiSearch = ''
     $script:GuiView = 'scan'
     $script:GuiScanElapsed = 0.0
@@ -13761,13 +15397,16 @@ function Show-GuiWindowOnce {
     } catch { }
 
     $refNames = @('TxtSubtitle', 'TxtVersion', 'AdminBanner', 'TxtAdminBanner', 'BtnElevate', 'TxtSideFoot',
-        'NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavRules', 'NavExport', 'NavSchedule', 'NavSettings',
+        'NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavRules', 'NavSpace', 'NavExport', 'NavSchedule', 'NavSettings',
         'ViewTasks', 'TxtTasksTitle', 'TxtTasksTag', 'TxtTasksSub', 'TaskList',
         'ViewSchedule', 'TxtSchedTitle', 'TxtSchedTag', 'TxtSchedIntro', 'TxtSchedStateLabel', 'TxtSchedState', 'TxtSchedKind', 'TxtSchedCfgTitle',
         'TxtFreqLabel', 'CmbFreq', 'TxtDayLabel', 'CmbDay', 'TxtWeekLabel', 'CmbWeekday', 'TxtTimeLabel', 'TxtSchedTime', 'TxtTaskNameLabel', 'TxtSchedName',
         'TxtOtherLabel', 'ChkOtherUsers', 'BtnSchedSave', 'BtnSchedApply', 'BtnSchedDelete', 'BtnSchedFolder',
-        'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'BtnHealthAudit', 'HealthList',
+        'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'BtnHealthAudit', 'BtnHealthAppx', 'HealthScoreCard', 'HealthList',
         'TxtAuditTitle', 'TxtAuditSummary', 'TxtAuditDisclaimer', 'AuditList',
+        'TxtAppxTitle', 'TxtAppxSummary', 'TxtAppxDisclaimer', 'AppxList',
+        'ViewSpace', 'TxtSpaceTitle', 'TxtSpaceIntro', 'BtnSpaceRun', 'BtnSpaceClean', 'ChkSpaceUserTemp', 'ChkSpaceWinTemp', 'ChkSpaceCrash', 'TxtSpaceChkHint',
+        'TxtSpaceSummary', 'TxtSpaceCatTitle', 'SpaceCatList', 'TxtSpaceTopTitle', 'SpaceTopList', 'TxtSpaceDisclaimer',
         'NavSnapshots', 'ViewSnapshot', 'TxtSnapTitle', 'TxtSnapTag', 'TxtSnapIntro', 'TxtSnapDiffTitle', 'TxtSnapDiff',
         'TxtSnapListTitle', 'SnapList', 'TxtSnapBatchTitle', 'SnapBatchList',
         'TxtSettingsSchedLabel', 'TxtSettingsSchedDesc', 'BtnSettingsSched',
@@ -13809,6 +15448,7 @@ function Show-GuiWindowOnce {
     $refs['NavBackup'].Content = $T.NavBackup
     $refs['NavIgnore'].Content = $T.NavIgnore
     $refs['NavRules'].Content = $T.NavRules
+    $refs['NavSpace'].Content = $T.NavSpace
     $refs['NavExport'].Content = $T.NavExport
     $refs['NavSettings'].Content = $T.NavSettings
     $refs['NavTasks'].Content = $T.NavTasks
@@ -13875,10 +15515,30 @@ function Show-GuiWindowOnce {
     $refs['BtnHealthRun'].Content = $T.HealthRunBtn
     $refs['BtnHealthRescan'].Content = $T.HealthRescanBtn
     $refs['BtnHealthAudit'].Content = $T.HealthAuditBtn
+    $refs['BtnHealthAppx'].Content = $T.AppxBtn
     $Lg0 = $script:GuiLangTable
     $refs['TxtAuditTitle'].Text = [string]$Lg0.AuditCliTitle
     $refs['TxtAuditSummary'].Text = [string]$T.AuditIdle
     $refs['TxtAuditDisclaimer'].Text = [string]$Lg0.AuditCliDisclaimer
+    $refs['TxtAppxTitle'].Text = [string]$T.AppxTitle
+    $refs['TxtAppxSummary'].Text = [string]$T.AppxRunning
+    $refs['TxtAppxDisclaimer'].Text = [string]$Lg0.AppxDisclaimer
+    # [M1] 空间分析视图
+    $refs['TxtSpaceTitle'].Text = [string]$T.SpaceTitle
+    $refs['TxtSpaceIntro'].Text = [string]$T.SpaceIntro
+    $refs['BtnSpaceRun'].Content = [string]$T.SpaceRunBtn
+    $refs['BtnSpaceClean'].Content = [string]$T.SpaceCleanBtn
+    $refs['ChkSpaceUserTemp'].Content = [string]$T.SpaceChkUserTemp
+    $refs['ChkSpaceWinTemp'].Content = [string]$T.SpaceChkWinTemp
+    $refs['ChkSpaceCrash'].Content = [string]$T.SpaceChkCrash
+    $refs['TxtSpaceChkHint'].Text = [string]$T.SpaceChkHint
+    $refs['ChkSpaceUserTemp'].IsChecked = $true
+    $refs['ChkSpaceWinTemp'].IsChecked = $true
+    $refs['ChkSpaceCrash'].IsChecked = $true
+    $refs['TxtSpaceSummary'].Text = [string]$T.SpaceIdle
+    $refs['TxtSpaceCatTitle'].Text = [string]$T.SpaceCatTitle
+    $refs['TxtSpaceTopTitle'].Text = [string]$T.SpaceTopTitle
+    $refs['TxtSpaceDisclaimer'].Text = [string]$T.SpaceDisclaimer
     # [S5] 规则编辑器视图
     $refs['TxtRulesTitle'].Text = [string]$T.RulesTitle
     $refs['TxtRulesSub'].Text = [string]$T.RulesSub
@@ -13982,6 +15642,9 @@ function Show-GuiWindowOnce {
     $refs['BtnHealthRun'].Add_Click({ Invoke-GuiHealthRun })
     $refs['BtnHealthRescan'].Add_Click({ Invoke-GuiHealthRescan })
     $refs['BtnHealthAudit'].Add_Click({ Start-GuiAuditJob })
+    $refs['BtnHealthAppx'].Add_Click({ Start-GuiAppxJob })
+    $refs['BtnSpaceRun'].Add_Click({ Start-GuiSpaceJob })
+    $refs['BtnSpaceClean'].Add_Click({ Invoke-GuiSpaceClean })
 
     # [S5] 规则编辑器事件
     $refs['BtnRuleSave'].Add_Click({ Invoke-GuiRuleSave })
@@ -14057,7 +15720,7 @@ function Show-GuiWindowOnce {
         $script:GuiView = [string]$s.Tag
         Update-GuiView
     }
-    foreach ($navName in @('NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavRules', 'NavExport', 'NavSchedule', 'NavSnapshots', 'NavSettings')) {
+    foreach ($navName in @('NavScan', 'NavTasks', 'NavHealth', 'NavBackup', 'NavIgnore', 'NavRules', 'NavSpace', 'NavExport', 'NavSchedule', 'NavSnapshots', 'NavSettings')) {
         $refs[$navName].Add_Click($navHandler)
     }
 
@@ -14136,6 +15799,16 @@ function Show-GuiWindowOnce {
             $aj = $script:GuiAuditJob
             $script:GuiAuditJob = $null
             Stop-GuiJob -Job $aj
+        }
+        if ($script:GuiSpaceJob) {
+            $sj = $script:GuiSpaceJob
+            $script:GuiSpaceJob = $null
+            Stop-GuiJob -Job $sj
+        }
+        if ($script:GuiAppxJob) {
+            $pj = $script:GuiAppxJob
+            $script:GuiAppxJob = $null
+            Stop-GuiJob -Job $pj
         }
     })
 
@@ -14234,6 +15907,7 @@ function Update-GuiQueue {
             [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.CleanDoneMsg -f $ok, $fail, $bdir), $T.CleanBusyTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
             foreach ($it in $script:GuiItems) { $it.IsSelected = $false }
             Update-GuiSelection
+            if ($script:GuiView -eq 'space') { Start-GuiSpaceJob }
             Start-GuiScan
         } elseif ($type -eq 'restore-progress') {
             $refs['TxtBusyLog'].Text = [string]$ev.Text
@@ -14259,6 +15933,22 @@ function Update-GuiQueue {
             if ($script:GuiAuditJob) { Stop-GuiJob -Job $script:GuiAuditJob; $script:GuiAuditJob = $null }
             Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
             Update-GuiAuditPanel
+        } elseif ($type -eq 'space-done') {
+            if ($script:GuiSpaceJob) { Stop-GuiJob -Job $script:GuiSpaceJob; $script:GuiSpaceJob = $null }
+            $script:GuiSpaceResult = $ev
+            if ($script:GuiView -eq 'space') { Update-GuiSpacePanel }
+        } elseif ($type -eq 'space-error') {
+            if ($script:GuiSpaceJob) { Stop-GuiJob -Job $script:GuiSpaceJob; $script:GuiSpaceJob = $null }
+            Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
+            Update-GuiSpacePanel
+        } elseif ($type -eq 'appx-done') {
+            if ($script:GuiAppxJob) { Stop-GuiJob -Job $script:GuiAppxJob; $script:GuiAppxJob = $null }
+            $script:GuiAppxResult = $ev
+            Update-GuiAppxPanel
+        } elseif ($type -eq 'appx-error') {
+            if ($script:GuiAppxJob) { Stop-GuiJob -Job $script:GuiAppxJob; $script:GuiAppxJob = $null }
+            Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
+            Update-GuiAppxPanel
         } elseif ($type -eq 'backup-op-progress') {
             $refs['TxtBusyLog'].Text = [string]$ev.Text
         } elseif ($type -eq 'backup-op-done') {
@@ -14715,6 +16405,8 @@ function Invoke-OneAction {
         'ignore-manage'    { Invoke-FlowIgnoreManage -L $L }
         'vendor'           { Invoke-FlowVendor -L $L -Name $Name }
         'audit'            { Invoke-FlowAudit -L $L }
+        'space'            { Invoke-FlowSpace -L $L }
+        'appx'             { Invoke-FlowAppx -L $L }
     }
 }
 
@@ -14832,6 +16524,8 @@ while ($true) {
     $menuItems.Add(@{ Key = 'license';   Label = $L.MenuLicense })
     $menuItems.Add(@{ Key = 'export';    Label = $L.MenuExport })
     $menuItems.Add(@{ Key = 'ignore-manage'; Label = $L.MenuIgnore })
+    $menuItems.Add(@{ Key = 'space';         Label = $L.MenuSpace })
+    $menuItems.Add(@{ Key = 'appx';          Label = $L.MenuAppx })
     if ($Role -eq 'Developer') {
         $menuItems.Add(@{ Key = 'devscan';          Label = $L.MenuDevScan })
         $menuItems.Add(@{ Key = 'install-devradar'; Label = $L.MenuRadar })

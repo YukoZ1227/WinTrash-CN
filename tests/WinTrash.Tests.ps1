@@ -8,7 +8,7 @@ BeforeAll {
 }
 
 AfterAll {
-    Remove-Item Env:\WINTRASH_TEST -ErrorAction SilentlyContinue
+    [System.Environment]::SetEnvironmentVariable('WINTRASH_TEST', $null)
 }
 
 Describe 'Remove-Diacritics' {
@@ -1098,7 +1098,7 @@ Describe 'v1.9.0-fix: quet lai khi elevate + thoi gian quet realtime' {
         } finally {
             $script:GuiScanned = $oldScanned
             $script:GuiJob = $oldJob
-            Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
+            [System.Environment]::SetEnvironmentVariable('WINTRASH_GUI_CACHE', $null)
         }
     }
     It 'cache duoc truyen qua tham so dong lenh -GuiCachePath (UAC khong ke thua env)' {
@@ -1813,17 +1813,17 @@ Describe 'v1.9.1 M8: quan tri backup (luu giu / nen zip / goi di chuyen)' {
 }
 
 Describe 'v1.9.1: phien ban va GuiText' {
-    It 'VERSION = 1.9.1 va WinTrashVersion = 1.9.1' {
+    It 'VERSION = 1.9.2 va WinTrashVersion = 1.9.2' {
         $root = Split-Path -Parent $PSScriptRoot
-        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.1'
-        $script:WinTrashVersion.ToString() | Should -Be '1.9.1'
+        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.2'
+        $script:WinTrashVersion.ToString() | Should -Be '1.9.2'
     }
     It '7 ngon ngu GuiText cung tap khoa (gom khoa moi rules/audit/backup) = 257' {
         $zhKeys = (@($script:GuiText['zh'].Keys) | Sort-Object) -join ','
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 269
+        @($script:GuiText['zh'].Keys).Count | Should -Be 301
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -1976,5 +1976,378 @@ Describe 'v1.9.1-fix2: thu chay tung dong (hit/miss) + toast khong rong' {
             $script:GuiRefs = $oldRefs
             Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
         }
+    }
+}
+
+Describe 'v1.9.2 M1: phan tich dung luong (read-only + don co chon)' {
+    It 'Get-SpaceCategories co dung 9 nhom, 3 nhom co the chon, 1 nhom chi goi y' {
+        $c = @(Get-SpaceCategories)
+        $c.Count | Should -Be 9
+        @($c | Where-Object { [bool]$_.Cleanable }).Count | Should -Be 3
+        @($c | Where-Object { [bool]$_.HintOnly }).Count | Should -Be 1
+        @($c | Where-Object { $_.Id -eq 'UserTemp' }).Count | Should -Be 1
+        @($c | Where-Object { $_.Id -eq 'WindowsTemp' }).Count | Should -Be 1
+        @($c | Where-Object { $_.Id -eq 'CrashDumps' }).Count | Should -Be 1
+        (@(Get-SpaceCleanableCategoryIds) -join ',') | Should -Be 'UserTemp,WindowsTemp,CrashDumps'
+    }
+    It 'Get-SpaceDirStats dem dung so file / bytes va thu thap Top' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-space-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            [System.IO.File]::WriteAllBytes((Join-Path $dir 'a.bin'), (New-Object byte[] 2048))
+            [System.IO.File]::WriteAllBytes((Join-Path $dir 'b.bin'), (New-Object byte[] 1024))
+            $sink = [System.Collections.Generic.List[object]]::new()
+            $st = Get-SpaceDirStats -Path $dir -BudgetSeconds 5 -TopN 5 -TopSink $sink -Category 'Test'
+            $st.Files | Should -Be 2
+            $st.Bytes | Should -Be 3072
+            $sink.Count | Should -Be 2
+            $sink[0].Bytes | Should -Be 2048
+            $sink[0].Cleanable | Should -BeFalse
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-SpaceDirStats danh dau Truncated khi vuot ngan sach' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-space-b-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $dir 'x.txt'), 'x')
+            $st = Get-SpaceDirStats -Path $dir -Deadline 0 -MaxFiles 8000
+            [bool]$st.Truncated | Should -BeTrue
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-SpaceDirStats duong dan khong ton tai -> 0, khong nem' {
+        $st = Get-SpaceDirStats -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('wt-missing-' + [guid]::NewGuid().ToString('N')))
+        $st.Files | Should -Be 0
+        $st.SizeMB | Should -Be 0
+    }
+    It 'Add-SpaceTopFile giu dung TopN giam dan va loai bo nho nhat' {
+        $sink = [System.Collections.Generic.List[object]]::new()
+        foreach ($n in 1, 9, 3, 7, 2) { [void](Add-SpaceTopFile -Sink $sink -Path "f$n" -Length ([double]$n) -Category 'C' -Cleanable $false -TopN 3) }
+        $sink.Count | Should -Be 3
+        (@($sink | ForEach-Object { [int]$_.Bytes }) -join ',') | Should -Be '9,7,3'
+    }
+    It 'Get-SpaceCleanableFindings chi lay file cu hon 24h va KHONG xoa file' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-space-old-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $old = Join-Path $dir 'old.tmp'
+            $new = Join-Path $dir 'new.tmp'
+            [System.IO.File]::WriteAllBytes($old, (New-Object byte[] 4096))
+            [System.IO.File]::WriteAllBytes($new, (New-Object byte[] 4096))
+            (Get-Item $old).LastWriteTime = (Get-Date).AddHours(-30)
+            (Get-Item $new).LastWriteTime = (Get-Date).AddHours(-2)
+            $r = Get-SpaceCleanableFindings -Paths @($dir) -CleanHours 24
+            @($r.Findings).Count | Should -Be 1
+            [string]$r.Findings[0].Target | Should -Be $old
+            (Test-Path -LiteralPath $old) | Should -BeTrue
+            (Test-Path -LiteralPath $new) | Should -BeTrue
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-SpaceCleanableFindings tao finding RecycleFile cho pipeline cu' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-space-rec-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $old = Join-Path $dir 'old.tmp'
+            [System.IO.File]::WriteAllBytes($old, (New-Object byte[] 2048))
+            (Get-Item $old).LastWriteTime = (Get-Date).AddDays(-2)
+            $r = Get-SpaceCleanableFindings -Paths @($dir) -Label 'User Temp'
+            $f = $r.Findings[0]
+            $f.Category | Should -Be 'Space'
+            $f.RemoveKind | Should -Be 'RecycleFile'
+            $f.Source | Should -Be 'Space'
+            $f.RemoveData.Path | Should -Be $old
+            $f.Name | Should -Match 'User Temp'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-SpaceCleanableFindings gioi han MaxFiles va danh dau Truncated' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-space-cap-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            for ($i = 0; $i -lt 4; $i++) {
+                $f = Join-Path $dir ("f$i.tmp")
+                [System.IO.File]::WriteAllBytes($f, (New-Object byte[] 64))
+                (Get-Item $f).LastWriteTime = (Get-Date).AddDays(-2)
+            }
+            $r = Get-SpaceCleanableFindings -Paths @($dir) -MaxFiles 2
+            @($r.Findings).Count | Should -Be 2
+            [bool]$r.Truncated | Should -BeTrue
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'CLI co -Action space, khong them module vao quet mac dinh (22 module)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "'space', 'appx'"
+        $src | Should -Match 'Invoke-FlowSpace'
+        $scanModules.Count | Should -Be 22
+        @($scanModules | Where-Object { $_.Name -eq 'Appx' }).Count | Should -Be 0
+    }
+    It 'GUI co view thu 11 Space + 3 checkbox + runspace + su kien' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Name="NavSpace" Tag="space"'
+        $src | Should -Match 'x:Name="ViewSpace"'
+        foreach ($id in 'ChkSpaceUserTemp', 'ChkSpaceWinTemp', 'ChkSpaceCrash', 'TxtSpaceChkHint', 'SpaceCatList', 'SpaceTopList', 'BtnSpaceRun', 'BtnSpaceClean') {
+            $src | Should -Match ('x:Name="' + $id + '"')
+        }
+        $src | Should -Match 'GuiSpaceRunspaceScript'
+        $src | Should -Match "Type = 'space-done'"
+        $src | Should -Match "\['BtnSpaceClean'\]\.Add_Click\(\{ Invoke-GuiSpaceClean \}\)"
+    }
+    It 'M1 van ban huong dan de hieu: khong con Temp / CrashDumps / Top 20 / 10 giay' {
+        $t = $script:GuiText['zh']
+        foreach ($k in 'SpaceChkUserTemp', 'SpaceChkWinTemp', 'SpaceChkCrash') {
+            $t[$k] | Should -Not -Match 'Temp|CrashDumps'
+        }
+        foreach ($k in 'SpaceIntro', 'SpaceIdle', 'SpaceBusy', 'SpaceSummary', 'SpaceCatTitle', 'SpaceTopTitle', 'SpaceTruncated', 'SpaceDisclaimer', 'SpaceCleanAsk', 'SpaceCleanSelectOne', 'SpaceCleanNothing', 'SpaceCleanToast') {
+            $t[$k] | Should -Not -Match 'Temp|CrashDumps|Top 20|10 秒|只读统计|一键全清'
+        }
+        $t['SpaceChkHint'] | Should -Match '24 小时'
+        $t['SpaceRunBtn'] | Should -Match '开始分析'
+        $t['SpaceRunBtnAgain'] | Should -Match '重新分析'
+        $L = $script:i18n['zh']
+        foreach ($k in 'SpaceTitle', 'SpaceSummary', 'SpaceDisclaimer', 'MenuSpace') {
+            $L[$k] | Should -Not -Match 'Temp|CrashDumps|Top 20|10 秒|只读统计'
+        }
+        foreach ($cat in @(Get-SpaceCategories)) {
+            $cat.Label | Should -Not -Match 'Temp|CrashDumps|CBS|Prefetch|WER|Hibernation|Delivery|Cache|Logs'
+        }
+    }
+    It 'Get-SpaceCategoryLabel / Get-SpaceAnalysis tra ve ten danh cho nguoi dung theo ngon ngu' {
+        $Lzh = $script:i18n['zh']
+        $Len = $script:i18n['en']
+        Get-SpaceCategoryLabel -Id 'UserTemp' -L $Lzh | Should -Be '我的软件临时文件'
+        Get-SpaceCategoryLabel -Id 'CrashDumps' -L $Lzh | Should -Be '程序崩溃记录'
+        Get-SpaceCategoryLabel -Id 'UserTemp' -L $Len | Should -Be 'Temporary files from my apps'
+        Get-SpaceCategoryLabel -Id 'UnknownId' -L $Lzh | Should -Be 'UnknownId'
+        $a = Get-SpaceAnalysis -BudgetSeconds 0.01 -TopN 1 -L $Lzh
+        @($a.Categories | Where-Object { $_.Id -eq 'UserTemp' })[0].Label | Should -Be '我的软件临时文件'
+    }
+    It 'GUI don space di qua hop thoai xac nhan / backup / recycle bin co san' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Show-GuiConfirm \{\s*param\(\[object\[\]\]\$Items = \$null\)'
+        $src | Should -Match 'Show-GuiConfirm -Items \$items'
+        $src | Should -Match '\$script:GuiSpacePending'
+        $src | Should -Match 'Remove-SelectedFindings -Selected \$items'
+    }
+}
+
+Describe 'v1.9.2 M3: Appx / UWP orphan audit (chi doc)' {
+    It 'Test-AppxSystemPackage nhan dung whitelist Microsoft.* / Windows.*' {
+        Test-AppxSystemPackage -Name 'Microsoft.WindowsCalculator' | Should -BeTrue
+        Test-AppxSystemPackage -Name 'Windows.Client.WebExperience' | Should -BeTrue
+        Test-AppxSystemPackage -Name 'MicrosoftWindows.Client.CBS' | Should -BeTrue
+        Test-AppxSystemPackage -Name 'Contoso.MyApp' | Should -BeFalse
+        Test-AppxSystemPackage -Name '' | Should -BeFalse
+    }
+    It 'Get-AppxVhdxHints tim thay .vhdx o tang 1' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-appx-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $vh = Join-Path $dir 'ext4.vhdx'
+            [System.IO.File]::WriteAllText($vh, 'x')
+            $hits = @(Get-AppxVhdxHints -InstallLocation $dir -PackageFamilyName '')
+            $hits.Count | Should -Be 1
+            $hits[0] | Should -Be $vh
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-AppxPackages -Entries loc system package va dem third-party / whitelist' {
+        $entries = @(
+            [pscustomobject]@{ Name = 'Microsoft.Edge'; PackageFamilyName = 'Microsoft.Edge_8wekyb3d8bbwe'; PackageFullName = 'Microsoft.Edge_1.0'; Publisher = 'CN=Microsoft'; InstallLocation = '' },
+            [pscustomobject]@{ Name = 'Contoso.CoolApp'; PackageFamilyName = 'Contoso.CoolApp_abc123'; PackageFullName = 'Contoso.CoolApp_1.0'; Publisher = 'CN=Contoso'; InstallLocation = '' }
+        )
+        $r = Get-AppxPackages -Entries $entries -PackagesRoot (Join-Path ([System.IO.Path]::GetTempPath()) 'wt-no-such-root') -OrphanNames @()
+        $r.Total | Should -Be 2
+        $r.Whitelisted | Should -Be 1
+        $r.ThirdParty | Should -Be 1
+        @($r.Packages)[0].Name | Should -Be 'Contoso.CoolApp'
+    }
+    It 'Get-AppxPackages doi chieu orphan dirs, khong bao da cai dat la orphan' {
+        $entries = @([pscustomobject]@{ Name = 'Contoso.CoolApp'; PackageFamilyName = 'Contoso.CoolApp_abc123'; PackageFullName = 'Contoso.CoolApp_1.0'; Publisher = 'CN=Contoso'; InstallLocation = '' })
+        $r = Get-AppxPackages -Entries $entries -PackagesRoot 'C:\FakePackages' -OrphanNames @('Contoso.CoolApp_abc123', 'Old.Orphan_xyz')
+        $r.Orphans | Should -Be 1
+        @($r.OrphanDirs)[0].Name | Should -Be 'Old.Orphan_xyz'
+    }
+    It 'Get-AppxPackages hoan toan chi doc (khong xoa gi)' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-appx-ro-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $sub = Join-Path $dir 'Orphan_xyz'
+        [void](New-Item -ItemType Directory -Path $sub -Force)
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $sub 'keep.txt'), 'keep')
+            $r = Get-AppxPackages -Entries @() -PackagesRoot $dir
+            $r.Orphans | Should -Be 1
+            (Test-Path -LiteralPath (Join-Path $sub 'keep.txt')) | Should -BeTrue
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-AppxPackages co nhan dien /降级 AllUsers va khong nem loi' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Get-AppxPackage -AllUsers'
+        $src | Should -Match 'Degraded = \$true'
+        $src | Should -Match "reason = 'NotAdministrator'"
+        $src | Should -Match "reason = 'AllUsersFailed'"
+    }
+    It 'CLI co -Action appx va GUI co nut / panel / mo thu muc (khong xoa)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Invoke-FlowAppx'
+        $src | Should -Match 'x:Name="BtnHealthAppx"'
+        $src | Should -Match 'x:Name="AppxList"'
+        $src | Should -Match 'Start-Process explorer.exe'
+        $src | Should -Not -Match 'Remove-AppxPackage'
+    }
+    It '7 ngon ngu i18n co du khoa M1/M3/M9' {
+        foreach ($lang in $script:LangOrder) {
+            $L = $script:i18n[$lang]
+            foreach ($k in 'SpaceTitle', 'SpaceSummary', 'SpaceBusy', 'SpaceCatUserTemp', 'SpaceCatWindowsTemp', 'SpaceCatCrashDumps', 'SpaceCatWinUpdate', 'SpaceCatDeliveryOpt', 'SpaceCatThumbCache', 'SpaceCatCbsLogs', 'SpaceCatPrefetch', 'SpaceCatSysHints', 'SpaceCatFiles', 'SpaceCatOldFiles', 'SpaceTopLine', 'AppxTitle', 'AppxSummary', 'AppxDisclaimer', 'HealthScoreTitle', 'HealthScoreLine', 'HealthTrendTitle', 'HealthBattleLine', 'MenuSpace', 'MenuAppx') {
+                ($L.ContainsKey($k)) | Should -BeTrue -Because "i18n $lang thieu $k"
+            }
+        }
+    }
+    It '7 ngon ngu GuiText co du khoa M1/M3' {
+        foreach ($lang in $script:LangOrder) {
+            $t = $script:GuiText[$lang]
+            foreach ($k in 'NavSpace', 'SpaceTitle', 'SpaceIntro', 'SpaceRunBtn', 'SpaceRunBtnAgain', 'SpaceCleanBtn', 'SpaceChkUserTemp', 'SpaceChkWinTemp', 'SpaceChkCrash', 'SpaceChkHint', 'SpaceIdle', 'SpaceSummary', 'SpaceCatTitle', 'SpaceTopTitle', 'SpaceDisclaimer', 'SpaceCleanSelectOne', 'AppxBtn', 'AppxTitle', 'AppxOpenDir') {
+                ($t.ContainsKey($k)) | Should -BeTrue -Because "GuiText $lang thieu $k"
+            }
+        }
+    }
+}
+
+Describe 'v1.9.2 M9: diem suc khoe, xu huong va chien bao' {
+    It 'Get-HealthScore khong co finding -> 100 diem, hang A' {
+        $s = Get-HealthScore -Items @()
+        $s.Score | Should -Be 100
+        $s.Grade | Should -Be 'A'
+        @($s.Details).Count | Should -Be 0
+    }
+    It 'Get-HealthScore tru 2 / high, gioi han 30' {
+        $items = @(1..20 | ForEach-Object { [pscustomobject]@{ Category = 'Folders'; Severity = 'High'; SizeMB = 0; RemoveKind = 'RecycleDir' } })
+        $s = Get-HealthScore -Items $items
+        $s.Details | Where-Object { $_.Id -eq 'HighItems' } | ForEach-Object { $_.Points | Should -Be 30 }
+        $s.Score | Should -Be 70
+    }
+    It 'Get-HealthScore tru 1 / medium, gioi han 15' {
+        $items = @(1..20 | ForEach-Object { [pscustomobject]@{ Category = 'Folders'; Severity = 'Medium'; SizeMB = 0; RemoveKind = 'None' } })
+        $s = Get-HealthScore -Items $items
+        $s.Details | Where-Object { $_.Id -eq 'MediumItems' } | ForEach-Object { $_.Points | Should -Be 15 }
+        $s.Score | Should -Be 85
+    }
+    It 'Get-HealthScore loai kiem tra bao mat (-3 / item, max 25), khong cong them high' {
+        $items = @(1..10 | ForEach-Object { [pscustomobject]@{ Category = 'IFEO'; Severity = 'High'; SizeMB = 0; RemoveKind = 'None' } })
+        $s = Get-HealthScore -Items $items
+        $s.Details | Where-Object { $_.Id -eq 'AuditItems' } | ForEach-Object { $_.Points | Should -Be 25 }
+        (@($s.Details | Where-Object { $_.Id -eq 'HighItems' })).Count | Should -Be 0
+        $s.Score | Should -Be 75
+    }
+    It 'Get-HealthScore tru theo the tich >500MB, gioi han 10' {
+        $items = @([pscustomobject]@{ Category = 'Folders'; Severity = 'Info'; SizeMB = 3000; RemoveKind = 'None' })
+        $s = Get-HealthScore -Items $items
+        $s.Details | Where-Object { $_.Id -eq 'LargeSize' } | ForEach-Object { $_.Points | Should -Be 10 }
+        $s.Score | Should -Be 90
+    }
+    It 'Get-HealthScore tru theo so muc co the don (>20), gioi han 10' {
+        $items = @(1..70 | ForEach-Object { [pscustomobject]@{ Category = 'Folders'; Severity = 'Info'; SizeMB = 0; RemoveKind = 'RecycleDir' } })
+        $s = Get-HealthScore -Items $items
+        $s.Details | Where-Object { $_.Id -eq 'ManyRemovable' } | ForEach-Object { $_.Points | Should -Be 10 }
+        $s.Score | Should -Be 90
+    }
+    It 'Get-HealthScore tong diem khong am va bang 100 - tong tru' {
+        $items = @(1..30 | ForEach-Object { [pscustomobject]@{ Category = 'Tasks'; Severity = 'High'; SizeMB = 100; RemoveKind = 'RecycleDir' } })
+        $s = Get-HealthScore -Items $items
+        $s.Score | Should -BeGreaterOrEqual 0
+        ($s.Score -le 100) | Should -BeTrue
+        ($s.Penalty + $s.Score) | Should -Be 100
+    }
+    It 'Get-HealthScoreDetailLabel lay nhan theo ngon ngu' {
+        (Get-HealthScoreDetailLabel -Id 'AuditItems' -L $script:i18n['zh']) | Should -Match '安全审计'
+        (Get-HealthScoreDetailLabel -Id 'LargeSize' -L $script:i18n['en']) | Should -Match '500 MB'
+    }
+    It 'Get-ScanHistoryTrend tuong thich file cu (chi Ids) va file moi (Count/SizeMB/High/Score)' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-hist-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            @{ Date = '2026-12-20 10:00'; Ids = @('A|B|C', 'D|E|F', 'G|H|I') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir 'scan_20261220_100000.json') -Encoding UTF8
+            @{ Date = '2026-12-21 10:00'; Ids = @('A|B', 'C|D'); Count = 2; SizeMB = 12.5; High = 1; Score = 88 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir 'scan_20261221_100000.json') -Encoding UTF8
+            $t = @(Get-ScanHistoryTrend -Root $dir -Max 12)
+            $t.Count | Should -Be 2
+            $t[0].Legacy | Should -BeTrue
+            $t[0].Score | Should -BeNullOrEmpty
+            $t[0].Count | Should -Be 3
+            $t[1].Legacy | Should -BeFalse
+            $t[1].Score | Should -Be 88
+            $t[1].SizeMB | Should -Be 12.5
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Get-ScanHistoryTrend gioi han 12 ban gan nhat' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-hist12-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            for ($i = 1; $i -le 15; $i++) {
+                $name = ('scan_202612{0:D2}_100000.json' -f $i)
+                @{ Date = "2026-12-$i"; Ids = @(); Count = 0; SizeMB = 0; High = 0; Score = 100 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir $name) -Encoding UTF8
+            }
+            @(Get-ScanHistoryTrend -Root $dir -Max 12).Count | Should -Be 12
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'Save-ScanHistoryAndDiff -Silent ghi Count/SizeMB/High/Score va khong in diff' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-histsave-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $oldFindings = @($script:findings.ToArray())
+        try {
+            $script:findings.Clear()
+            Add-Finding -Category 'Folders' -Name 'N' -Target 'T' -Severity 'High' -SizeMB 3.5 -RemoveKind 'RecycleDir'
+            Save-ScanHistoryAndDiff -L $script:i18n['zh'] -Silent -Root $dir
+            $f = Get-ChildItem -LiteralPath $dir -Filter 'scan_*.json' | Select-Object -First 1
+            $raw = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
+            $raw.Count | Should -Be 1
+            $raw.SizeMB | Should -Be 3.5
+            $raw.High | Should -Be 1
+            $raw.Score | Should -Be 98
+        } finally {
+            $script:findings.Clear()
+            foreach ($f in $oldFindings) { $script:findings.Add($f) }
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    It 'Get-CleanBattleReport chi dem so item / batch, khong tao truong the tich' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-battle-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            $b1 = Join-Path $dir '20261220_100000'; [void](New-Item -ItemType Directory -Path $b1 -Force)
+            $b2 = Join-Path $dir '20261221_100000'; [void](New-Item -ItemType Directory -Path $b2 -Force)
+            Set-Content -LiteralPath (Join-Path $b1 'cleanup.log') -Value @('OK   [Folders] A -> C:\A', 'FAIL [Path] B - err') -Encoding UTF8
+            Set-Content -LiteralPath (Join-Path $b2 'cleanup.log') -Value @('OK   [CnVendor] C -> C:\C') -Encoding UTF8
+            $r = Get-CleanBattleReport -Root $dir
+            $r.Batches | Should -Be 2
+            $r.Ok | Should -Be 2
+            $r.Fail | Should -Be 1
+            @($r.PSObject.Properties.Name | Where-Object { $_ -match 'Freed|Bytes|SizeMB' }).Count | Should -Be 0
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'CLI health末尾 them diem / xu huong / chien bao' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Show-HealthScoreReport'
+        $src | Should -Match 'Show-HealthScoreReport -L \$L'
+        $src | Should -Match 'Get-ScanHistoryTrend -Max 12'
+    }
+    It 'GUI co the score card / ham cap nhat / xu huong / chien bao' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'x:Name="HealthScoreCard"'
+        $src | Should -Match 'function Update-GuiHealthScore'
+        $src | Should -Match 'Update-GuiHealthScore\r?\n'
+        $src | Should -Match 'Get-HealthScore -Items \$script:GuiItems'
+        $src | Should -Match 'Get-CleanBattleReport'
+    }
+    It 'GUI quet cung ghi ScanHistory (ganh nang khong anh huong quet mac dinh)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Save-ScanHistoryAndDiff -Silent'
+        $src | Should -Match '-not \$AdminSupplement'
+        $manifest = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/manifest.json') -Raw | ConvertFrom-Json
+        @($manifest | Where-Object { $_ -eq 'src/40-scan/Appx.ps1' }).Count | Should -Be 1
+        @($manifest | Where-Object { $_ -eq 'src/70-extras/space.ps1' }).Count | Should -Be 1
     }
 }
