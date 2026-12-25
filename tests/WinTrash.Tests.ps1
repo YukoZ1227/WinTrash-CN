@@ -5,6 +5,9 @@
 BeforeAll {
     $env:WINTRASH_TEST = '1'
     . (Join-Path $PSScriptRoot '..\WinTrash.ps1')
+    # Pester 6: dot-source 在 BeforeAll 子作用域执行，裸变量 $i18n 不会进入脚本作用域，
+    # 显式提升到 $script: 供所有 It 读取（Pester 5 / minipester 下同样安全）。
+    $script:i18n = $i18n
 }
 
 AfterAll {
@@ -884,7 +887,8 @@ Describe 'v1.9 模块接线' {
     }
     It 'manifest co du 40+ file va hai file moi' {
         $mf = Join-Path (Split-Path -Parent $PSScriptRoot) 'build/manifest.json'
-        $list = @(Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json)
+        $list = @(Get-Content -LiteralPath $mf -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+        $list.Count | Should -BeGreaterThan 40
         $list | Should -Contain 'src/40-scan/ShellExt.ps1'
         $list | Should -Contain 'src/40-scan/NetConfig.ps1'
     }

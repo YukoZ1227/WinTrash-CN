@@ -46,6 +46,7 @@
 - 合并产物 `WinTrash.ps1` AST 解析 0 错误；XAML XML 合法且 189 个引用控件全部存在；7 语言键集一致（GuiText 305、i18n 287）。
 - CLI 冒烟：`-Action space`（9 类缓存、Top 20、本机 4.94 s）与 `-Action appx`（171 包 / 第三方 32 / 白名单 139 / 孤儿 15、非管理员降级提示、1.27 s）均正常。
 - 未验证：真实桌面 GUI 逐项点击与 UAC 提权后后台任务、exe 重新打包、大批量空间清理（>3000 文件）实测；git 提交 / 打 tag / 上传与 exe 打包由用户手动完成。
+- CI 修复：GitHub Actions 升级到 Pester 6 后 6 条测试失败——`i18n` 翻译表在 `WinTrash.ps1` 中是裸变量，dot-source 在 Pester 6 的 BeforeAll 子作用域执行时不会进入脚本作用域，测试读 `$script:i18n` 为 null；已在测试 `BeforeAll` 中显式 `$script:i18n = $i18n` 提升。另 `@(Get-Content -Raw | ConvertFrom-Json)` 反序列化数组未展平导致 `Should -Contain` 失败，改为经 `ForEach-Object { $_ }` 展平并断言数量。Pester 6.3 与 minipester 双框架 `235/235` 通过。
 
 ## [1.9.1] - 2026-12-24
 
