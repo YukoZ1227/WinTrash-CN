@@ -61,6 +61,30 @@ function Get-SpaceCleanableCategoryIds {
     return @('UserTemp', 'WindowsTemp', 'CrashDumps')
 }
 
+function Get-SpaceSelectionSummary {
+    # 汇总已选可清理类别的旧文件数与体积（只用统计缓存，不重新扫盘）
+    param($Categories = $null, [hashtable]$Selected = $null)
+    $files = 0; $mb = 0.0
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($c in @($Categories)) {
+        if ($null -eq $c) { continue }
+        if (-not [bool]$c.Cleanable) { continue }
+        if ([int]$c.OldFiles -le 0) { continue }
+        $id = [string]$c.Id
+        if ($null -eq $Selected -or -not $Selected.ContainsKey($id) -or -not [bool]$Selected[$id]) { continue }
+        $files += [int]$c.OldFiles
+        $mb += [double]$c.OldSizeMB
+        [void]$items.Add($c)
+    }
+    return [pscustomobject]@{
+        Files = $files
+        SizeMB = [math]::Round($mb, 1)
+        Categories = $items.ToArray()
+        Count = $items.Count
+        HasSelection = ($files -gt 0)
+    }
+}
+
 function Get-SpaceCategoryLabel {
     # 把内部类别 ID 翻成用户看得懂的名称（7 语言文案表，缺键时回退中文默认名）
     param([string]$Id, [hashtable]$L = $null)

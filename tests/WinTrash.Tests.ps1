@@ -1823,7 +1823,7 @@ Describe 'v1.9.1: phien ban va GuiText' {
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 301
+        @($script:GuiText['zh'].Keys).Count | Should -Be 305
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -2080,24 +2080,26 @@ Describe 'v1.9.2 M1: phan tich dung luong (read-only + don co chon)' {
         $scanModules.Count | Should -Be 22
         @($scanModules | Where-Object { $_.Name -eq 'Appx' }).Count | Should -Be 0
     }
-    It 'GUI co view thu 11 Space + 3 checkbox + runspace + su kien' {
+    It 'GUI co view thu 11 Space + the card + runspace + su kien' {
         $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
         $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
         $src | Should -Match 'x:Name="NavSpace" Tag="space"'
         $src | Should -Match 'x:Name="ViewSpace"'
-        foreach ($id in 'ChkSpaceUserTemp', 'ChkSpaceWinTemp', 'ChkSpaceCrash', 'TxtSpaceChkHint', 'SpaceCatList', 'SpaceTopList', 'BtnSpaceRun', 'BtnSpaceClean') {
+        foreach ($id in 'BtnSpaceSelectAll', 'BtnSpaceSelectNone', 'TxtSpaceChkHint', 'SpaceCatList', 'SpaceTopList', 'BtnSpaceRun', 'BtnSpaceClean') {
             $src | Should -Match ('x:Name="' + $id + '"')
         }
+        $src | Should -Not -Match 'x:Name="ChkSpace'
         $src | Should -Match 'GuiSpaceRunspaceScript'
         $src | Should -Match "Type = 'space-done'"
         $src | Should -Match "\['BtnSpaceClean'\]\.Add_Click\(\{ Invoke-GuiSpaceClean \}\)"
+        $src | Should -Match 'Add_MouseLeftButtonDown'
     }
     It 'M1 van ban huong dan de hieu: khong con Temp / CrashDumps / Top 20 / 10 giay' {
         $t = $script:GuiText['zh']
         foreach ($k in 'SpaceChkUserTemp', 'SpaceChkWinTemp', 'SpaceChkCrash') {
-            $t[$k] | Should -Not -Match 'Temp|CrashDumps'
+            ($t.ContainsKey($k)) | Should -BeFalse
         }
-        foreach ($k in 'SpaceIntro', 'SpaceIdle', 'SpaceBusy', 'SpaceSummary', 'SpaceCatTitle', 'SpaceTopTitle', 'SpaceTruncated', 'SpaceDisclaimer', 'SpaceCleanAsk', 'SpaceCleanSelectOne', 'SpaceCleanNothing', 'SpaceCleanToast') {
+        foreach ($k in 'SpaceIntro', 'SpaceIdle', 'SpaceBusy', 'SpaceSummary', 'SpaceCatTitle', 'SpaceTopTitle', 'SpaceTruncated', 'SpaceDisclaimer', 'SpaceCleanAsk', 'SpaceCleanSelectOne', 'SpaceCleanNothing', 'SpaceCleanToast', 'SpaceSelectAllBtn', 'SpaceSelectNoneBtn', 'SpaceNoOldFiles', 'SpaceImpactEmpty', 'SpaceImpactNone', 'SpaceImpactRecycle', 'SpaceImpactHint') {
             $t[$k] | Should -Not -Match 'Temp|CrashDumps|Top 20|10 秒|只读统计|一键全清'
         }
         $t['SpaceChkHint'] | Should -Match '24 小时'
@@ -2126,7 +2128,8 @@ Describe 'v1.9.2 M1: phan tich dung luong (read-only + don co chon)' {
         $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
         $src | Should -Match 'function Show-GuiConfirm \{\s*param\(\[object\[\]\]\$Items = \$null\)'
         $src | Should -Match 'Show-GuiConfirm -Items \$items'
-        $src | Should -Match '\$script:GuiSpacePending'
+        $src | Should -Match '\$script:GuiConfirmItems'
+        $src | Should -Not -Match '\$script:GuiSpacePending'
         $src | Should -Match 'Remove-SelectedFindings -Selected \$items'
     }
 }
@@ -2207,7 +2210,7 @@ Describe 'v1.9.2 M3: Appx / UWP orphan audit (chi doc)' {
     It '7 ngon ngu GuiText co du khoa M1/M3' {
         foreach ($lang in $script:LangOrder) {
             $t = $script:GuiText[$lang]
-            foreach ($k in 'NavSpace', 'SpaceTitle', 'SpaceIntro', 'SpaceRunBtn', 'SpaceRunBtnAgain', 'SpaceCleanBtn', 'SpaceChkUserTemp', 'SpaceChkWinTemp', 'SpaceChkCrash', 'SpaceChkHint', 'SpaceIdle', 'SpaceSummary', 'SpaceCatTitle', 'SpaceTopTitle', 'SpaceDisclaimer', 'SpaceCleanSelectOne', 'AppxBtn', 'AppxTitle', 'AppxOpenDir') {
+            foreach ($k in 'NavSpace', 'SpaceTitle', 'SpaceIntro', 'SpaceRunBtn', 'SpaceRunBtnAgain', 'SpaceCleanBtn', 'SpaceChkHint', 'SpaceSelectAllBtn', 'SpaceSelectNoneBtn', 'SpaceNoOldFiles', 'SpaceImpactEmpty', 'SpaceImpactNone', 'SpaceImpactRecycle', 'SpaceImpactHint', 'SpaceIdle', 'SpaceSummary', 'SpaceCatTitle', 'SpaceTopTitle', 'SpaceDisclaimer', 'SpaceCleanSelectOne', 'AppxBtn', 'AppxTitle', 'AppxOpenDir') {
                 ($t.ContainsKey($k)) | Should -BeTrue -Because "GuiText $lang thieu $k"
             }
         }
@@ -2349,5 +2352,98 @@ Describe 'v1.9.2 M9: diem suc khoe, xu huong va chien bao' {
         $manifest = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/manifest.json') -Raw | ConvertFrom-Json
         @($manifest | Where-Object { $_ -eq 'src/40-scan/Appx.ps1' }).Count | Should -Be 1
         @($manifest | Where-Object { $_ -eq 'src/70-extras/space.ps1' }).Count | Should -Be 1
+    }
+}
+
+Describe 'v1.9.2 交互修正: 影响面随视图与卡片选择联动' {
+    It 'Get-SpaceSelectionSummary chi tinh nhom Cleanable + OldFiles>0 + da chon' {
+        $cats = @(
+            [pscustomobject]@{ Id = 'UserTemp'; Cleanable = $true; OldFiles = 100; OldSizeMB = 40.5 }
+            [pscustomobject]@{ Id = 'WindowsTemp'; Cleanable = $true; OldFiles = 0; OldSizeMB = 0.0 }
+            [pscustomobject]@{ Id = 'CrashDumps'; Cleanable = $true; OldFiles = 7; OldSizeMB = 3.2 }
+            [pscustomobject]@{ Id = 'WinUpdate'; Cleanable = $false; OldFiles = 50; OldSizeMB = 99.0 }
+        )
+        $sel = @{ UserTemp = $true; WindowsTemp = $true; CrashDumps = $false; WinUpdate = $true }
+        $s = Get-SpaceSelectionSummary -Categories $cats -Selected $sel
+        $s.Files | Should -Be 100
+        $s.SizeMB | Should -Be 40.5
+        $s.Count | Should -Be 1
+        [bool]$s.HasSelection | Should -BeTrue
+        @($s.Categories)[0].Id | Should -Be 'UserTemp'
+        $s2 = Get-SpaceSelectionSummary -Categories $cats -Selected @{}
+        $s2.Files | Should -Be 0
+        [bool]$s2.HasSelection | Should -BeFalse
+        $s3 = Get-SpaceSelectionSummary -Categories @() -Selected $null
+        [bool]$s3.HasSelection | Should -BeFalse
+    }
+    It 'GUI bo ScrollViewer ngang ngoai cung va cat duong dan dai + ToolTip' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Not -Match '<ScrollViewer Grid\.Row="2" HorizontalScrollBarVisibility="Auto"'
+        $src | Should -Not -Match '<Grid MinWidth="1160">'
+        $src | Should -Match 'TextTrimming\]::CharacterEllipsis'
+        $src | Should -Match '\.ToolTip = \[string\]\$f\.Path'
+        $src | Should -Match '\.ToolTip = \[string\]\$c\.Path'
+    }
+    It 'GUI chi hien impact panel o scan / space, an o 9 view con lai' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\$showImpact = \(\$v -eq ''scan'' -or \$v -eq ''space''\)'
+        $src | Should -Match 'Set-GuiVisible \$refs\[''ImpactPanel''\] \$showImpact'
+        $src | Should -Match 'x:Name="ImpactCol"'
+        $src | Should -Match 'x:Name="ImpactPanel"'
+        $src | Should -Match '\$refs\[''ImpactCol''\]\.Width'
+    }
+    It 'GUI card click chon / bo chon va impact panel doc lua chon card' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'function Invoke-GuiSpaceCardClick'
+        $src | Should -Match 'function Set-GuiSpaceSelectionAll'
+        $src | Should -Match 'function Clear-GuiSpaceSelection'
+        $src | Should -Match 'function Update-GuiSpaceImpactBody'
+        $src | Should -Match 'if \(\[string\]\$script:GuiView -eq ''space''\) \{'
+        $src | Should -Match 'Get-SpaceSelectionSummary -Categories @\(\$res\.Categories\) -Selected \$script:GuiSpaceSelected'
+    }
+    It 'GUI card 0 old files bi disable va hien nhan khong co file cu' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\$selectable = \(\[bool\]\$c\.Cleanable -and \[int\]\$c\.OldFiles -gt 0\)'
+        $src | Should -Match 'SpaceNoOldFiles'
+        $src | Should -Match '\$chk\.IsHitTestVisible = \$false'
+        $src | Should -Match 'Add_MouseLeftButtonDown\(\{ param\(\$s, \$e\) Invoke-GuiSpaceCardClick'
+    }
+    It 'GuiConfirmItems duoc dat khi co Items va xoa khi huy / xac nhan' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\$script:GuiConfirmItems = \$sel'
+        $src | Should -Match '\$pending = \$script:GuiConfirmItems'
+        $src | Should -Match '\$script:GuiConfirmItems = \$null'
+        $src | Should -Not -Match 'GuiSpacePending'
+        $cancel = [regex]::Match($src, "\['BtnCancelClean'\]\.Add_Click\(\{[\s\S]*?\}\)").Value
+        $cancel | Should -Match '\$script:GuiConfirmItems = \$null'
+    }
+    It 'Invoke-GuiHealthClean khong ghi de IsSelected / khong nhay view' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $block = [regex]::Match($src, 'function Invoke-GuiHealthClean \{[\s\S]*?\r?\n\}').Value
+        $block.Length | Should -BeGreaterThan 0
+        $block | Should -Match 'Show-GuiConfirm -Items @\(\$targets\.ToArray\(\)\)'
+        $block | Should -Not -Match 'IsSelected'
+        $block | Should -Not -Match '\$script:GuiView = ''scan'''
+    }
+    It 'Invoke-GuiSpaceClean doc lua chon card, khong doc checkbox' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $block = [regex]::Match($src, 'function Invoke-GuiSpaceClean \{[\s\S]*?\r?\n\}').Value
+        $block.Length | Should -BeGreaterThan 0
+        $block | Should -Match 'Get-SpaceSelectionSummary'
+        $block | Should -Not -Match 'ChkSpace'
+        $block | Should -Not -Match 'GuiSpacePending'
+    }
+    It 'Impact panel button phan nhanh theo view (space => clean/clear cua space)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'if \(\[string\]\$script:GuiView -eq ''space''\) \{ Invoke-GuiSpaceClean \} else \{ Show-GuiConfirm \}'
+        $src | Should -Match 'if \(\[string\]\$script:GuiView -eq ''space''\) \{ Clear-GuiSpaceSelection \} else \{ Set-GuiSelectionAll -Select \$false \}'
     }
 }
