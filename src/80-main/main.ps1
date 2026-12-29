@@ -29,6 +29,9 @@ function Invoke-OneAction {
         'audit'            { Invoke-FlowAudit -L $L }
         'space'            { Invoke-FlowSpace -L $L }
         'appx'             { Invoke-FlowAppx -L $L }
+        'assoc'            { [void](Invoke-FlowAssoc -L $L) }
+        'rules'            { [void](Invoke-FlowVendorRules -L $L) }
+        'diagnose'         { [void](Invoke-FlowDiagnose -L $L) }
     }
 }
 
@@ -148,6 +151,9 @@ while ($true) {
     $menuItems.Add(@{ Key = 'ignore-manage'; Label = $L.MenuIgnore })
     $menuItems.Add(@{ Key = 'space';         Label = $L.MenuSpace })
     $menuItems.Add(@{ Key = 'appx';          Label = $L.MenuAppx })
+    $menuItems.Add(@{ Key = 'assoc';         Label = $L.MenuAssoc })
+    $menuItems.Add(@{ Key = 'rules';         Label = $L.MenuRulesCheck })
+    $menuItems.Add(@{ Key = 'diagnose';      Label = $L.MenuDiagnose })
     if ($Role -eq 'Developer') {
         $menuItems.Add(@{ Key = 'devscan';          Label = $L.MenuDevScan })
         $menuItems.Add(@{ Key = 'install-devradar'; Label = $L.MenuRadar })

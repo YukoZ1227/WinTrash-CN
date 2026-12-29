@@ -51,7 +51,49 @@ $script:CnVendorRulesJson = @'
     {"vendor":"JianyingPro","display":"剪映","presence":{"namePatterns":["剪映","Jianying"],"folders":["%ProgramFiles%\\JianyingPro","%ProgramFiles(x86)%\\JianyingPro"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\JianyingPro","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\JianyingPro","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\JianyingPro\\User Data","severity":"High","note":"含草稿工程"}]},
     {"vendor":"NetEaseCloudMusic","display":"网易云音乐","presence":{"namePatterns":["网易云音乐","CloudMusic"],"folders":["%ProgramFiles%\\Netease\\CloudMusic","%ProgramFiles(x86)%\\Netease\\CloudMusic"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Netease\\CloudMusic","severity":"High"},{"type":"folder","path":"%APPDATA%\\Netease\\CloudMusic","severity":"High"},{"type":"folder","path":"%ProgramData%\\Netease\\CloudMusic","severity":"Medium"}]},
     {"vendor":"Douyu","display":"斗鱼","presence":{"namePatterns":["斗鱼","Douyu"],"folders":["%ProgramFiles%\\Douyu","%ProgramFiles(x86)%\\Douyu"]},"rules":[{"type":"folder","path":"%APPDATA%\\douyu","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\douyu","severity":"Medium"}]},
-    {"vendor":"AliWangwang","display":"阿里旺旺","presence":{"namePatterns":["阿里旺旺","AliWangWang","千牛"],"folders":["%ProgramFiles%\\AliWangWang","%ProgramFiles(x86)%\\AliWangWang"]},"rules":[{"type":"folder","path":"%APPDATA%\\AliWangWang","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\AliWangWang","severity":"Medium"}]}
+    {"vendor":"AliWangwang","display":"阿里旺旺","presence":{"namePatterns":["阿里旺旺","AliWangWang","千牛"],"folders":["%ProgramFiles%\\AliWangWang","%ProgramFiles(x86)%\\AliWangWang"]},"rules":[{"type":"folder","path":"%APPDATA%\\AliWangWang","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\AliWangWang","severity":"Medium"}]},
+    {"vendor":"Douyin","display":"抖音","presence":{"namePatterns":["抖音","Douyin"],"folders":["%ProgramFiles%\\Douyin","%ProgramFiles(x86)%\\Douyin"]},"rules":[{"type":"folder","path":"%APPDATA%\\Douyin","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Douyin","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Douyin","severity":"Medium"}]},
+    {"vendor":"Kuaishou","display":"快手","presence":{"namePatterns":["快手","Kuaishou"],"folders":["%ProgramFiles%\\Kuaishou","%ProgramFiles(x86)%\\Kuaishou"]},"rules":[{"type":"folder","path":"%APPDATA%\\Kuaishou","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Kuaishou","severity":"Medium"}]},
+    {"vendor":"Xiaohongshu","display":"小红书","presence":{"namePatterns":["小红书","Xiaohongshu","RedNote"],"folders":["%ProgramFiles%\\Xiaohongshu","%LOCALAPPDATA%\\Xiaohongshu"]},"rules":[{"type":"folder","path":"%APPDATA%\\xhslive","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\xhslive","severity":"Medium"}]},
+    {"vendor":"Iqiyi","display":"爱奇艺","presence":{"namePatterns":["爱奇艺","iQIYI","Qiyi"],"folders":["%ProgramFiles%\\IQIYI","%ProgramFiles(x86)%\\IQIYI"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\IQIYI","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\IQIYI","severity":"Medium"}]},
+    {"vendor":"Youku","display":"优酷","presence":{"namePatterns":["优酷","Youku"],"folders":["%ProgramFiles%\\Youku","%ProgramFiles(x86)%\\Youku"]},"rules":[{"type":"folder","path":"%APPDATA%\\Youku","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Youku","severity":"Medium"}]},
+    {"vendor":"MangoTV","display":"芒果 TV","presence":{"namePatterns":["芒果TV","MangoTV"],"folders":["%ProgramFiles%\\MangoTV","%ProgramFiles(x86)%\\MangoTV"]},"rules":[{"type":"folder","path":"%APPDATA%\\MangoTV","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\MangoTV","severity":"Medium"}]},
+    {"vendor":"Kugou","display":"酷狗音乐","presence":{"namePatterns":["酷狗","Kugou"],"folders":["%ProgramFiles%\\KuGou","%ProgramFiles(x86)%\\KuGou"]},"rules":[{"type":"folder","path":"%APPDATA%\\KuGou8","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\KuGou8","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\KuGou8","severity":"Medium"}]},
+    {"vendor":"Kuwo","display":"酷我音乐","presence":{"namePatterns":["酷我","Kuwo"],"folders":["%ProgramFiles%\\Kuwo","%ProgramFiles(x86)%\\Kuwo"]},"rules":[{"type":"folder","path":"%APPDATA%\\kuwo","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\kuwo","severity":"Medium"}]},
+    {"vendor":"MiguMusic","display":"咪咕音乐","presence":{"namePatterns":["咪咕音乐","MiguMusic"],"folders":["%ProgramFiles%\\MiguMusic","%ProgramFiles(x86)%\\MiguMusic"]},"rules":[{"type":"folder","path":"%APPDATA%\\MiguMusic","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\MiguMusic","severity":"Medium"}]},
+    {"vendor":"IflytekInput","display":"讯飞输入法","presence":{"namePatterns":["讯飞输入法","iFlytek Input"],"folders":["%ProgramFiles%\\iFlytek\\iFlytekInput","%ProgramFiles(x86)%\\iFlytek\\iFlytekInput"]},"rules":[{"type":"folder","path":"%APPDATA%\\iFlytek","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\iFlytek","severity":"Medium"}]},
+    {"vendor":"WeChatInput","display":"微信输入法","presence":{"namePatterns":["微信输入法","WeChat Input"],"folders":["%ProgramFiles%\\Tencent\\WeChatInput","%ProgramFiles(x86)%\\Tencent\\WeChatInput"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WeChatInput","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WeChatInput","severity":"Medium"}]},
+    {"vendor":"LuDaShi","display":"鲁大师","presence":{"namePatterns":["鲁大师","Ludashi"],"folders":["%ProgramFiles%\\Ludashi","%ProgramFiles(x86)%\\Ludashi"]},"rules":[{"type":"folder","path":"%APPDATA%\\Ludashi","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Ludashi","severity":"Medium"}]},
+    {"vendor":"DriverLife","display":"驱动人生","presence":{"namePatterns":["驱动人生","DriverLife"],"folders":["%ProgramFiles%\\DriverLife","%ProgramFiles(x86)%\\DriverLife"]},"rules":[{"type":"folder","path":"%APPDATA%\\DriverLife","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\DriverLife","severity":"Medium"}]},
+    {"vendor":"LenovoPCMgr","display":"联想电脑管家","presence":{"namePatterns":["联想电脑管家","Lenovo PC Manager"],"folders":["%ProgramFiles%\\Lenovo\\PCManager","%ProgramFiles(x86)%\\Lenovo\\PCManager"]},"rules":[{"type":"folder","path":"%APPDATA%\\Lenovo\\PCManager","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Lenovo\\PCManager","severity":"Medium"}]},
+    {"vendor":"HuaweiPCMgr","display":"华为电脑管家","presence":{"namePatterns":["华为电脑管家","Huawei PCManager"],"folders":["%ProgramFiles%\\Huawei\\PCManager","%ProgramFiles(x86)%\\Huawei\\PCManager"]},"rules":[{"type":"folder","path":"%APPDATA%\\Huawei\\PCManager","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Huawei\\PCManager","severity":"Medium"}]},
+    {"vendor":"WeGame","display":"WeGame","presence":{"namePatterns":["WeGame","腾讯游戏平台"],"folders":["%ProgramFiles%\\Tencent\\WeGame","%ProgramFiles(x86)%\\Tencent\\WeGame"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WeGame","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WeGame","severity":"Medium"}]},
+    {"vendor":"UUAccelerator","display":"网易 UU 加速器","presence":{"namePatterns":["UU加速器","UU Accelerator"],"folders":["%ProgramFiles%\\Netease\\UU","%ProgramFiles(x86)%\\Netease\\UU"]},"rules":[{"type":"folder","path":"%APPDATA%\\Netease\\UU","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Netease\\UU","severity":"Medium"}]},
+    {"vendor":"TianyiCloud","display":"天翼云盘","presence":{"namePatterns":["天翼云盘","TianyiCloud"],"folders":["%ProgramFiles%\\TianyiCloud","%ProgramFiles(x86)%\\TianyiCloud"]},"rules":[{"type":"folder","path":"%APPDATA%\\TianyiCloud","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\TianyiCloud","severity":"Medium"}]},
+    {"vendor":"Pan115","display":"115 网盘","presence":{"namePatterns":["115网盘","115Browser"],"folders":["%ProgramFiles%\\115","%ProgramFiles(x86)%\\115"]},"rules":[{"type":"folder","path":"%APPDATA%\\115","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\115","severity":"Medium"}]},
+    {"vendor":"TencentDocs","display":"腾讯文档","presence":{"namePatterns":["腾讯文档","Tencent Docs"],"folders":["%ProgramFiles%\\Tencent\\Docs","%ProgramFiles(x86)%\\Tencent\\Docs"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\Docs","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\Docs","severity":"Medium"}]},
+    {"vendor":"KingsoftDocs","display":"金山文档","presence":{"namePatterns":["金山文档","Kingsoft Docs","WPS 云文档"],"folders":["%ProgramFiles%\\Kingsoft\\Docs","%ProgramFiles(x86)%\\Kingsoft\\Docs"]},"rules":[{"type":"folder","path":"%APPDATA%\\Kingsoft\\Docs","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Kingsoft\\Docs","severity":"Medium"}]},
+    {"vendor":"SiYuan","display":"思源笔记","presence":{"namePatterns":["思源笔记","SiYuan"],"folders":["%ProgramFiles%\\SiYuan","%ProgramFiles(x86)%\\SiYuan"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\SiYuan","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\SiYuan","severity":"Medium"}]},
+    {"vendor":"Pgyer","display":"贝锐蒲公英","presence":{"namePatterns":["蒲公英","PgyVisitor","Oray Pgy"],"folders":["%ProgramFiles%\\Oray\\PgyVisitor","%ProgramFiles(x86)%\\Oray\\PgyVisitor"]},"rules":[{"type":"folder","path":"%APPDATA%\\Oray\\PgyVisitor","severity":"Medium"},{"type":"service","name":"PgyVisitorService","severity":"Medium"}]},
+    {"vendor":"AnyDesk","display":"AnyDesk","presence":{"namePatterns":["AnyDesk"],"folders":["%ProgramFiles%\\AnyDesk","%ProgramFiles(x86)%\\AnyDesk"]},"rules":[{"type":"folder","path":"%APPDATA%\\AnyDesk","severity":"Medium"},{"type":"service","name":"AnyDesk","severity":"Medium"}]},
+    {"vendor":"RustDesk","display":"RustDesk","presence":{"namePatterns":["RustDesk"],"folders":["%ProgramFiles%\\RustDesk","%ProgramFiles(x86)%\\RustDesk"]},"rules":[{"type":"folder","path":"%APPDATA%\\RustDesk","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\RustDesk","severity":"Medium"}]},
+    {"vendor":"Ximalaya","display":"喜马拉雅","presence":{"namePatterns":["喜马拉雅","Ximalaya"],"folders":["%ProgramFiles%\\Ximalaya","%ProgramFiles(x86)%\\Ximalaya"]},"rules":[{"type":"folder","path":"%APPDATA%\\Ximalaya","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Ximalaya","severity":"Medium"}]},
+    {"vendor":"QQPlayer","display":"QQ 影音","presence":{"namePatterns":["QQ影音","QQPlayer"],"folders":["%ProgramFiles%\\Tencent\\QQPlayer","%ProgramFiles(x86)%\\Tencent\\QQPlayer"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQPlayer","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQPlayer","severity":"Medium"}]},
+    {"vendor":"FormatFactory","display":"格式工厂","presence":{"namePatterns":["格式工厂","FormatFactory"],"folders":["%ProgramFiles%\\FreeTime\\FormatFactory","%ProgramFiles(x86)%\\FreeTime\\FormatFactory"]},"rules":[{"type":"folder","path":"%APPDATA%\\FreeTime\\FormatFactory","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\FreeTime\\FormatFactory","severity":"Medium"}]},
+    {"vendor":"Meitu","display":"美图秀秀","presence":{"namePatterns":["美图秀秀","MeituXiuxiu"],"folders":["%ProgramFiles%\\Meitu\\MeituXiuxiu","%ProgramFiles(x86)%\\Meitu\\MeituXiuxiu"]},"rules":[{"type":"folder","path":"%APPDATA%\\Meitu","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Meitu","severity":"Medium"}]},
+    {"vendor":"Wondershare","display":"万兴喵影 / 万兴","presence":{"namePatterns":["万兴喵影","Filmora","Wondershare"],"folders":["%ProgramFiles%\\Wondershare","%ProgramFiles(x86)%\\Wondershare"]},"rules":[{"type":"folder","path":"%APPDATA%\\Wondershare","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Wondershare","severity":"Medium"}]},
+    {"vendor":"FoxitPDF","display":"福昕 PDF","presence":{"namePatterns":["福昕","Foxit"],"folders":["%ProgramFiles%\\Foxit Software","%ProgramFiles(x86)%\\Foxit Software"]},"rules":[{"type":"folder","path":"%APPDATA%\\Foxit Software","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Foxit Software","severity":"Medium"}]},
+    {"vendor":"TeamViewer","display":"TeamViewer","presence":{"namePatterns":["TeamViewer"],"folders":["%ProgramFiles%\\TeamViewer","%ProgramFiles(x86)%\\TeamViewer"]},"rules":[{"type":"folder","path":"%APPDATA%\\TeamViewer","severity":"Medium"},{"type":"service","name":"TeamViewer","severity":"Medium"}]},
+    {"vendor":"Zoom","display":"Zoom","presence":{"namePatterns":["Zoom"],"folders":["%ProgramFiles%\\Zoom","%ProgramFiles(x86)%\\Zoom"]},"rules":[{"type":"folder","path":"%APPDATA%\\Zoom","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Zoom","severity":"Medium"}]},
+    {"vendor":"miHoYo","display":"米哈游 / 原神","presence":{"namePatterns":["米哈游","miHoYo","原神","崩坏"],"folders":["%ProgramFiles%\\miHoYo","%ProgramFiles(x86)%\\miHoYo"]},"rules":[{"type":"folder","path":"%APPDATA%\\miHoYo","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\miHoYo","severity":"Medium"}]},
+    {"vendor":"JD","display":"京东","presence":{"namePatterns":["京东","JD.com","京麦"],"folders":["%ProgramFiles%\\JD","%ProgramFiles(x86)%\\JD"]},"rules":[{"type":"folder","path":"%APPDATA%\\JD","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\JD","severity":"Medium"}]},
+    {"vendor":"PDD","display":"拼多多","presence":{"namePatterns":["拼多多","Pinduoduo"],"folders":["%ProgramFiles%\\Pinduoduo","%ProgramFiles(x86)%\\Pinduoduo"]},"rules":[{"type":"folder","path":"%APPDATA%\\Pinduoduo","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Pinduoduo","severity":"Medium"}]},
+    {"vendor":"HuaweiAppGallery","display":"华为应用市场","presence":{"namePatterns":["华为应用市场","AppGallery"],"folders":["%ProgramFiles%\\Huawei\\AppGallery","%ProgramFiles(x86)%\\Huawei\\AppGallery"]},"rules":[{"type":"folder","path":"%APPDATA%\\Huawei\\AppGallery","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Huawei\\AppGallery","severity":"Medium"}]},
+    {"vendor":"LenovoDriver","display":"联想驱动管理","presence":{"namePatterns":["联想驱动管理","Lenovo Driver"],"folders":["%ProgramFiles%\\Lenovo\\Driver","%ProgramFiles(x86)%\\Lenovo\\Driver"]},"rules":[{"type":"folder","path":"%ProgramData%\\Lenovo\\Driver","severity":"Medium"},{"type":"registryKey","hive":"HKLM","path":"Software\\Lenovo\\Driver","severity":"Medium"}]},
+    {"vendor":"HonorPCMgr","display":"荣耀电脑管家","presence":{"namePatterns":["荣耀电脑管家","Honor PCManager"],"folders":["%ProgramFiles%\\Honor\\PCManager","%ProgramFiles(x86)%\\Honor\\PCManager"]},"rules":[{"type":"folder","path":"%APPDATA%\\Honor\\PCManager","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Honor\\PCManager","severity":"Medium"}]},
+    {"vendor":"SteamCN","display":"Steam 客户端","presence":{"namePatterns":["Steam"],"folders":["%ProgramFiles%\\Steam","%ProgramFiles(x86)%\\Steam"]},"rules":[{"type":"folder","path":"%APPDATA%\\Steam","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Valve\\Steam","severity":"Medium"}]},
+    {"vendor":"EpicGames","display":"Epic 客户端","presence":{"namePatterns":["Epic Games","EpicGamesLauncher"],"folders":["%ProgramFiles%\\Epic Games","%ProgramFiles(x86)%\\Epic Games"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\EpicGamesLauncher","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Epic Games","severity":"Medium"}]},
+    {"vendor":"XunleiPlayer","display":"迅雷影音","presence":{"namePatterns":["迅雷影音","Xunlei Player"],"folders":["%ProgramFiles%\\Thunder Network\\Xunlei Player","%ProgramFiles(x86)%\\Thunder Network\\Xunlei Player"]},"rules":[{"type":"folder","path":"%APPDATA%\\Thunder Network\\Xunlei Player","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Thunder Network\\Xunlei Player","severity":"Medium"}]}
   ]
 }
 '@
@@ -146,7 +188,7 @@ function Invoke-ScanCnVendor {
 #           envVar / firewallRule / task / fileAssoc / shellExt（全部映射到现有 RemoveKind）
 
 function Get-CnVendorRulesFile {
-    return (Join-Path $PSScriptRoot 'wintrash.cn-rules.json')
+    return (Join-Path (Get-WtDataDir) 'wintrash.cn-rules.json')
 }
 
 function Get-CnVendorBuiltinConfig {
@@ -529,4 +571,64 @@ function Invoke-CnVendorRuleTest {
         [void]$results.Add($rr)
     }
     return [pscustomobject]@{ Vendor = [string]$Vendor.vendor; Label = $Label; Present = $present; Hits = $hits.ToArray(); RuleResults = $results.ToArray(); RuleCount = $idx }
+}
+
+# ════════════════════════ [E8] 规则自检（-Action rules，只读） ════════════════════════
+function Get-CnVendorRulesCheck {
+    param([string]$File = '', [switch]$IncludeHits)
+    $cfg = Get-CnVendorRulesConfig -File $File
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($v in @($cfg.Vendors)) {
+        if ($null -eq $v) { continue }
+        $label = if ($v.display) { [string]$v.display } else { [string]$v.vendor }
+        $rulesN = 0; $hitsN = 0; $present = $false
+        if ($IncludeHits) {
+            $r = Invoke-CnVendorRuleTest -Vendor $v -Label $label
+            if ($null -eq $r) { continue }
+            $rulesN = @($r.RuleResults).Count
+            $hitsN = @($r.Hits).Count
+            $present = [bool]$r.Present
+        } else {
+            $rulesN = @($v.rules).Count
+            $present = Test-CnVendorPresent -Vendor $v
+        }
+        [void]$rows.Add([pscustomobject]@{
+            Vendor  = [string]$v.vendor
+            Display = $label
+            Present = $present
+            Rules   = $rulesN
+            Hits    = $hitsN
+            Disabled = ([bool]$v.disabled)
+        })
+    }
+    return [pscustomobject]@{
+        Mode         = [string]$cfg.Mode
+        Schema       = [int]$cfg.Schema
+        Invalid      = [bool]$cfg.Invalid
+        Total        = $rows.Count
+        PresentCount = @($rows | Where-Object { $_.Present }).Count
+        HitTotal     = @($rows | Measure-Object Hits -Sum).Sum
+        Rows         = $rows.ToArray()
+    }
+}
+
+function Show-CnVendorRulesCheck {
+    param($Result, [switch]$OnlyHits)
+    if ($null -eq $Result) { return }
+    Write-Host ('厂商规则自检：共 {0} 家，仍安装 {1} 家，可清理命中 {2} 条（模式 {3}）。' -f [int]$Result.Total, [int]$Result.PresentCount, [int]$Result.HitTotal, [string]$Result.Mode) -ForegroundColor Cyan
+    if ([bool]$Result.Invalid) { Write-Host '注意：外部规则文件解析失败，已回退内置规则。' -ForegroundColor Yellow }
+    $lines = @($Result.Rows | Where-Object { (-not $OnlyHits) -or ($_.Hits -gt 0) })
+    foreach ($r in $lines) {
+        $state = if ($r.Present) { '仍安装' } else { '未安装' }
+        $color = if ($r.Hits -gt 0) { 'Yellow' } elseif ($r.Present) { 'DarkGray' } else { 'Gray' }
+        Write-Host ('  {0,-22} {1,-10} 规则 {2,2}  命中 {3,2}  {4}' -f $r.Display, $state, [int]$r.Rules, [int]$r.Hits, $r.Vendor) -ForegroundColor $color
+    }
+    Write-Host '只读自检：不写扫描历史、不删除任何项目。' -ForegroundColor DarkGray
+}
+
+function Invoke-FlowVendorRules {
+    param($L)
+    $res = Get-CnVendorRulesCheck -IncludeHits
+    Show-CnVendorRulesCheck -Result $res -OnlyHits
+    return $res
 }

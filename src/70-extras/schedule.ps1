@@ -5,7 +5,7 @@
 # 安全底线：计划任务永远只跑 -Action scan（只读），绝不接 clean；
 #           /TR 由本脚本生成，用户在界面上无法改成删除动作。
 
-$script:scheduleFile = Join-Path $PSScriptRoot 'wintrash.schedule.json'
+$script:scheduleFile = Join-Path (Get-WtDataDir) 'wintrash.schedule.json'
 
 function Get-ScheduleDefaults {
     return @{

@@ -95,7 +95,7 @@ function Get-FindingId {
     return '{0}|{1}|{2}' -f $Finding.Category, $Finding.Name, $Finding.Target
 }
 
-$script:ignoreFile = Join-Path $PSScriptRoot 'wintrash.ignore.json'
+$script:ignoreFile = Join-Path (Get-WtDataDir) 'wintrash.ignore.json'
 function Get-IgnoreList {
     # [FIX] Không dùng `return @(...pipeline...)`: PowerShell 5.1 trả về mảng lồng nhau
     # (1 phần tử kiểu System.Object[]) khiến @(Get-IgnoreList) chỉ có 1 phần tử.
@@ -120,7 +120,7 @@ function Save-ScanHistoryAndDiff {
     # Lưu snapshot lần quét này + so sánh với lần trước (mục mới / mục biến mất)
     # [M9] mở rộng Count / SizeMB / High / Score cho xu hướng; vẫn đọc được file cũ chỉ có Ids
     param([hashtable]$L, [switch]$Silent, [string]$Root = $null)
-    $histDir = if ($Root) { $Root } else { Join-Path $PSScriptRoot 'ScanHistory' }
+    $histDir = if ($Root) { $Root } else { Join-Path (Get-WtDataDir) 'ScanHistory' }
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $currentIds = @($script:findings | ForEach-Object { Get-FindingId $_ })
 

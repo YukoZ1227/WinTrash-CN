@@ -4,7 +4,7 @@
 # 设计稿：docs/gui-preview.html
 
 $script:GuiSelfPath = $PSCommandPath
-$script:GuiRoot = $PSScriptRoot
+$script:GuiRoot = Get-WtDataDir
 # [fix] 提权续扫缓存路径：UAC 提权（Start-Process -Verb RunAs）不会继承自定义环境变量，
 # 因此优先用命令行参数 -GuiCachePath 传入；环境变量 WINTRASH_GUI_CACHE 仅作兜底。
 $script:GuiCacheArg = ''
@@ -153,6 +153,9 @@ $script:GuiText = @{
         ExportHtmlBtn = '导出 HTML'
         ExportCsvBtn = '导出 CSV'
         ExportJsonBtn = '导出 JSON'
+        ExportDiagCard = '诊断包（反馈问题用）'
+        ExportDiagDesc = '打包版本、系统信息与最近日志，用户名已自动隐藏；不联网上传，附在 Issue 里方便排查。'
+        ExportDiagBtn = '生成诊断包'
         ExportDone = '已导出：{0}'
         ExportNoData = '还没有扫描结果，请先扫描。'
         NavSchedule = '自动扫描'
@@ -372,6 +375,13 @@ $script:GuiText = @{
         AppxNone = '未发现第三方包或孤儿目录。'
         AppxOrphanTitle = '孤儿包目录（仅核对，不删除）'
         AppxDisclaimer = '全程只读：不删除任何包或目录；.vhdx 仅提示（可能是 WSL 数据）。'
+        HealthAssocBtn = '字体与文件关联'
+        AssocTitle = '字体与文件关联（只读）'
+        AssocSummary = '发现 {0} 条提示，检查 {1:N1} 秒；仅供人工判断。'
+        AssocDisclaimer = '全程只读：不改写 UserChoice、不删除任何登记；找不到程序的关联仅作提醒。'
+        AssocRunning = '正在检查字体与文件关联…'
+        AssocNone = '没有发现失效的字体登记或文件关联。'
+        AssocTruncated = '下面是已找到的部分结果（达到上限或超时）。'
     }
     en = @{
         Title = 'WinTrash-CN — Windows leftover cleaner'
@@ -466,6 +476,9 @@ the impact will be summarized here."
         ExportHtmlBtn = 'Export HTML'
         ExportCsvBtn = 'Export CSV'
         ExportJsonBtn = 'Export JSON'
+        ExportDiagCard = 'Diagnostics bundle (for bug reports)'
+        ExportDiagDesc = 'Packs version, system info and recent logs with usernames redacted. Never uploaded; attach it to an issue.'
+        ExportDiagBtn = 'Create bundle'
         ExportDone = 'Exported: {0}'
         ExportNoData = 'No scan results yet. Scan first.'
         NavSchedule = 'Schedule'
@@ -685,6 +698,13 @@ Forced backup before deletion"
         AppxNone = 'No third-party packages or orphan directories found.'
         AppxOrphanTitle = 'Orphan package directories (inspect only, never deleted)'
         AppxDisclaimer = 'Strictly read-only: no packages or directories are deleted; .vhdx is hint only (may be WSL data).'
+        HealthAssocBtn = 'Fonts & File Associations'
+        AssocTitle = 'Fonts & File Associations (read-only)'
+        AssocSummary = '{0} hints found in {1:N1}s; for manual review only.'
+        AssocDisclaimer = 'Strictly read-only: UserChoice is never modified and nothing is deleted; broken associations are hints only.'
+        AssocRunning = 'Checking fonts and file associations...'
+        AssocNone = 'No broken font registrations or file associations found.'
+        AssocTruncated = 'Partial results shown (limit or time budget reached).'
     }
 }
 
@@ -782,6 +802,9 @@ $script:GuiText['ja'] = @{
     ExportHtmlBtn = 'HTML をエクスポート'
     ExportCsvBtn = 'CSV をエクスポート'
     ExportJsonBtn = 'JSON をエクスポート'
+    ExportDiagCard = '診断パック（不具合報告用）'
+    ExportDiagDesc = 'バージョン・システム情報・直近のログをユーザー名を伏せてまとめます。送信はされません。'
+    ExportDiagBtn = '診断パック作成'
     ExportDone = 'エクスポートしました: {0}'
     ExportNoData = 'スキャン結果がありません。先にスキャンしてください。'
         NavSchedule = '自動スキャン'
@@ -1001,6 +1024,13 @@ $script:GuiText['ja'] = @{
     AppxNone = 'サードパーティや孤児ディレクトリはありません。'
     AppxOrphanTitle = '孤児パッケージ ディレクトリ（確認のみ・削除なし）'
     AppxDisclaimer = '完全読み取り専用：削除しません。.vhdx は案内のみ（WSL データの可能性）。'
+    HealthAssocBtn = 'フォントとファイル関連付け'
+    AssocTitle = 'フォントとファイル関連付け（読み取り専用）'
+    AssocSummary = '{0} 件のヒント、所要 {1:N1} 秒。手動確認用です。'
+    AssocDisclaimer = '完全読み取り専用：UserChoice は書き換えず、削除もしません。'
+    AssocRunning = 'フォントと関連付けを確認中…'
+    AssocNone = '失効したフォント登録や関連付けは見つかりませんでした。'
+    AssocTruncated = '上限または時間制限に達したため、一部の結果のみ表示しています。'
 }
 
 $script:GuiText['ko'] = @{
@@ -1096,6 +1126,9 @@ $script:GuiText['ko'] = @{
     ExportHtmlBtn = 'HTML 내보내기'
     ExportCsvBtn = 'CSV 내보내기'
     ExportJsonBtn = 'JSON 내보내기'
+    ExportDiagCard = '진단 패키지(문제 신고용)'
+    ExportDiagDesc = '버전, 시스템 정보, 최근 로그를 사용자 이름을 숨겨 묶습니다. 업로드되지 않습니다.'
+    ExportDiagBtn = '진단 패키지 생성'
     ExportDone = '내보냈습니다: {0}'
     ExportNoData = '아직 검사 결과가 없습니다. 먼저 검사하세요.'
         NavSchedule = '자동 검사'
@@ -1315,6 +1348,13 @@ $script:GuiText['ko'] = @{
     AppxNone = '서드파티 패키지나 고아 디렉터리가 없습니다.'
     AppxOrphanTitle = '고아 패키지 디렉터리(확인만, 삭제 안 함)'
     AppxDisclaimer = '완전 읽기 전용: 삭제하지 않으며 .vhdx 는 안내만 합니다(WSL 데이터일 수 있음).'
+    HealthAssocBtn = '글꼴 및 파일 연결'
+    AssocTitle = '글꼴 및 파일 연결(읽기 전용)'
+    AssocSummary = '{0}건의 힌트, {1:N1}초 소요. 수동 확인용입니다.'
+    AssocDisclaimer = '완전 읽기 전용: UserChoice 를 수정하지 않으며 아무것도 삭제하지 않습니다.'
+    AssocRunning = '글꼴 및 파일 연결 확인 중…'
+    AssocNone = '깨진 글꼴 등록이나 파일 연결을 찾지 못했습니다.'
+    AssocTruncated = '상한 또는 시간 제한에 도달해 일부 결과만 표시합니다.'
 }
 
 $script:GuiText['zh-TW'] = @{
@@ -1410,6 +1450,9 @@ $script:GuiText['zh-TW'] = @{
     ExportHtmlBtn = '匯出 HTML'
     ExportCsvBtn = '匯出 CSV'
     ExportJsonBtn = '匯出 JSON'
+    ExportDiagCard = '診斷包（回報問題用）'
+    ExportDiagDesc = '打包版本、系統資訊與最近日誌，使用者名稱已自動隱藏；不會上傳，附在 Issue 裡方便排查。'
+    ExportDiagBtn = '產生診斷包'
     ExportDone = '已匯出：{0}'
     ExportNoData = '還沒有掃描結果，請先掃描。'
         NavSchedule = '自動掃描'
@@ -1629,6 +1672,13 @@ $script:GuiText['zh-TW'] = @{
     AppxNone = '未發現第三方套件或孤兒目錄。'
     AppxOrphanTitle = '孤兒套件目錄（僅核對，不刪除）'
     AppxDisclaimer = '全程唯讀：不刪除任何套件或目錄；.vhdx 僅提示（可能是 WSL 資料）。'
+    HealthAssocBtn = '字型與檔案關聯'
+    AssocTitle = '字型與檔案關聯（唯讀）'
+    AssocSummary = '發現 {0} 條提示，檢查 {1:N1} 秒；僅供人工判斷。'
+    AssocDisclaimer = '全程唯讀：不改寫 UserChoice、不刪除任何登錄；找不到程式的關聯僅作提醒。'
+    AssocRunning = '正在檢查字型與檔案關聯…'
+    AssocNone = '沒有發現失效的字型登錄或檔案關聯。'
+    AssocTruncated = '以下為已找到的部分結果（達到上限或逾時）。'
 }
 
 # [WinTrash-CN][B5] Tên danh mục quét hiển thị cho từng chuyên mục (mỗi ngôn ngữ một bảng)
@@ -1856,6 +1906,9 @@ $script:GuiText['vi'] = @{
     ExportHtmlBtn = 'Xuất HTML'
     ExportCsvBtn = 'Xuất CSV'
     ExportJsonBtn = 'Xuất JSON'
+    ExportDiagCard = 'Gói chẩn đoán (để báo lỗi)'
+    ExportDiagDesc = 'Gom phiên bản, thông tin hệ thống và nhật ký gần đây, đã ẩn tên người dùng. Không tải lên mạng.'
+    ExportDiagBtn = 'Tạo gói chẩn đoán'
     ExportDone = 'Đã xuất: {0}'
     ExportNoData = 'Chưa có kết quả quét. Hãy quét trước.'
         NavSchedule = 'Quét tự động'
@@ -2075,6 +2128,13 @@ Sao lưu trước khi xóa"
     AppxNone = 'Không có gói bên thứ ba hay thư mục mồ côi.'
     AppxOrphanTitle = 'Thư mục gói mồ côi (chỉ kiểm tra, không xóa)'
     AppxDisclaimer = 'Chỉ đọc tuyệt đối: không xóa gói hay thư mục; .vhdx chỉ gợi ý (có thể là dữ liệu WSL).'
+    HealthAssocBtn = 'Phông chữ & Liên kết tệp'
+    AssocTitle = 'Phông chữ & Liên kết tệp (chỉ đọc)'
+    AssocSummary = 'Tìm thấy {0} gợi ý trong {1:N1}s; chỉ để tham khảo.'
+    AssocDisclaimer = 'Chỉ đọc tuyệt đối: không sửa UserChoice, không xóa gì; liên kết hỏng chỉ là gợi ý.'
+    AssocRunning = 'Đang kiểm tra phông chữ và liên kết tệp...'
+    AssocNone = 'Không thấy đăng ký phông chữ hay liên kết tệp bị hỏng.'
+    AssocTruncated = 'Chỉ hiển thị một phần kết quả (đạt giới hạn hoặc hết thời gian).'
 }
 $script:GuiCats['vi'] = @{
     'Path' = 'Mục PATH'
@@ -2194,6 +2254,9 @@ $script:GuiText['ru'] = @{
     ExportHtmlBtn = 'Экспорт HTML'
     ExportCsvBtn = 'Экспорт CSV'
     ExportJsonBtn = 'Экспорт JSON'
+    ExportDiagCard = 'Диагностический пакет (для отчёта об ошибке)'
+    ExportDiagDesc = 'Версия, сведения о системе и последние журналы со скрытыми именами пользователей. Ничего не отправляется.'
+    ExportDiagBtn = 'Создать пакет'
     ExportDone = 'Экспортировано: {0}'
     ExportNoData = 'Результатов сканирования пока нет. Сначала выполните сканирование.'
         NavSchedule = 'Расписание'
@@ -2413,6 +2476,13 @@ $script:GuiText['ru'] = @{
     AppxNone = 'Сторонних пакетов и сирот не найдено.'
     AppxOrphanTitle = 'Осиротевшие каталоги пакетов (только просмотр)'
     AppxDisclaimer = 'Строго только чтение: ничего не удаляется; .vhdx — только подсказка (возможно, данные WSL).'
+    HealthAssocBtn = 'Шрифты и ассоциации'
+    AssocTitle = 'Шрифты и ассоциации файлов (только чтение)'
+    AssocSummary = 'Найдено {0} подсказок за {1:N1} с; только для ручной проверки.'
+    AssocDisclaimer = 'Строго только чтение: UserChoice не изменяется, ничего не удаляется.'
+    AssocRunning = 'Проверка шрифтов и ассоциаций...'
+    AssocNone = 'Не найдено битых регистраций шрифтов или ассоциаций.'
+    AssocTruncated = 'Показаны неполные результаты (достигнут предел или время).'
 }
 $script:GuiCats['ru'] = @{
     'Path' = 'Записи PATH'
@@ -2697,6 +2767,31 @@ try {
     })
 } catch {
     $Queue.Enqueue(@{ Type = 'appx-error'; Message = [string]$_.Exception.Message })
+}
+'@
+
+# [M5] 字体 / 文件关联只读审计后台 runspace（只读，不改写 UserChoice）
+$script:GuiAssocRunspaceScript = @'
+param($ScriptPath, $Queue)
+try {
+    . $ScriptPath
+    $r = Get-AssocAudit
+    $items = New-Object 'System.Collections.Generic.List[object]'
+    $perKind = @{}
+    foreach ($e in @($r.Entries)) {
+        $k = [string]$e.Kind
+        if (-not $perKind.ContainsKey($k)) { $perKind[$k] = 0 }
+        if ([int]$perKind[$k] -ge 12) { continue }
+        $perKind[$k] = [int]$perKind[$k] + 1
+        [void]$items.Add(@{ Kind = [string]$e.Kind; Title = [string]$e.Title; Target = [string]$e.Target; Detail = [string]$e.Detail })
+    }
+    $Queue.Enqueue(@{
+        Type = 'assoc-done'; Count = [int]$r.Count; Truncated = [bool]$r.Truncated
+        Elapsed = [double]$r.Elapsed; Entries = @($items.ToArray())
+        Scanned = $r.Scanned
+    })
+} catch {
+    $Queue.Enqueue(@{ Type = 'assoc-error'; Message = [string]$_.Exception.Message })
 }
 '@
 
@@ -3183,6 +3278,19 @@ $script:GuiXaml = @'
                 <Button x:Name="BtnExportJson" Grid.Column="1" Style="{StaticResource BtnStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/>
               </Grid>
             </Border>
+            <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,13" Margin="0,0,0,10">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock x:Name="TxtExportDiagCard" FontSize="14.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtExportDiagDesc" Foreground="#69727D" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button x:Name="BtnExportDiag" Grid.Column="1" Style="{StaticResource BtnStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+              </Grid>
+            </Border>
           </StackPanel>
         </Grid>
         <Grid x:Name="ViewTasks" Visibility="Collapsed">
@@ -3291,6 +3399,7 @@ $script:GuiXaml = @'
             <Button x:Name="BtnHealthRescan" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
             <Button x:Name="BtnHealthAudit" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
             <Button x:Name="BtnHealthAppx" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+            <Button x:Name="BtnHealthAssoc" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
           </StackPanel>
           <ScrollViewer Grid.Row="2" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
             <StackPanel>
@@ -3307,6 +3416,12 @@ $script:GuiXaml = @'
                 <TextBlock x:Name="TxtAppxSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="TxtAppxDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 <StackPanel x:Name="AppxList" Margin="0,8,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="0,14,0,0">
+                <TextBlock x:Name="TxtAssocTitle" FontSize="14.5" FontWeight="SemiBold"/>
+                <TextBlock x:Name="TxtAssocSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="TxtAssocDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <StackPanel x:Name="AssocList" Margin="0,8,0,0"/>
               </StackPanel>
             </StackPanel>
           </ScrollViewer>
@@ -5371,6 +5486,55 @@ function Update-GuiAppxPanel {
     }
 }
 
+# ── [M5] 字体 / 文件关联只读审计 ──
+function Start-GuiAssocJob {
+    if ($null -ne $script:GuiAssocJob -or $null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $refs = $script:GuiRefs
+    if ($null -ne $refs -and $null -ne $refs['TxtAssocSummary']) { $refs['TxtAssocSummary'].Text = [string]$T.AssocRunning }
+    $script:GuiAssocResult = $null
+    $job = Start-GuiBackground -ScriptText $script:GuiAssocRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiQueue)
+    $job.Type = 'assoc'
+    $script:GuiAssocJob = $job
+    Update-GuiAssocPanel
+}
+
+function Update-GuiAssocPanel {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    if ($null -ne $refs['BtnHealthAssoc']) { $refs['BtnHealthAssoc'].IsEnabled = ($null -eq $script:GuiAssocJob -and $null -eq $script:GuiJob) }
+    $panel = $refs['AssocList']
+    if ($null -eq $panel) { return }
+    $panel.Children.Clear()
+    $res = $script:GuiAssocResult
+    if ($null -ne $script:GuiAssocJob -or $null -eq $res) { return }
+    $refs['TxtAssocSummary'].Text = ([string]$T.AssocSummary -f [int]$res.Count, [double]$res.Elapsed)
+    if ([int]$res.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.AssocNone) -Size 12.5 -Color '#69727D'))
+        return
+    }
+    $shown = 0
+    foreach ($e in @($res.Entries)) {
+        if ($shown -ge 40) { break }
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = New-GuiBrush '#FFFFFF'
+        $card.BorderBrush = New-GuiBrush '#E3E7EC'
+        $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.CornerRadius = [System.Windows.CornerRadius]::new(8)
+        $card.Padding = [System.Windows.Thickness]::new(12, 9, 12, 9)
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 6)
+        $sp = New-Object System.Windows.Controls.StackPanel
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Title) -Size 12.5 -Weight 'SemiBold'))
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Target) -Size 11.5 -Color '#46525E' -Top 2 -Font (Get-GuiFontStack -Kind 'mono')))
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Detail) -Size 11.5 -Color '#69727D' -Top 2))
+        $card.Child = $sp
+        [void]$panel.Children.Add($card)
+        $shown++
+    }
+    if ([bool]$res.Truncated) { [void]$panel.Children.Add((New-GuiText -Text ([string]$T.AssocTruncated) -Size 11.5 -Color '#8A5308' -Top 4)) }
+}
+
 # ── [M9] 体检页顶部评分卡 + 扣分明细 + 最近 12 次趋势 + 战报 ──
 function Update-GuiHealthScore {
     $refs = $script:GuiRefs
@@ -6135,6 +6299,7 @@ function Confirm-GuiClean {
             $argList = @()
             if ((Split-Path $exe -Leaf) -match '^pwsh') { $argList += '-STA' }
             $argList += @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script:GuiSelfPath + '"'), '-Action', 'gui', '-Language', $script:GuiLang)
+            $argList += @('-DataDir', ('"' + $script:GuiRoot + '"'))
             if ($cacheFile) { $argList += @('-GuiCachePath', ('"' + $cacheFile + '"')) }
             Start-Process -FilePath $exe -Verb RunAs -ArgumentList $argList | Out-Null
             Show-GuiToast ($T.ElevateAsk -f $adminSel.Count) 4
@@ -6206,6 +6371,15 @@ function Invoke-GuiExport {
         if ($path) { Show-GuiToast ($T.ExportDone -f $path) 4 }
     } catch {
         Show-GuiToast ($T.ErrorToast -f $_.Exception.Message) 5
+    }
+}
+
+function Invoke-GuiDiagnose {
+    try {
+        $pkg = New-WtDiagnosePackage -Root $script:GuiRoot -OutputDir $script:GuiRoot
+        Show-GuiToast ($script:GuiTextCur.ExportDone -f $pkg.ZipPath) 5
+    } catch {
+        Show-GuiToast ($script:GuiTextCur.ErrorToast -f $_.Exception.Message) 5
     }
 }
 
@@ -6563,6 +6737,8 @@ function Show-GuiWindowOnce {
     $script:GuiConfirmItems = $null
     $script:GuiAppxJob = $null
     $script:GuiAppxResult = $null
+    $script:GuiAssocJob = $null
+    $script:GuiAssocResult = $null
     $script:GuiSearch = ''
     $script:GuiView = 'scan'
     $script:GuiScanElapsed = 0.0
@@ -6602,6 +6778,7 @@ function Show-GuiWindowOnce {
         'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'BtnHealthAudit', 'BtnHealthAppx', 'HealthScoreCard', 'HealthList',
         'TxtAuditTitle', 'TxtAuditSummary', 'TxtAuditDisclaimer', 'AuditList',
         'TxtAppxTitle', 'TxtAppxSummary', 'TxtAppxDisclaimer', 'AppxList',
+        'BtnHealthAssoc', 'TxtAssocTitle', 'TxtAssocSummary', 'TxtAssocDisclaimer', 'AssocList',
         'ViewSpace', 'TxtSpaceTitle', 'TxtSpaceIntro', 'BtnSpaceRun', 'BtnSpaceClean', 'BtnSpaceSelectAll', 'BtnSpaceSelectNone', 'TxtSpaceChkHint',
         'TxtSpaceSummary', 'TxtSpaceCatTitle', 'SpaceCatList', 'TxtSpaceTopTitle', 'SpaceTopList', 'TxtSpaceDisclaimer',
         'NavSnapshots', 'ViewSnapshot', 'TxtSnapTitle', 'TxtSnapTag', 'TxtSnapIntro', 'TxtSnapDiffTitle', 'TxtSnapDiff',
@@ -6614,7 +6791,7 @@ function Show-GuiWindowOnce {
         'RuleVendorList', 'TxtRuleFieldId', 'TxtRuleVendorId', 'TxtRuleFieldDisplay', 'TxtRuleDisplay', 'TxtRuleFieldPatterns', 'TxtRulePatterns',
         'TxtRuleFieldFolders', 'TxtRuleFolders', 'TxtRuleFieldRegKeys', 'TxtRuleRegKeys', 'BtnRuleNewVendor', 'BtnRuleCloneVendor', 'BtnRuleDeleteVendor',
         'BtnRuleToggleVendor', 'BtnRuleRestore', 'BtnRuleAddRow', 'BtnRuleDelRow', 'RuleGrid', 'TxtRuleTestOut',
-        'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson',
+        'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson', 'TxtExportDiagCard', 'TxtExportDiagDesc', 'BtnExportDiag',
         'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'TxtDisabled',
         'ImpactPanel', 'ImpactCol', 'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
         'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
@@ -6680,6 +6857,9 @@ function Show-GuiWindowOnce {
     $refs['TxtExportJsonCard'].Text = $T.ExportJsonCard
     $refs['TxtExportJsonDesc'].Text = $T.ExportJsonDesc
     $refs['BtnExportJson'].Content = $T.ExportJsonBtn
+    $refs['TxtExportDiagCard'].Text = $T.ExportDiagCard
+    $refs['TxtExportDiagDesc'].Text = $T.ExportDiagDesc
+    $refs['BtnExportDiag'].Content = $T.ExportDiagBtn
     $refs['TxtSettingsTitle'].Text = $T.SettingsTitle
     $refs['TxtSettingsSub'].Text = ($T.SettingsSub -f [string]$script:WinTrashVersion)
     $refs['TxtLangLabel'].Text = $T.LangLabel
@@ -6721,6 +6901,10 @@ function Show-GuiWindowOnce {
     $refs['TxtAppxTitle'].Text = [string]$T.AppxTitle
     $refs['TxtAppxSummary'].Text = [string]$T.AppxRunning
     $refs['TxtAppxDisclaimer'].Text = [string]$Lg0.AppxDisclaimer
+    $refs['BtnHealthAssoc'].Content = [string]$T.HealthAssocBtn
+    $refs['TxtAssocTitle'].Text = [string]$T.AssocTitle
+    $refs['TxtAssocSummary'].Text = [string]$T.AssocRunning
+    $refs['TxtAssocDisclaimer'].Text = [string]$T.AssocDisclaimer
     # [M1] 空间分析视图
     $refs['TxtSpaceTitle'].Text = [string]$T.SpaceTitle
     $refs['TxtSpaceIntro'].Text = [string]$T.SpaceIntro
@@ -6816,6 +7000,7 @@ function Show-GuiWindowOnce {
     $refs['BtnExportHtml2'].Add_Click({ Invoke-GuiExport -Kind 'html' })
     $refs['BtnExportCsv'].Add_Click({ Invoke-GuiExport -Kind 'csv' })
     $refs['BtnExportJson'].Add_Click({ Invoke-GuiExport -Kind 'json' })
+    $refs['BtnExportDiag'].Add_Click({ Invoke-GuiDiagnose })
     $refs['BtnClean'].Add_Click({ Show-GuiConfirm })
     $refs['BtnImpactClean'].Add_Click({
         if ([string]$script:GuiView -eq 'space') { Invoke-GuiSpaceClean } else { Show-GuiConfirm }
@@ -6845,6 +7030,7 @@ function Show-GuiWindowOnce {
     $refs['BtnHealthRescan'].Add_Click({ Invoke-GuiHealthRescan })
     $refs['BtnHealthAudit'].Add_Click({ Start-GuiAuditJob })
     $refs['BtnHealthAppx'].Add_Click({ Start-GuiAppxJob })
+    $refs['BtnHealthAssoc'].Add_Click({ Start-GuiAssocJob })
     $refs['BtnSpaceRun'].Add_Click({ Start-GuiSpaceJob })
     $refs['BtnSpaceClean'].Add_Click({ Invoke-GuiSpaceClean })
     $refs['BtnSpaceSelectAll'].Add_Click({ Set-GuiSpaceSelectionAll })
@@ -7153,6 +7339,14 @@ function Update-GuiQueue {
             if ($script:GuiAppxJob) { Stop-GuiJob -Job $script:GuiAppxJob; $script:GuiAppxJob = $null }
             Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
             Update-GuiAppxPanel
+        } elseif ($type -eq 'assoc-done') {
+            if ($script:GuiAssocJob) { Stop-GuiJob -Job $script:GuiAssocJob; $script:GuiAssocJob = $null }
+            $script:GuiAssocResult = $ev
+            Update-GuiAssocPanel
+        } elseif ($type -eq 'assoc-error') {
+            if ($script:GuiAssocJob) { Stop-GuiJob -Job $script:GuiAssocJob; $script:GuiAssocJob = $null }
+            Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
+            Update-GuiAssocPanel
         } elseif ($type -eq 'backup-op-progress') {
             $refs['TxtBusyLog'].Text = [string]$ev.Text
         } elseif ($type -eq 'backup-op-done') {

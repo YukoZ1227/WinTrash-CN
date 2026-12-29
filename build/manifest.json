@@ -36,6 +36,8 @@
   "src/70-extras/audit.ps1",
   "src/70-extras/backupgov.ps1",
   "src/70-extras/space.ps1",
+  "src/70-extras/diagnose.ps1",
+  "src/70-extras/assoc.ps1",
   "src/60-flows/flows.ps1",
   "src/70-extras/ram.ps1",
   "src/70-extras/license.ps1",

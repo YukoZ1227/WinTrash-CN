@@ -30,7 +30,9 @@
     Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
     install-devradar | install-claudefy | health | snapshot | export | ignore-manage |
     vendor (định hướng nhà cung cấp, chỉ đọc) | audit (kiểm tra mục tự khởi động, chỉ đọc) |
-    space (phân tích dung lượng 9 nhóm cache + Top 20, chỉ đọc) | appx (kiểm tra UWP/Appx, chỉ đọc)
+    space (phân tích dung lượng 9 nhóm cache + Top 20, chỉ đọc) | appx (kiểm tra UWP/Appx, chỉ đọc) |
+    assoc (kiểm tra phông chữ / liên kết tệp, chỉ đọc) | rules (tự kiểm tra bộ quy tắc, chỉ đọc) |
+    diagnose (tạo gói chẩn đoán đã ẩn danh, chỉ đọc)
 
 .PARAMETER Name
     Chỉ dùng với -Action vendor: từ khoá nhà cung cấp (ID / tên hiển thị / mẫu tên hiện diện).
@@ -45,6 +47,10 @@
 .PARAMETER GuiCachePath
     [nội bộ] File cache kết quả quét do GUI truyền lại khi tự khởi động lại với quyền
     Administrator (UAC không kế thừa biến môi trường, nên truyền qua tham số dòng lệnh).
+
+.PARAMETER DataDir
+    [E7] 用户数据目录（备份 / 快照 / 报告 / 扫描历史 / 日志 / 配置）。省略时优先脚本同目录，
+    脚本位于只读目录（如 Program Files）时自动回退 %LOCALAPPDATA%\WinTrash-CN。
 
 .PARAMETER QuietPath
     Ghi thêm bản JSON của chế độ im lặng vào file này (tùy chọn).
@@ -73,7 +79,7 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit', 'space', 'appx')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit', 'space', 'appx', 'assoc', 'rules', 'diagnose')]
     [string]$Action,
     [switch]$Quiet,
     [string]$QuietPath,
@@ -81,7 +87,8 @@ param(
     [switch]$RestorePoint,
     [switch]$NoGui,
     [string]$GuiCachePath,
-    [string]$Name
+    [string]$Name,
+    [string]$DataDir
 )
 
 $ErrorActionPreference = 'Continue'
@@ -90,8 +97,43 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.2'
+$script:WinTrashVersion = [version]'1.9.3'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
+$script:DataDirOverride = if ($PSBoundParameters.ContainsKey('DataDir')) { [string]$DataDir } else { '' }
+$script:DataDir = $null
+
+function Get-WtDataDir {
+    # [E7] 统一数据根目录：显式 -DataDir > 脚本同目录（可写）> %LOCALAPPDATA%\WinTrash-CN
+    if ($script:DataDir) { return $script:DataDir }
+    $override = $script:DataDirOverride
+    if ([string]::IsNullOrWhiteSpace($override)) {
+        try { $override = [string](Get-Variable -Name 'DataDir' -ErrorAction Stop).Value } catch { $override = '' }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($override)) {
+        $full = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($override))
+        [void](New-Item -ItemType Directory -Path $full -Force)
+        $script:DataDir = $full.TrimEnd('\')
+        return $script:DataDir
+    }
+    $root = $PSScriptRoot
+    if ([string]::IsNullOrWhiteSpace($root)) { $root = Split-Path -Parent $PSCommandPath }
+    $probe = Join-Path $root ('.wt-write-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $writable = $false
+    try {
+        $fs = [System.IO.File]::Open($probe, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $fs.Dispose()
+        [System.IO.File]::Delete($probe)
+        $writable = $true
+    } catch { $writable = $false }
+    if ($writable) {
+        $script:DataDir = $root
+    } else {
+        $fallback = Join-Path $env:LOCALAPPDATA 'WinTrash-CN'
+        [void](New-Item -ItemType Directory -Path $fallback -Force)
+        $script:DataDir = $fallback
+    }
+    return $script:DataDir
+}
 

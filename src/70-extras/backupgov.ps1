@@ -66,7 +66,7 @@ function Get-BackupRetention {
 function Get-BackupGovernance {
     # 扫描备份根目录：批次（目录）+ 归档（*.zip），附保留建议、体积统计
     param([string]$Root, [string]$PrefsFile = '', [datetime]$Now = (Get-Date))
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashBackups' }
     $policy = Get-BackupPolicy -PrefsFile $PrefsFile
     $batchList = [System.Collections.Generic.List[object]]::new()
     $zips = [System.Collections.Generic.List[object]]::new()

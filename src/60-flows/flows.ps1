@@ -137,7 +137,7 @@ function Invoke-FlowScan {
     Invoke-AllScans -L $L
     Show-ScanSummary -L $L
     Save-ScanHistoryAndDiff -L $L
-    $html = Join-Path $PSScriptRoot ("wintrash-report_{0}.html" -f (Get-Date -Format 'yyyyMMdd_HHmm'))
+    $html = Join-Path (Get-WtDataDir) ("wintrash-report_{0}.html" -f (Get-Date -Format 'yyyyMMdd_HHmm'))
     Export-HtmlReport -Path $html
     Write-Host ''
     Write-Host ($L.ReportSaved -f $html) -ForegroundColor Green
@@ -208,11 +208,11 @@ function Invoke-FlowClean {
             $elevAnswer = Read-Host ($L.ElevateAsk -f $adminNeeded.Count, $selected.Count)
             if ($elevAnswer -match '^[yY]') {
                 # Lưu danh sách ID đã chọn -> cửa sổ admin quét lại và dọn đúng các mục này
-                $pendingDir = Join-Path $PSScriptRoot 'WinTrashBackups'
+                $pendingDir = Join-Path (Get-WtDataDir) 'WinTrashBackups'
                 if (-not (Test-Path -LiteralPath $pendingDir)) { New-Item -ItemType Directory -Path $pendingDir -Force | Out-Null }
                 $ids = @($selected | ForEach-Object { Get-FindingId $_ })
                 ConvertTo-Json $ids | Set-Content -LiteralPath (Join-Path $pendingDir 'pending-clean.json') -Encoding UTF8
-                $argStr = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Language {1} -Action clean-resume' -f $PSCommandPath, $script:Language
+                $argStr = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Language {1} -Action clean-resume -DataDir "{2}"' -f $PSCommandPath, $script:Language, (Get-WtDataDir)
                 Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argStr
                 Write-Host $L.ElevateLaunched -ForegroundColor Green
                 return
@@ -229,7 +229,7 @@ function Invoke-FlowClean {
 function Invoke-FlowCleanResume {
     # Chạy trong cửa sổ Administrator: đọc danh sách ID đã chọn, quét lại, dọn đúng các mục đó
     param([hashtable]$L)
-    $pendingFile = Join-Path $PSScriptRoot 'WinTrashBackups\pending-clean.json'
+    $pendingFile = Join-Path (Get-WtDataDir) 'WinTrashBackups\pending-clean.json'
     if (-not (Test-Path -LiteralPath $pendingFile)) { Write-Host $L.ResumeNothing -ForegroundColor Yellow; return }
     $ids = @(Get-Content -LiteralPath $pendingFile -Raw | ConvertFrom-Json)
     Remove-Item -LiteralPath $pendingFile -Force -ErrorAction SilentlyContinue
@@ -394,7 +394,7 @@ function Invoke-FlowAudit {
 function Invoke-FlowSnapshot {
     param([hashtable]$L)
     # [C4] 快照对比与回滚中心（CLI 等价入口，GUI 为主）
-    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    $snapRoot = Join-Path (Get-WtDataDir) 'WinTrashSnapshots'
     $snaps = @(Get-SnapshotList -Root $snapRoot)
     Write-Host ''
     Write-Host $L.SnapshotTitle -ForegroundColor Cyan
@@ -426,7 +426,7 @@ function Invoke-FlowSnapshot {
 
     Write-Host ''
     Write-Host ('  ' + [string]$L.SnapshotBatchTitle) -ForegroundColor Cyan
-    $batches = @(Get-BackupBatchInfo -Root (Join-Path $PSScriptRoot 'WinTrashBackups'))
+    $batches = @(Get-BackupBatchInfo -Root (Join-Path (Get-WtDataDir) 'WinTrashBackups'))
     if ($batches.Count -eq 0) {
         Write-Host ('    ' + [string]$L.SnapshotBatchEmpty) -ForegroundColor Yellow
         return
@@ -448,7 +448,7 @@ function Invoke-FlowSnapshot {
 
 function Invoke-FlowRestore {
     param([hashtable]$L)
-    $backupRoot = Join-Path $PSScriptRoot 'WinTrashBackups'
+    $backupRoot = Join-Path (Get-WtDataDir) 'WinTrashBackups'
     $backups = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
     if ($backups.Count -eq 0) { Write-Host $L.RestoreNothing -ForegroundColor Yellow; return }
 
@@ -627,7 +627,7 @@ function Invoke-FlowDownloads {
     }
     if ($undoLog.Count -gt 0) {
         $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-        $logDir = Join-Path $PSScriptRoot 'DownloadsLogs'
+        $logDir = Join-Path (Get-WtDataDir) 'DownloadsLogs'
         if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
         $undoPath = Join-Path $logDir "Undo-Downloads_$timestamp.ps1"
         $undoLines = [System.Collections.Generic.List[string]]::new()

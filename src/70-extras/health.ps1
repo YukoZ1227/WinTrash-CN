@@ -169,7 +169,7 @@ function Get-HealthScoreDetailLabel {
 function Get-ScanHistoryTrend {
     # 读取最近 Max 次扫描记录；旧版文件缺 Count/SizeMB/High/Score 时兼容（Score=$null, Legacy=$true）
     param([int]$Max = 12, [string]$Root = $null)
-    if (-not $Root) { $Root = Join-Path $PSScriptRoot 'ScanHistory' }
+    if (-not $Root) { $Root = Join-Path (Get-WtDataDir) 'ScanHistory' }
     if (-not (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue)) { return @() }
     $files = @(Get-ChildItem -LiteralPath $Root -Filter 'scan_*.json' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First ([int]$Max))
@@ -195,7 +195,7 @@ function Get-CleanBattleReport {
     # [M9] 清理战报：只从 cleanup.log 汇总「清理项数 + 批次数」，不编造释放体积
     # （回收站 / 覆盖 / 同一路径多次清理都会让体积相加失真）
     param([string]$Root = $null)
-    if (-not $Root) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    if (-not $Root) { $Root = Join-Path (Get-WtDataDir) 'WinTrashBackups' }
     $ok = 0; $fail = 0; $batches = 0; $last = ''
     if (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue) {
         try {

@@ -50,7 +50,7 @@ function Get-SnapshotSystemState {
 function Save-SnapshotState {
     # 落一份快照到 WinTrashSnapshots/snap_*.json，返回摘要对象
     param([string]$Root, [string]$Label, [object[]]$Items, [string]$Note = '', [switch]$Light)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashSnapshots' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashSnapshots' }
     if (-not (Test-Path -LiteralPath $Root)) { New-Item -ItemType Directory -Path $Root -Force | Out-Null }
     $stamp = (Get-Date -Format 'yyyyMMdd_HHmmss')
     $snap = [pscustomobject]@{
@@ -73,7 +73,7 @@ function Save-SnapshotState {
 function Get-SnapshotList {
     # 列出全部快照（新的在前）；损坏文件自动跳过
     param([string]$Root)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashSnapshots' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashSnapshots' }
     $out = New-Object System.Collections.Generic.List[object]
     if (-not (Test-Path -LiteralPath $Root)) { return $out.ToArray() }
     foreach ($f in @(Get-ChildItem -LiteralPath $Root -Filter 'snap_*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
@@ -139,7 +139,7 @@ function Remove-SnapshotState {
 function Get-BackupBatchInfo {
     # 备份批次清单：可整批回滚的清理记录
     param([string]$Root)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashBackups' }
     $out = New-Object System.Collections.Generic.List[object]
     if (-not (Test-Path -LiteralPath $Root)) { return $out.ToArray() }
     foreach ($d in @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {

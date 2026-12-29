@@ -37,7 +37,9 @@
     Chạy thẳng: scan | clean | gui | downloads | temp | restore | schedule | ram | license | devscan |
     install-devradar | install-claudefy | health | snapshot | export | ignore-manage |
     vendor (định hướng nhà cung cấp, chỉ đọc) | audit (kiểm tra mục tự khởi động, chỉ đọc) |
-    space (phân tích dung lượng 9 nhóm cache + Top 20, chỉ đọc) | appx (kiểm tra UWP/Appx, chỉ đọc)
+    space (phân tích dung lượng 9 nhóm cache + Top 20, chỉ đọc) | appx (kiểm tra UWP/Appx, chỉ đọc) |
+    assoc (kiểm tra phông chữ / liên kết tệp, chỉ đọc) | rules (tự kiểm tra bộ quy tắc, chỉ đọc) |
+    diagnose (tạo gói chẩn đoán đã ẩn danh, chỉ đọc)
 
 .PARAMETER Name
     Chỉ dùng với -Action vendor: từ khoá nhà cung cấp (ID / tên hiển thị / mẫu tên hiện diện).
@@ -52,6 +54,10 @@
 .PARAMETER GuiCachePath
     [nội bộ] File cache kết quả quét do GUI truyền lại khi tự khởi động lại với quyền
     Administrator (UAC không kế thừa biến môi trường, nên truyền qua tham số dòng lệnh).
+
+.PARAMETER DataDir
+    [E7] 用户数据目录（备份 / 快照 / 报告 / 扫描历史 / 日志 / 配置）。省略时优先脚本同目录，
+    脚本位于只读目录（如 Program Files）时自动回退 %LOCALAPPDATA%\WinTrash-CN。
 
 .PARAMETER QuietPath
     Ghi thêm bản JSON của chế độ im lặng vào file này (tùy chọn).
@@ -80,7 +86,7 @@ param(
     [string]$Language,
     [ValidateSet('User', 'Developer')]
     [string]$Role,
-    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit', 'space', 'appx')]
+    [ValidateSet('scan', 'clean', 'downloads', 'devscan', 'install-devradar', 'install-claudefy', 'restore', 'temp', 'schedule', 'health', 'snapshot', 'clean-resume', 'ram', 'license', 'export', 'ignore-manage', 'gui', 'vendor', 'audit', 'space', 'appx', 'assoc', 'rules', 'diagnose')]
     [string]$Action,
     [switch]$Quiet,
     [string]$QuietPath,
@@ -88,7 +94,8 @@ param(
     [switch]$RestorePoint,
     [switch]$NoGui,
     [string]$GuiCachePath,
-    [string]$Name
+    [string]$Name,
+    [string]$DataDir
 )
 
 $ErrorActionPreference = 'Continue'
@@ -97,10 +104,45 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.2'
+$script:WinTrashVersion = [version]'1.9.3'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
+$script:DataDirOverride = if ($PSBoundParameters.ContainsKey('DataDir')) { [string]$DataDir } else { '' }
+$script:DataDir = $null
+
+function Get-WtDataDir {
+    # [E7] 统一数据根目录：显式 -DataDir > 脚本同目录（可写）> %LOCALAPPDATA%\WinTrash-CN
+    if ($script:DataDir) { return $script:DataDir }
+    $override = $script:DataDirOverride
+    if ([string]::IsNullOrWhiteSpace($override)) {
+        try { $override = [string](Get-Variable -Name 'DataDir' -ErrorAction Stop).Value } catch { $override = '' }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($override)) {
+        $full = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($override))
+        [void](New-Item -ItemType Directory -Path $full -Force)
+        $script:DataDir = $full.TrimEnd('\')
+        return $script:DataDir
+    }
+    $root = $PSScriptRoot
+    if ([string]::IsNullOrWhiteSpace($root)) { $root = Split-Path -Parent $PSCommandPath }
+    $probe = Join-Path $root ('.wt-write-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $writable = $false
+    try {
+        $fs = [System.IO.File]::Open($probe, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        $fs.Dispose()
+        [System.IO.File]::Delete($probe)
+        $writable = $true
+    } catch { $writable = $false }
+    if ($writable) {
+        $script:DataDir = $root
+    } else {
+        $fallback = Join-Path $env:LOCALAPPDATA 'WinTrash-CN'
+        [void](New-Item -ItemType Directory -Path $fallback -Force)
+        $script:DataDir = $fallback
+    }
+    return $script:DataDir
+}
 
 # ════════════════════════════ I18N ════════════════════════════
 $i18n = @{
@@ -339,6 +381,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = 'Chưa kiểm chữ ký (vượt ngân sách thời gian)'
         MenuSpace = 'Xem chỗ nào chiếm dung lượng trên ổ C: (chỉ xem, không tự xóa)'
         MenuAppx = 'Kiểm tra thư mục mồ côi UWP / Appx (chỉ đọc)'
+        MenuAssoc = 'Kiểm tra phông chữ & liên kết tệp hỏng (chỉ đọc)'
+        MenuRulesCheck = 'Tự kiểm tra bộ quy tắc nhà cung cấp (chỉ đọc)'
+        MenuDiagnose = 'Tạo gói chẩn đoán đã ẩn danh (để báo lỗi)'
         SpaceTitle = 'Phân tích dung lượng ổ C: (chỉ xem dung lượng, không tự xóa)'
         SpaceSummary = 'Đã kiểm tra {0} vị trí, tổng khoảng {1:N1} MB; trong đó {2:N1} MB ({3} tệp không đụng đến quá {4} giờ) có thể chọn dọn. Mất {5:N1} giây.'
         SpaceTruncated = 'Đã dừng sớm để bạn không phải chờ lâu; dưới đây là kết quả tìm được.'
@@ -628,6 +673,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = 'Signature unchecked (time budget)'
         MenuSpace = 'See what is taking up space on C: (view only, no auto-delete)'
         MenuAppx = 'UWP / Appx orphan directory audit (read-only)'
+        MenuAssoc = 'Broken fonts & file associations audit (read-only)'
+        MenuRulesCheck = 'Vendor rule pack self-check (read-only)'
+        MenuDiagnose = 'Create redacted diagnostics bundle (for bug reports)'
         SpaceTitle = 'C: Drive Space Analysis (size only, no automatic deletion)'
         SpaceSummary = 'Checked {0} common locations, about {1:N1} MB in total; {2:N1} MB ({3} files untouched for over {4} hours) can be selected for cleanup. Took {5:N1} s.'
         SpaceTruncated = 'Stopped early so you do not have to wait; below are the results found so far.'
@@ -917,6 +965,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = '签名未校验（超出时间预算）'
         MenuSpace = '看看 C 盘哪些地方占空间（只查看，不自动删除）'
         MenuAppx = 'UWP / Appx 孤儿目录审计（只读）'
+        MenuAssoc = '字体与文件关联残留审计（只读）'
+        MenuRulesCheck = '厂商规则自检（列厂商、在场判定与命中数）'
+        MenuDiagnose = '生成脱敏诊断包（反馈问题用）'
         SpaceTitle = 'C 盘空间分析（只看大小，不自动删除）'
         SpaceSummary = '查看了 {0} 处常见位置，约 {1:N1} MB；其中 {2:N1} MB（{3} 个超过 {4} 小时没动过的文件）可以勾选清理。用时 {5:N1} 秒。'
         SpaceTruncated = '为了不让你等太久，统计提前结束，下面是已找到的部分结果。'
@@ -1206,6 +1257,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = '署名未検証（時間予算超過）'
         MenuSpace = 'C ドライブで容量を使っている場所を確認（自動削除なし）'
         MenuAppx = 'UWP / Appx 孤児ディレクトリ監査（読み取り専用）'
+        MenuAssoc = 'フォントとファイル関連付けの残存監査（読み取り専用）'
+        MenuRulesCheck = 'ベンダールール自己点検（読み取り専用）'
+        MenuDiagnose = '匿名化診断パックの作成（不具合報告用）'
         SpaceTitle = 'C ドライブの領域分析（サイズ確認のみ・自動削除なし）'
         SpaceSummary = '{0} か所を確認しました（合計約 {1:N1} MB）。このうち {2:N1} MB（{4} 時間以上触られていない {3} 個のファイル）を選んで削除できます。所要 {5:N1} 秒。'
         SpaceTruncated = '待たせないよう途中で終了したため、ここまでの結果を表示しています。'
@@ -1495,6 +1549,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = '서명 미검증(시간 예산 초과)'
         MenuSpace = 'C 드라이브에서 공간을 차지하는 곳 확인(자동 삭제 없음)'
         MenuAppx = 'UWP / Appx 고아 디렉터리 감사(읽기 전용)'
+        MenuAssoc = '글꼴 및 파일 연결 잔여 감사(읽기 전용)'
+        MenuRulesCheck = '제조업체 규칙 자체 점검(읽기 전용)'
+        MenuDiagnose = '익명화 진단 패키지 생성(문제 신고용)'
         SpaceTitle = 'C 드라이브 공간 분석(크기만 확인, 자동 삭제 없음)'
         SpaceSummary = '{0}곳을 확인했습니다(합계 약 {1:N1} MB). 그중 {2:N1} MB({4}시간 이상 변경되지 않은 {3}개 파일)를 선택해 정리할 수 있습니다. {5:N1}초 소요.'
         SpaceTruncated = '오래 기다리지 않도록 중간에 멈췄습니다. 지금까지 찾은 결과입니다.'
@@ -1785,6 +1842,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = '簽章未校驗（超出時間預算）'
         MenuSpace = '看看 C 碟哪些地方占空間（只查看，不自動刪除）'
         MenuAppx = 'UWP / Appx 孤兒目錄稽核（唯讀）'
+        MenuAssoc = '字型與檔案關聯殘留稽核（唯讀）'
+        MenuRulesCheck = '廠商規則自我檢查（唯讀）'
+        MenuDiagnose = '產生去識別化診斷包（回報問題用）'
         SpaceTitle = 'C 碟空間分析（只看大小，不自動刪除）'
         SpaceSummary = '查看了 {0} 處常見位置，約 {1:N1} MB；其中 {2:N1} MB（{3} 個超過 {4} 小時沒動過的檔案）可以勾選清理。耗時 {5:N1} 秒。'
         SpaceTruncated = '為了不讓你等太久，統計提前結束，下面是已找到的部分結果。'
@@ -2074,6 +2134,9 @@ $i18n = @{
         AuditTagSignatureUnchecked = 'Подпись не проверена (превышен бюджет времени)'
         MenuSpace = 'Посмотреть, что занимает место на диске C: (без автоудаления)'
         MenuAppx = 'Аудит осиротевших каталогов UWP / Appx (только чтение)'
+        MenuAssoc = 'Аудит шрифтов и ассоциаций файлов (только чтение)'
+        MenuRulesCheck = 'Самопроверка правил поставщиков (только чтение)'
+        MenuDiagnose = 'Создать обезличенный диагностический пакет'
         SpaceTitle = 'Анализ диска C: (только размер, без автоудаления)'
         SpaceSummary = 'Проверено {0} мест, всего около {1:N1} МБ; из них {2:N1} МБ ({3} файлов старше {4} ч) можно выбрать для уборки. Заняло {5:N1} с.'
         SpaceTruncated = 'Чтобы не заставлять вас ждать, подсчёт остановлен раньше; ниже найденная часть результатов.'
@@ -3127,7 +3190,7 @@ function Get-FindingId {
     return '{0}|{1}|{2}' -f $Finding.Category, $Finding.Name, $Finding.Target
 }
 
-$script:ignoreFile = Join-Path $PSScriptRoot 'wintrash.ignore.json'
+$script:ignoreFile = Join-Path (Get-WtDataDir) 'wintrash.ignore.json'
 function Get-IgnoreList {
     # [FIX] Không dùng `return @(...pipeline...)`: PowerShell 5.1 trả về mảng lồng nhau
     # (1 phần tử kiểu System.Object[]) khiến @(Get-IgnoreList) chỉ có 1 phần tử.
@@ -3152,7 +3215,7 @@ function Save-ScanHistoryAndDiff {
     # Lưu snapshot lần quét này + so sánh với lần trước (mục mới / mục biến mất)
     # [M9] mở rộng Count / SizeMB / High / Score cho xu hướng; vẫn đọc được file cũ chỉ có Ids
     param([hashtable]$L, [switch]$Silent, [string]$Root = $null)
-    $histDir = if ($Root) { $Root } else { Join-Path $PSScriptRoot 'ScanHistory' }
+    $histDir = if ($Root) { $Root } else { Join-Path (Get-WtDataDir) 'ScanHistory' }
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $currentIds = @($script:findings | ForEach-Object { Get-FindingId $_ })
 
@@ -4251,7 +4314,49 @@ $script:CnVendorRulesJson = @'
     {"vendor":"JianyingPro","display":"剪映","presence":{"namePatterns":["剪映","Jianying"],"folders":["%ProgramFiles%\\JianyingPro","%ProgramFiles(x86)%\\JianyingPro"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\JianyingPro","severity":"Medium"},{"type":"folder","path":"%APPDATA%\\JianyingPro","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\JianyingPro\\User Data","severity":"High","note":"含草稿工程"}]},
     {"vendor":"NetEaseCloudMusic","display":"网易云音乐","presence":{"namePatterns":["网易云音乐","CloudMusic"],"folders":["%ProgramFiles%\\Netease\\CloudMusic","%ProgramFiles(x86)%\\Netease\\CloudMusic"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\Netease\\CloudMusic","severity":"High"},{"type":"folder","path":"%APPDATA%\\Netease\\CloudMusic","severity":"High"},{"type":"folder","path":"%ProgramData%\\Netease\\CloudMusic","severity":"Medium"}]},
     {"vendor":"Douyu","display":"斗鱼","presence":{"namePatterns":["斗鱼","Douyu"],"folders":["%ProgramFiles%\\Douyu","%ProgramFiles(x86)%\\Douyu"]},"rules":[{"type":"folder","path":"%APPDATA%\\douyu","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\douyu","severity":"Medium"}]},
-    {"vendor":"AliWangwang","display":"阿里旺旺","presence":{"namePatterns":["阿里旺旺","AliWangWang","千牛"],"folders":["%ProgramFiles%\\AliWangWang","%ProgramFiles(x86)%\\AliWangWang"]},"rules":[{"type":"folder","path":"%APPDATA%\\AliWangWang","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\AliWangWang","severity":"Medium"}]}
+    {"vendor":"AliWangwang","display":"阿里旺旺","presence":{"namePatterns":["阿里旺旺","AliWangWang","千牛"],"folders":["%ProgramFiles%\\AliWangWang","%ProgramFiles(x86)%\\AliWangWang"]},"rules":[{"type":"folder","path":"%APPDATA%\\AliWangWang","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\AliWangWang","severity":"Medium"}]},
+    {"vendor":"Douyin","display":"抖音","presence":{"namePatterns":["抖音","Douyin"],"folders":["%ProgramFiles%\\Douyin","%ProgramFiles(x86)%\\Douyin"]},"rules":[{"type":"folder","path":"%APPDATA%\\Douyin","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Douyin","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Douyin","severity":"Medium"}]},
+    {"vendor":"Kuaishou","display":"快手","presence":{"namePatterns":["快手","Kuaishou"],"folders":["%ProgramFiles%\\Kuaishou","%ProgramFiles(x86)%\\Kuaishou"]},"rules":[{"type":"folder","path":"%APPDATA%\\Kuaishou","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Kuaishou","severity":"Medium"}]},
+    {"vendor":"Xiaohongshu","display":"小红书","presence":{"namePatterns":["小红书","Xiaohongshu","RedNote"],"folders":["%ProgramFiles%\\Xiaohongshu","%LOCALAPPDATA%\\Xiaohongshu"]},"rules":[{"type":"folder","path":"%APPDATA%\\xhslive","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\xhslive","severity":"Medium"}]},
+    {"vendor":"Iqiyi","display":"爱奇艺","presence":{"namePatterns":["爱奇艺","iQIYI","Qiyi"],"folders":["%ProgramFiles%\\IQIYI","%ProgramFiles(x86)%\\IQIYI"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\IQIYI","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\IQIYI","severity":"Medium"}]},
+    {"vendor":"Youku","display":"优酷","presence":{"namePatterns":["优酷","Youku"],"folders":["%ProgramFiles%\\Youku","%ProgramFiles(x86)%\\Youku"]},"rules":[{"type":"folder","path":"%APPDATA%\\Youku","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Youku","severity":"Medium"}]},
+    {"vendor":"MangoTV","display":"芒果 TV","presence":{"namePatterns":["芒果TV","MangoTV"],"folders":["%ProgramFiles%\\MangoTV","%ProgramFiles(x86)%\\MangoTV"]},"rules":[{"type":"folder","path":"%APPDATA%\\MangoTV","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\MangoTV","severity":"Medium"}]},
+    {"vendor":"Kugou","display":"酷狗音乐","presence":{"namePatterns":["酷狗","Kugou"],"folders":["%ProgramFiles%\\KuGou","%ProgramFiles(x86)%\\KuGou"]},"rules":[{"type":"folder","path":"%APPDATA%\\KuGou8","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\KuGou8","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\KuGou8","severity":"Medium"}]},
+    {"vendor":"Kuwo","display":"酷我音乐","presence":{"namePatterns":["酷我","Kuwo"],"folders":["%ProgramFiles%\\Kuwo","%ProgramFiles(x86)%\\Kuwo"]},"rules":[{"type":"folder","path":"%APPDATA%\\kuwo","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\kuwo","severity":"Medium"}]},
+    {"vendor":"MiguMusic","display":"咪咕音乐","presence":{"namePatterns":["咪咕音乐","MiguMusic"],"folders":["%ProgramFiles%\\MiguMusic","%ProgramFiles(x86)%\\MiguMusic"]},"rules":[{"type":"folder","path":"%APPDATA%\\MiguMusic","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\MiguMusic","severity":"Medium"}]},
+    {"vendor":"IflytekInput","display":"讯飞输入法","presence":{"namePatterns":["讯飞输入法","iFlytek Input"],"folders":["%ProgramFiles%\\iFlytek\\iFlytekInput","%ProgramFiles(x86)%\\iFlytek\\iFlytekInput"]},"rules":[{"type":"folder","path":"%APPDATA%\\iFlytek","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\iFlytek","severity":"Medium"}]},
+    {"vendor":"WeChatInput","display":"微信输入法","presence":{"namePatterns":["微信输入法","WeChat Input"],"folders":["%ProgramFiles%\\Tencent\\WeChatInput","%ProgramFiles(x86)%\\Tencent\\WeChatInput"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WeChatInput","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WeChatInput","severity":"Medium"}]},
+    {"vendor":"LuDaShi","display":"鲁大师","presence":{"namePatterns":["鲁大师","Ludashi"],"folders":["%ProgramFiles%\\Ludashi","%ProgramFiles(x86)%\\Ludashi"]},"rules":[{"type":"folder","path":"%APPDATA%\\Ludashi","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Ludashi","severity":"Medium"}]},
+    {"vendor":"DriverLife","display":"驱动人生","presence":{"namePatterns":["驱动人生","DriverLife"],"folders":["%ProgramFiles%\\DriverLife","%ProgramFiles(x86)%\\DriverLife"]},"rules":[{"type":"folder","path":"%APPDATA%\\DriverLife","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\DriverLife","severity":"Medium"}]},
+    {"vendor":"LenovoPCMgr","display":"联想电脑管家","presence":{"namePatterns":["联想电脑管家","Lenovo PC Manager"],"folders":["%ProgramFiles%\\Lenovo\\PCManager","%ProgramFiles(x86)%\\Lenovo\\PCManager"]},"rules":[{"type":"folder","path":"%APPDATA%\\Lenovo\\PCManager","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Lenovo\\PCManager","severity":"Medium"}]},
+    {"vendor":"HuaweiPCMgr","display":"华为电脑管家","presence":{"namePatterns":["华为电脑管家","Huawei PCManager"],"folders":["%ProgramFiles%\\Huawei\\PCManager","%ProgramFiles(x86)%\\Huawei\\PCManager"]},"rules":[{"type":"folder","path":"%APPDATA%\\Huawei\\PCManager","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Huawei\\PCManager","severity":"Medium"}]},
+    {"vendor":"WeGame","display":"WeGame","presence":{"namePatterns":["WeGame","腾讯游戏平台"],"folders":["%ProgramFiles%\\Tencent\\WeGame","%ProgramFiles(x86)%\\Tencent\\WeGame"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\WeGame","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\WeGame","severity":"Medium"}]},
+    {"vendor":"UUAccelerator","display":"网易 UU 加速器","presence":{"namePatterns":["UU加速器","UU Accelerator"],"folders":["%ProgramFiles%\\Netease\\UU","%ProgramFiles(x86)%\\Netease\\UU"]},"rules":[{"type":"folder","path":"%APPDATA%\\Netease\\UU","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Netease\\UU","severity":"Medium"}]},
+    {"vendor":"TianyiCloud","display":"天翼云盘","presence":{"namePatterns":["天翼云盘","TianyiCloud"],"folders":["%ProgramFiles%\\TianyiCloud","%ProgramFiles(x86)%\\TianyiCloud"]},"rules":[{"type":"folder","path":"%APPDATA%\\TianyiCloud","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\TianyiCloud","severity":"Medium"}]},
+    {"vendor":"Pan115","display":"115 网盘","presence":{"namePatterns":["115网盘","115Browser"],"folders":["%ProgramFiles%\\115","%ProgramFiles(x86)%\\115"]},"rules":[{"type":"folder","path":"%APPDATA%\\115","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\115","severity":"Medium"}]},
+    {"vendor":"TencentDocs","display":"腾讯文档","presence":{"namePatterns":["腾讯文档","Tencent Docs"],"folders":["%ProgramFiles%\\Tencent\\Docs","%ProgramFiles(x86)%\\Tencent\\Docs"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\Docs","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Tencent\\Docs","severity":"Medium"}]},
+    {"vendor":"KingsoftDocs","display":"金山文档","presence":{"namePatterns":["金山文档","Kingsoft Docs","WPS 云文档"],"folders":["%ProgramFiles%\\Kingsoft\\Docs","%ProgramFiles(x86)%\\Kingsoft\\Docs"]},"rules":[{"type":"folder","path":"%APPDATA%\\Kingsoft\\Docs","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Kingsoft\\Docs","severity":"Medium"}]},
+    {"vendor":"SiYuan","display":"思源笔记","presence":{"namePatterns":["思源笔记","SiYuan"],"folders":["%ProgramFiles%\\SiYuan","%ProgramFiles(x86)%\\SiYuan"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\SiYuan","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\SiYuan","severity":"Medium"}]},
+    {"vendor":"Pgyer","display":"贝锐蒲公英","presence":{"namePatterns":["蒲公英","PgyVisitor","Oray Pgy"],"folders":["%ProgramFiles%\\Oray\\PgyVisitor","%ProgramFiles(x86)%\\Oray\\PgyVisitor"]},"rules":[{"type":"folder","path":"%APPDATA%\\Oray\\PgyVisitor","severity":"Medium"},{"type":"service","name":"PgyVisitorService","severity":"Medium"}]},
+    {"vendor":"AnyDesk","display":"AnyDesk","presence":{"namePatterns":["AnyDesk"],"folders":["%ProgramFiles%\\AnyDesk","%ProgramFiles(x86)%\\AnyDesk"]},"rules":[{"type":"folder","path":"%APPDATA%\\AnyDesk","severity":"Medium"},{"type":"service","name":"AnyDesk","severity":"Medium"}]},
+    {"vendor":"RustDesk","display":"RustDesk","presence":{"namePatterns":["RustDesk"],"folders":["%ProgramFiles%\\RustDesk","%ProgramFiles(x86)%\\RustDesk"]},"rules":[{"type":"folder","path":"%APPDATA%\\RustDesk","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\RustDesk","severity":"Medium"}]},
+    {"vendor":"Ximalaya","display":"喜马拉雅","presence":{"namePatterns":["喜马拉雅","Ximalaya"],"folders":["%ProgramFiles%\\Ximalaya","%ProgramFiles(x86)%\\Ximalaya"]},"rules":[{"type":"folder","path":"%APPDATA%\\Ximalaya","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Ximalaya","severity":"Medium"}]},
+    {"vendor":"QQPlayer","display":"QQ 影音","presence":{"namePatterns":["QQ影音","QQPlayer"],"folders":["%ProgramFiles%\\Tencent\\QQPlayer","%ProgramFiles(x86)%\\Tencent\\QQPlayer"]},"rules":[{"type":"folder","path":"%APPDATA%\\Tencent\\QQPlayer","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Tencent\\QQPlayer","severity":"Medium"}]},
+    {"vendor":"FormatFactory","display":"格式工厂","presence":{"namePatterns":["格式工厂","FormatFactory"],"folders":["%ProgramFiles%\\FreeTime\\FormatFactory","%ProgramFiles(x86)%\\FreeTime\\FormatFactory"]},"rules":[{"type":"folder","path":"%APPDATA%\\FreeTime\\FormatFactory","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\FreeTime\\FormatFactory","severity":"Medium"}]},
+    {"vendor":"Meitu","display":"美图秀秀","presence":{"namePatterns":["美图秀秀","MeituXiuxiu"],"folders":["%ProgramFiles%\\Meitu\\MeituXiuxiu","%ProgramFiles(x86)%\\Meitu\\MeituXiuxiu"]},"rules":[{"type":"folder","path":"%APPDATA%\\Meitu","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Meitu","severity":"Medium"}]},
+    {"vendor":"Wondershare","display":"万兴喵影 / 万兴","presence":{"namePatterns":["万兴喵影","Filmora","Wondershare"],"folders":["%ProgramFiles%\\Wondershare","%ProgramFiles(x86)%\\Wondershare"]},"rules":[{"type":"folder","path":"%APPDATA%\\Wondershare","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Wondershare","severity":"Medium"}]},
+    {"vendor":"FoxitPDF","display":"福昕 PDF","presence":{"namePatterns":["福昕","Foxit"],"folders":["%ProgramFiles%\\Foxit Software","%ProgramFiles(x86)%\\Foxit Software"]},"rules":[{"type":"folder","path":"%APPDATA%\\Foxit Software","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Foxit Software","severity":"Medium"}]},
+    {"vendor":"TeamViewer","display":"TeamViewer","presence":{"namePatterns":["TeamViewer"],"folders":["%ProgramFiles%\\TeamViewer","%ProgramFiles(x86)%\\TeamViewer"]},"rules":[{"type":"folder","path":"%APPDATA%\\TeamViewer","severity":"Medium"},{"type":"service","name":"TeamViewer","severity":"Medium"}]},
+    {"vendor":"Zoom","display":"Zoom","presence":{"namePatterns":["Zoom"],"folders":["%ProgramFiles%\\Zoom","%ProgramFiles(x86)%\\Zoom"]},"rules":[{"type":"folder","path":"%APPDATA%\\Zoom","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Zoom","severity":"Medium"}]},
+    {"vendor":"miHoYo","display":"米哈游 / 原神","presence":{"namePatterns":["米哈游","miHoYo","原神","崩坏"],"folders":["%ProgramFiles%\\miHoYo","%ProgramFiles(x86)%\\miHoYo"]},"rules":[{"type":"folder","path":"%APPDATA%\\miHoYo","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\miHoYo","severity":"Medium"}]},
+    {"vendor":"JD","display":"京东","presence":{"namePatterns":["京东","JD.com","京麦"],"folders":["%ProgramFiles%\\JD","%ProgramFiles(x86)%\\JD"]},"rules":[{"type":"folder","path":"%APPDATA%\\JD","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\JD","severity":"Medium"}]},
+    {"vendor":"PDD","display":"拼多多","presence":{"namePatterns":["拼多多","Pinduoduo"],"folders":["%ProgramFiles%\\Pinduoduo","%ProgramFiles(x86)%\\Pinduoduo"]},"rules":[{"type":"folder","path":"%APPDATA%\\Pinduoduo","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Pinduoduo","severity":"Medium"}]},
+    {"vendor":"HuaweiAppGallery","display":"华为应用市场","presence":{"namePatterns":["华为应用市场","AppGallery"],"folders":["%ProgramFiles%\\Huawei\\AppGallery","%ProgramFiles(x86)%\\Huawei\\AppGallery"]},"rules":[{"type":"folder","path":"%APPDATA%\\Huawei\\AppGallery","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Huawei\\AppGallery","severity":"Medium"}]},
+    {"vendor":"LenovoDriver","display":"联想驱动管理","presence":{"namePatterns":["联想驱动管理","Lenovo Driver"],"folders":["%ProgramFiles%\\Lenovo\\Driver","%ProgramFiles(x86)%\\Lenovo\\Driver"]},"rules":[{"type":"folder","path":"%ProgramData%\\Lenovo\\Driver","severity":"Medium"},{"type":"registryKey","hive":"HKLM","path":"Software\\Lenovo\\Driver","severity":"Medium"}]},
+    {"vendor":"HonorPCMgr","display":"荣耀电脑管家","presence":{"namePatterns":["荣耀电脑管家","Honor PCManager"],"folders":["%ProgramFiles%\\Honor\\PCManager","%ProgramFiles(x86)%\\Honor\\PCManager"]},"rules":[{"type":"folder","path":"%APPDATA%\\Honor\\PCManager","severity":"Medium"},{"type":"folder","path":"%ProgramData%\\Honor\\PCManager","severity":"Medium"}]},
+    {"vendor":"SteamCN","display":"Steam 客户端","presence":{"namePatterns":["Steam"],"folders":["%ProgramFiles%\\Steam","%ProgramFiles(x86)%\\Steam"]},"rules":[{"type":"folder","path":"%APPDATA%\\Steam","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Valve\\Steam","severity":"Medium"}]},
+    {"vendor":"EpicGames","display":"Epic 客户端","presence":{"namePatterns":["Epic Games","EpicGamesLauncher"],"folders":["%ProgramFiles%\\Epic Games","%ProgramFiles(x86)%\\Epic Games"]},"rules":[{"type":"folder","path":"%LOCALAPPDATA%\\EpicGamesLauncher","severity":"Medium"},{"type":"registryKey","hive":"HKCU","path":"Software\\Epic Games","severity":"Medium"}]},
+    {"vendor":"XunleiPlayer","display":"迅雷影音","presence":{"namePatterns":["迅雷影音","Xunlei Player"],"folders":["%ProgramFiles%\\Thunder Network\\Xunlei Player","%ProgramFiles(x86)%\\Thunder Network\\Xunlei Player"]},"rules":[{"type":"folder","path":"%APPDATA%\\Thunder Network\\Xunlei Player","severity":"Medium"},{"type":"folder","path":"%LOCALAPPDATA%\\Thunder Network\\Xunlei Player","severity":"Medium"}]}
   ]
 }
 '@
@@ -4346,7 +4451,7 @@ function Invoke-ScanCnVendor {
 #           envVar / firewallRule / task / fileAssoc / shellExt（全部映射到现有 RemoveKind）
 
 function Get-CnVendorRulesFile {
-    return (Join-Path $PSScriptRoot 'wintrash.cn-rules.json')
+    return (Join-Path (Get-WtDataDir) 'wintrash.cn-rules.json')
 }
 
 function Get-CnVendorBuiltinConfig {
@@ -4729,6 +4834,66 @@ function Invoke-CnVendorRuleTest {
         [void]$results.Add($rr)
     }
     return [pscustomobject]@{ Vendor = [string]$Vendor.vendor; Label = $Label; Present = $present; Hits = $hits.ToArray(); RuleResults = $results.ToArray(); RuleCount = $idx }
+}
+
+# ════════════════════════ [E8] 规则自检（-Action rules，只读） ════════════════════════
+function Get-CnVendorRulesCheck {
+    param([string]$File = '', [switch]$IncludeHits)
+    $cfg = Get-CnVendorRulesConfig -File $File
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($v in @($cfg.Vendors)) {
+        if ($null -eq $v) { continue }
+        $label = if ($v.display) { [string]$v.display } else { [string]$v.vendor }
+        $rulesN = 0; $hitsN = 0; $present = $false
+        if ($IncludeHits) {
+            $r = Invoke-CnVendorRuleTest -Vendor $v -Label $label
+            if ($null -eq $r) { continue }
+            $rulesN = @($r.RuleResults).Count
+            $hitsN = @($r.Hits).Count
+            $present = [bool]$r.Present
+        } else {
+            $rulesN = @($v.rules).Count
+            $present = Test-CnVendorPresent -Vendor $v
+        }
+        [void]$rows.Add([pscustomobject]@{
+            Vendor  = [string]$v.vendor
+            Display = $label
+            Present = $present
+            Rules   = $rulesN
+            Hits    = $hitsN
+            Disabled = ([bool]$v.disabled)
+        })
+    }
+    return [pscustomobject]@{
+        Mode         = [string]$cfg.Mode
+        Schema       = [int]$cfg.Schema
+        Invalid      = [bool]$cfg.Invalid
+        Total        = $rows.Count
+        PresentCount = @($rows | Where-Object { $_.Present }).Count
+        HitTotal     = @($rows | Measure-Object Hits -Sum).Sum
+        Rows         = $rows.ToArray()
+    }
+}
+
+function Show-CnVendorRulesCheck {
+    param($Result, [switch]$OnlyHits)
+    if ($null -eq $Result) { return }
+    Write-Host ('厂商规则自检：共 {0} 家，仍安装 {1} 家，可清理命中 {2} 条（模式 {3}）。' -f [int]$Result.Total, [int]$Result.PresentCount, [int]$Result.HitTotal, [string]$Result.Mode) -ForegroundColor Cyan
+    if ([bool]$Result.Invalid) { Write-Host '注意：外部规则文件解析失败，已回退内置规则。' -ForegroundColor Yellow }
+    $lines = @($Result.Rows | Where-Object { (-not $OnlyHits) -or ($_.Hits -gt 0) })
+    foreach ($r in $lines) {
+        $state = if ($r.Present) { '仍安装' } else { '未安装' }
+        $color = if ($r.Hits -gt 0) { 'Yellow' } elseif ($r.Present) { 'DarkGray' } else { 'Gray' }
+        Write-Host ('  {0,-22} {1,-10} 规则 {2,2}  命中 {3,2}  {4}' -f $r.Display, $state, [int]$r.Rules, [int]$r.Hits, $r.Vendor) -ForegroundColor $color
+    }
+    Write-Host '只读自检：不写扫描历史、不删除任何项目。' -ForegroundColor DarkGray
+}
+
+function Invoke-FlowVendorRules {
+    param($L)
+    $res = Get-CnVendorRulesCheck -IncludeHits
+    Show-CnVendorRulesCheck -Result $res -OnlyHits
+    return $res
 }
 # ════════════════════════ SHELLEXT（右键菜单 / 覆盖图标残留） ════════════════════════
 # 扫描 Explorer shell 扩展残留：
@@ -5292,10 +5457,10 @@ function Remove-SelectedFindings {
     param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
     Add-Type -AssemblyName Microsoft.VisualBasic
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $backupDir = Join-Path $PSScriptRoot "WinTrashBackups\$timestamp"
+    $backupDir = Join-Path (Get-WtDataDir) "WinTrashBackups\$timestamp"
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
     # [C4] Ghi snapshot 'truoc khi don' (chi doc, khong duoc lam that bai)
-    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    $snapRoot = Join-Path (Get-WtDataDir) 'WinTrashSnapshots'
     try {
         [void](Save-SnapshotState -Root $snapRoot -Label 'pre-clean' -Items @($Selected) -Note $timestamp)
     } catch { }
@@ -5625,7 +5790,7 @@ function Get-SnapshotSystemState {
 function Save-SnapshotState {
     # 落一份快照到 WinTrashSnapshots/snap_*.json，返回摘要对象
     param([string]$Root, [string]$Label, [object[]]$Items, [string]$Note = '', [switch]$Light)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashSnapshots' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashSnapshots' }
     if (-not (Test-Path -LiteralPath $Root)) { New-Item -ItemType Directory -Path $Root -Force | Out-Null }
     $stamp = (Get-Date -Format 'yyyyMMdd_HHmmss')
     $snap = [pscustomobject]@{
@@ -5648,7 +5813,7 @@ function Save-SnapshotState {
 function Get-SnapshotList {
     # 列出全部快照（新的在前）；损坏文件自动跳过
     param([string]$Root)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashSnapshots' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashSnapshots' }
     $out = New-Object System.Collections.Generic.List[object]
     if (-not (Test-Path -LiteralPath $Root)) { return $out.ToArray() }
     foreach ($f in @(Get-ChildItem -LiteralPath $Root -Filter 'snap_*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
@@ -5714,7 +5879,7 @@ function Remove-SnapshotState {
 function Get-BackupBatchInfo {
     # 备份批次清单：可整批回滚的清理记录
     param([string]$Root)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashBackups' }
     $out = New-Object System.Collections.Generic.List[object]
     if (-not (Test-Path -LiteralPath $Root)) { return $out.ToArray() }
     foreach ($d in @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
@@ -5961,7 +6126,7 @@ function Get-HealthScoreDetailLabel {
 function Get-ScanHistoryTrend {
     # 读取最近 Max 次扫描记录；旧版文件缺 Count/SizeMB/High/Score 时兼容（Score=$null, Legacy=$true）
     param([int]$Max = 12, [string]$Root = $null)
-    if (-not $Root) { $Root = Join-Path $PSScriptRoot 'ScanHistory' }
+    if (-not $Root) { $Root = Join-Path (Get-WtDataDir) 'ScanHistory' }
     if (-not (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue)) { return @() }
     $files = @(Get-ChildItem -LiteralPath $Root -Filter 'scan_*.json' -ErrorAction SilentlyContinue |
         Sort-Object Name -Descending | Select-Object -First ([int]$Max))
@@ -5987,7 +6152,7 @@ function Get-CleanBattleReport {
     # [M9] 清理战报：只从 cleanup.log 汇总「清理项数 + 批次数」，不编造释放体积
     # （回收站 / 覆盖 / 同一路径多次清理都会让体积相加失真）
     param([string]$Root = $null)
-    if (-not $Root) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    if (-not $Root) { $Root = Join-Path (Get-WtDataDir) 'WinTrashBackups' }
     $ok = 0; $fail = 0; $batches = 0; $last = ''
     if (Test-Path -LiteralPath $Root -ErrorAction SilentlyContinue) {
         try {
@@ -6809,7 +6974,7 @@ function Get-BackupRetention {
 function Get-BackupGovernance {
     # 扫描备份根目录：批次（目录）+ 归档（*.zip），附保留建议、体积统计
     param([string]$Root, [string]$PrefsFile = '', [datetime]$Now = (Get-Date))
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path $PSScriptRoot 'WinTrashBackups' }
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Join-Path (Get-WtDataDir) 'WinTrashBackups' }
     $policy = Get-BackupPolicy -PrefsFile $PrefsFile
     $batchList = [System.Collections.Generic.List[object]]::new()
     $zips = [System.Collections.Generic.List[object]]::new()
@@ -7349,6 +7514,387 @@ function Invoke-FlowSpace {
     try { $res = Get-SpaceAnalysis -BudgetSeconds 10.0 -TopN 20 -L $L } finally { Stop-ScanSpinner -Handle $spinnerHandle }
     Show-SpaceReport -L $L -Analysis $res
 }
+# ════════════════════════ [E5] 诊断包（只读、脱敏、便于 issue 反馈） ════════════════════════
+# 不联网、不上传、不删除任何用户文件；只收集环境信息与最近日志，脱敏后打成 zip。
+
+function Hide-WtSensitiveText {
+    param(
+        [string]$Text,
+        [string]$UserName = '',
+        [string]$ComputerName = ''
+    )
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    if ([string]::IsNullOrWhiteSpace($UserName)) { try { $UserName = [string]$env:USERNAME } catch { $UserName = '' } }
+    if ([string]::IsNullOrWhiteSpace($ComputerName)) { try { $ComputerName = [string]$env:COMPUTERNAME } catch { $ComputerName = '' } }
+    $out = $Text
+    if (-not [string]::IsNullOrWhiteSpace($UserName)) {
+        $out = [regex]::Replace($out, [regex]::Escape($UserName), '<user>', 'IgnoreCase')
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ComputerName)) {
+        $out = [regex]::Replace($out, [regex]::Escape($ComputerName), '<computer>', 'IgnoreCase')
+    }
+    # 兜底：任何 C:\Users\<name> 形式都脱敏（含其他用户 profile 路径）
+    $out = [regex]::Replace($out, '([A-Za-z]:[\\/]Users[\\/])([^\\/\r\n"<>|*?]+)', '$1<user>', 'IgnoreCase')
+    return $out
+}
+
+function Get-WtDiagnoseInfo {
+    param(
+        [string]$Root,
+        [string]$UserName = '',
+        [string]$ComputerName = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-WtDataDir }
+    $osVer = ''
+    try { $osVer = [string][Environment]::OSVersion.VersionString } catch {}
+    $psVer = ''
+    try { $psVer = [string]$PSVersionTable.PSVersion.ToString() } catch {}
+    $isAdmin = $false
+    try { $isAdmin = [bool](Test-IsAdmin) } catch {}
+    $lang = ''
+    try { $lang = [string]$script:Language } catch {}
+
+    $cfgNames = @('wintrash.gui.json', 'wintrash.ignore.json', 'wintrash.cn-rules.json', 'wintrash.schedule.json')
+    $configs = @()
+    foreach ($n in $cfgNames) {
+        $p = Join-Path $Root $n
+        $configs += [pscustomobject]@{ Name = $n; Exists = (Test-Path -LiteralPath $p) }
+    }
+    $backups = @(Get-ChildItem -LiteralPath (Join-Path $Root 'WinTrashBackups') -Directory -ErrorAction SilentlyContinue)
+    $snapshots = @(Get-ChildItem -LiteralPath (Join-Path $Root 'WinTrashSnapshots') -File -ErrorAction SilentlyContinue)
+    $history = @(Get-ChildItem -LiteralPath (Join-Path $Root 'ScanHistory') -File -ErrorAction SilentlyContinue)
+    $logs = @()
+    foreach ($d in ($backups | Sort-Object LastWriteTime -Descending | Select-Object -First 3)) {
+        $log = Join-Path $d.FullName 'cleanup.log'
+        if (Test-Path -LiteralPath $log) {
+            $tail = @(Get-Content -LiteralPath $log -Tail 40 -ErrorAction SilentlyContinue)
+            $logs += [pscustomobject]@{
+                Batch = [string]$d.Name
+                Lines = @($tail | ForEach-Object { Hide-WtSensitiveText -Text ([string]$_) -UserName $UserName -ComputerName $ComputerName })
+            }
+        }
+    }
+    $modCount = 0
+    try { $modCount = @($scanModules).Count } catch {}
+
+    $info = [pscustomobject]@{
+        GeneratedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        Version     = [string]$script:WinTrashVersion
+        OS          = $osVer
+        PowerShell  = $psVer
+        IsAdmin     = $isAdmin
+        Language    = $lang
+        DataDir     = (Hide-WtSensitiveText -Text $Root -UserName $UserName -ComputerName $ComputerName)
+        ScanModules = $modCount
+        Configs     = $configs
+        BackupBatches = $backups.Count
+        Snapshots   = $snapshots.Count
+        HistoryCount = $history.Count
+        RecentLogs  = $logs
+    }
+    return $info
+}
+
+function Format-WtDiagnoseText {
+    param($Info)
+    if ($null -eq $Info) { return '' }
+    $sb = [System.Text.StringBuilder]::new()
+    [void]$sb.AppendLine('WinTrash-CN Diagnostics (redacted, read-only)')
+    [void]$sb.AppendLine('GeneratedAt : ' + [string]$Info.GeneratedAt)
+    [void]$sb.AppendLine('Version     : ' + [string]$Info.Version)
+    [void]$sb.AppendLine('OS          : ' + [string]$Info.OS)
+    [void]$sb.AppendLine('PowerShell  : ' + [string]$Info.PowerShell)
+    [void]$sb.AppendLine('IsAdmin     : ' + [string]$Info.IsAdmin)
+    [void]$sb.AppendLine('Language    : ' + [string]$Info.Language)
+    [void]$sb.AppendLine('DataDir     : ' + [string]$Info.DataDir)
+    [void]$sb.AppendLine('ScanModules : ' + [string]$Info.ScanModules)
+    [void]$sb.AppendLine('Backups     : ' + [string]$Info.BackupBatches + ' batches')
+    [void]$sb.AppendLine('Snapshots   : ' + [string]$Info.Snapshots)
+    [void]$sb.AppendLine('History     : ' + [string]$Info.HistoryCount)
+    [void]$sb.AppendLine('Configs     : ' + (($Info.Configs | ForEach-Object { '{0}={1}' -f $_.Name, $_.Exists }) -join ', '))
+    foreach ($b in @($Info.RecentLogs)) {
+        [void]$sb.AppendLine('')
+        [void]$sb.AppendLine('--- cleanup.log [' + [string]$b.Batch + '] ---')
+        foreach ($line in @($b.Lines)) { [void]$sb.AppendLine([string]$line) }
+    }
+    return $sb.ToString()
+}
+
+function New-WtDiagnosePackage {
+    param(
+        [string]$Root,
+        [string]$OutputDir,
+        [string]$UserName = '',
+        [string]$ComputerName = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-WtDataDir }
+    if ([string]::IsNullOrWhiteSpace($OutputDir)) { $OutputDir = $Root }
+    [void](New-Item -ItemType Directory -Path $OutputDir -Force)
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $zipPath = Join-Path $OutputDir ('wintrash-diagnose_' + $stamp + '.zip')
+    $staging = Join-Path $env:TEMP ('wt-diag-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $staging -Force)
+    try {
+        $info = Get-WtDiagnoseInfo -Root $Root -UserName $UserName -ComputerName $ComputerName
+        $txtPath = Join-Path $staging 'diagnose.txt'
+        $jsonPath = Join-Path $staging 'system.json'
+        [System.IO.File]::WriteAllText($txtPath, (Format-WtDiagnoseText -Info $info), (New-Object System.Text.UTF8Encoding($false)))
+        $json = $info | ConvertTo-Json -Depth 6
+        [System.IO.File]::WriteAllText($jsonPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+        $prevProg = $ProgressPreference
+        $ProgressPreference = 'SilentlyContinue'
+        try { Compress-Archive -Path @($txtPath, $jsonPath) -DestinationPath $zipPath -Force }
+        finally { $ProgressPreference = $prevProg }
+        $size = [System.IO.FileInfo]::new($zipPath).Length
+        return [pscustomobject]@{
+            ZipPath = $zipPath
+            SizeKB  = [math]::Round($size / 1KB, 1)
+            Info    = $info
+        }
+    } finally {
+        try { [System.IO.Directory]::Delete($staging, $true) } catch {}
+    }
+}
+
+function Invoke-FlowDiagnose {
+    param($L)
+    $pkg = New-WtDiagnosePackage
+    Write-Host ('诊断包已生成：' + $pkg.ZipPath + '（' + $pkg.SizeKB + ' KB，已脱敏，不含扫描结果）') -ForegroundColor Green
+    return $pkg
+}
+# ════════════════════════ [M5] 字体 / 文件关联只读审计 ════════════════════════
+# 独立按需模块：不进入 $scanModules，默认全量扫描耗时不受影响。
+# 全程只读：不改写 UserChoice、不删除任何登记项，只给出人工判断用的提示。
+
+function Get-AssocAuditEntries {
+    param(
+        [array]$FontRegistrations = @(),
+        [array]$FontFileNames = @(),
+        [array]$FontOrphans = @(),
+        [array]$ProgIdBindings = @(),
+        [array]$ApplicationEntries = @(),
+        [array]$OpenWithBindings = @(),
+        [int]$MaxEntries = 200
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $items = [System.Collections.Generic.List[object]]::new()
+    $count = 0
+    $truncated = $false
+    function Add-AssocEntry {
+        param([string]$Kind, [string]$Title, [string]$Target, [string]$Detail, [string]$Severity)
+        if ($script:_assocCount -ge $MaxEntries) { $script:_assocTrunc = $true; return }
+        $script:_assocCount++
+        $script:_assocItems.Add([pscustomobject]@{
+            Kind = $Kind; Title = $Title; Target = $Target; Detail = $Detail; Severity = $Severity
+        })
+    }
+    $script:_assocItems = $items
+    $script:_assocCount = 0
+    $script:_assocTrunc = $false
+
+    $existing = @{}
+    foreach ($fn in @($FontFileNames)) {
+        if (-not $fn) { continue }
+        $existing[[string]$fn.ToLowerInvariant()] = $true
+    }
+    foreach ($fr in @($FontRegistrations)) {
+        if ($null -eq $fr) { continue }
+        $file = [string]$fr.File
+        if ([string]::IsNullOrWhiteSpace($file)) { continue }
+        # 字体登记值可能带 ", 0" 之类的风格后缀
+        $base = ($file -split ',', 2)[0].Trim()
+        if (-not $existing.ContainsKey($base.ToLowerInvariant())) {
+            Add-AssocEntry -Kind 'MissingFont' -Title ('字体登记指向缺失文件：' + [string]$fr.Name) -Target ([string]$fr.Hive + '\' + [string]$fr.Key + '\' + [string]$fr.Name) -Detail ('文件不在系统字体目录：' + $base) -Severity 'Medium'
+        }
+    }
+    foreach ($fo in @($FontOrphans)) {
+        if ($null -eq $fo) { continue }
+        Add-AssocEntry -Kind 'OrphanFont' -Title ('未登记的字体文件：' + [string]$fo.Name) -Target ([string]$fo.Path) -Detail '用户字体目录里的文件没有对应注册表登记，仅供人工判断（可能是尚未安装的字体）。' -Severity 'Info'
+    }
+    foreach ($pb in @($ProgIdBindings)) {
+        if ($null -eq $pb -or [bool]$pb.ProgIdExists) { continue }
+        Add-AssocEntry -Kind 'MissingProgId' -Title ('文件关联指向不存在的程序：' + [string]$pb.Ext) -Target ([string]$pb.Ext) -Detail ('默认 ProgID 为 ' + [string]$pb.ProgId + '，但系统中找不到对应登记。') -Severity 'Medium'
+    }
+    foreach ($pb in @($ProgIdBindings)) {
+        if ($null -eq $pb -or -not [bool]$pb.ProgIdExists -or [bool]$pb.CommandExists) { continue }
+        Add-AssocEntry -Kind 'MissingCommand' -Title ('打开命令指向丢失的程序：' + [string]$pb.Ext) -Target ([string]$pb.Command) -Detail ('关联 ' + [string]$pb.ProgId + ' 的可执行文件已不存在。') -Severity 'Medium'
+    }
+    foreach ($ae in @($ApplicationEntries)) {
+        if ($null -eq $ae -or [bool]$ae.Exists) { continue }
+        Add-AssocEntry -Kind 'MissingApplication' -Title ('应用程序关联指向丢失程序：' + [string]$ae.Name) -Target ([string]$ae.Path) -Detail 'HKCR\Applications 下登记的可执行文件已不存在。' -Severity 'Medium'
+    }
+    foreach ($ow in @($OpenWithBindings)) {
+        if ($null -eq $ow -or [bool]$ow.ProgIdExists) { continue }
+        Add-AssocEntry -Kind 'MissingOpenWith' -Title ('「打开方式」残留：' + [string]$ow.Ext + ' → ' + [string]$ow.ProgId) -Target ([string]$ow.Ext + ' / ' + [string]$ow.ProgId) -Detail 'OpenWithProgids 中登记的 ProgID 已不存在；UserChoice 有 Hash 校验，本工具不改写。' -Severity 'Info'
+    }
+    $clock.Stop()
+    return [pscustomobject]@{
+        Entries   = $items.ToArray()
+        Count     = $items.Count
+        Truncated = [bool]$script:_assocTrunc
+        Elapsed   = [math]::Round($clock.Elapsed.TotalSeconds, 2)
+    }
+}
+
+function Test-AssocCommandExists {
+    param([string]$Command, [hashtable]$Cache)
+    if ([string]::IsNullOrWhiteSpace($Command)) { return $false }
+    $m = [regex]::Match($Command, '^\s*"([^"]+\.exe[^"]*)"|^\s*([^\s"]+\.exe)')
+    if (-not $m.Success) { return $false }
+    $exe = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+    try { $exe = [Environment]::ExpandEnvironmentVariables($exe) } catch {}
+    if (-not [System.IO.Path]::IsPathRooted($exe)) { return $true }
+    $key = $exe.ToLowerInvariant()
+    if (-not $Cache.ContainsKey($key)) { $Cache[$key] = (Test-Path -LiteralPath $exe) }
+    return [bool]$Cache[$key]
+}
+
+function Get-AssocAudit {
+    param([int]$MaxEntries = 200, [double]$BudgetSec = 5.0)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $fonts = [System.Collections.Generic.List[object]]::new()
+    $fontFileNames = [System.Collections.Generic.List[string]]::new()
+    $fontOrphans = [System.Collections.Generic.List[object]]::new()
+    $progIds = [System.Collections.Generic.List[object]]::new()
+    $applications = [System.Collections.Generic.List[object]]::new()
+    $openWith = [System.Collections.Generic.List[object]]::new()
+    $registeredFonts = @{}
+
+    $sysFonts = Join-Path $env:WINDIR 'Fonts'
+    $userFonts = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+    foreach ($dir in @($sysFonts, $userFonts)) {
+        foreach ($f in (Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)) {
+            $fontFileNames.Add($f.Name)
+        }
+    }
+    foreach ($rkSpec in @(
+        @{ Hive = 'HKLM'; Root = [Microsoft.Win32.Registry]::LocalMachine; Key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' },
+        @{ Hive = 'HKCU'; Root = [Microsoft.Win32.Registry]::CurrentUser; Key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' }
+    )) {
+        $k = $rkSpec.Root.OpenSubKey($rkSpec.Key)
+        if ($null -eq $k) { continue }
+        try {
+            foreach ($name in $k.GetValueNames()) {
+                $val = [string]$k.GetValue($name)
+                $base = ($val -split ',', 2)[0].Trim()
+                if ($rkSpec.Hive -eq 'HKCU' -and -not [string]::IsNullOrWhiteSpace($base)) {
+                    $registeredFonts[$base.ToLowerInvariant()] = $true
+                }
+                $fonts.Add(@{ Hive = $rkSpec.Hive; Key = $rkSpec.Key; Name = $name; File = $base })
+            }
+        } finally { $k.Dispose() }
+    }
+    foreach ($f in (Get-ChildItem -LiteralPath $userFonts -File -ErrorAction SilentlyContinue)) {
+        if (-not $registeredFonts.ContainsKey($f.Name.ToLowerInvariant())) {
+            $fontOrphans.Add(@{ Name = $f.Name; Path = $f.FullName })
+        }
+    }
+
+    $cr = [Microsoft.Win32.Registry]::ClassesRoot
+    $exeCache = @{}
+
+    $rootKey = $cr.OpenSubKey('')
+    if ($null -ne $rootKey) {
+        try {
+            foreach ($ext in $rootKey.GetSubKeyNames()) {
+                if ($clock.Elapsed.TotalSeconds -ge $BudgetSec) { break }
+                if (-not $ext.StartsWith('.')) { continue }
+                $ek = $rootKey.OpenSubKey($ext)
+                if ($null -eq $ek) { continue }
+                try {
+                    $pidName = [string]$ek.GetValue('')
+                } finally { $ek.Dispose() }
+                if ([string]::IsNullOrWhiteSpace($pidName)) { continue }
+                $pk = $cr.OpenSubKey($pidName)
+                $pidExists = ($null -ne $pk)
+                $cmd = ''
+                $cmdOk = $true
+                if ($pidExists) {
+                    try {
+                        $ck = $pk.OpenSubKey('shell\open\command')
+                        if ($null -ne $ck) { try { $cmd = [string]$ck.GetValue('') } finally { $ck.Dispose() } }
+                    } finally { $pk.Dispose() }
+                    if (-not [string]::IsNullOrWhiteSpace($cmd)) { $cmdOk = Test-AssocCommandExists -Command $cmd -Cache $exeCache }
+                }
+                $progIds.Add(@{ Ext = $ext; ProgId = $pidName; ProgIdExists = $pidExists; Command = $cmd; CommandExists = $cmdOk })
+            }
+        } finally { $rootKey.Dispose() }
+    }
+
+    $applicationsKey = $cr.OpenSubKey('Applications')
+    if ($null -ne $applicationsKey) {
+        try {
+            foreach ($appName in $applicationsKey.GetSubKeyNames()) {
+                if ($clock.Elapsed.TotalSeconds -ge $BudgetSec) { break }
+                $ak = $applicationsKey.OpenSubKey($appName)
+                if ($null -eq $ak) { continue }
+                try {
+                    $path = [string]$ak.GetValue('')
+                    $cmd = ''
+                    $ck = $ak.OpenSubKey('shell\open\command')
+                    if ($null -ne $ck) { try { $cmd = [string]$ck.GetValue('') } finally { $ck.Dispose() } }
+                } finally { $ak.Dispose() }
+                $exists = $false
+                if (-not [string]::IsNullOrWhiteSpace($path)) { $exists = (Test-Path -LiteralPath $path) }
+                elseif (-not [string]::IsNullOrWhiteSpace($cmd)) { $exists = Test-AssocCommandExists -Command $cmd -Cache $exeCache }
+                $applications.Add(@{ Name = $appName; Path = $(if ($path) { $path } else { $cmd }); Exists = $exists })
+            }
+        } finally { $applicationsKey.Dispose() }
+    }
+
+    $extKeyRoot = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts')
+    if ($null -ne $extKeyRoot) {
+        try {
+            foreach ($ext in $extKeyRoot.GetSubKeyNames()) {
+                if ($clock.Elapsed.TotalSeconds -ge $BudgetSec) { break }
+                $owk = $extKeyRoot.OpenSubKey(($ext + '\OpenWithProgids'))
+                if ($null -eq $owk) { continue }
+                try {
+                    foreach ($pidName in $owk.GetValueNames()) {
+                        if ([string]::IsNullOrWhiteSpace($pidName)) { continue }
+                        $pk = $cr.OpenSubKey($pidName)
+                        $exists = ($null -ne $pk)
+                        if ($exists) { $pk.Dispose() }
+                        $openWith.Add(@{ Ext = $ext; ProgId = $pidName; ProgIdExists = $exists })
+                    }
+                } finally { $owk.Dispose() }
+            }
+        } finally { $extKeyRoot.Dispose() }
+    }
+
+    $res = Get-AssocAuditEntries -FontRegistrations $fonts.ToArray() -FontFileNames $fontFileNames.ToArray() -FontOrphans $fontOrphans.ToArray() -ProgIdBindings $progIds.ToArray() -ApplicationEntries $applications.ToArray() -OpenWithBindings $openWith.ToArray() -MaxEntries $MaxEntries
+    $clock.Stop()
+    return [pscustomobject]@{
+        Entries   = $res.Entries
+        Count     = $res.Count
+        Truncated = $res.Truncated -or ($clock.Elapsed.TotalSeconds -ge $BudgetSec)
+        Elapsed   = [math]::Round($clock.Elapsed.TotalSeconds, 2)
+        Scanned   = [pscustomobject]@{
+            FontRegistrations = $fonts.Count
+            FontFiles         = $fontFileNames.Count
+            ProgIds           = $progIds.Count
+            Applications      = $applications.Count
+            OpenWith          = $openWith.Count
+        }
+    }
+}
+
+function Show-AssocReport {
+    param($Result)
+    Write-Host ('字体与文件关联只读审计：发现 {0} 条提示，扫描 {1} 项字体登记 / {2} 项扩展名关联（{3:N1}s）。' -f [int]$Result.Count, [int]$Result.Scanned.FontRegistrations, [int]$Result.Scanned.ProgIds, [double]$Result.Elapsed) -ForegroundColor Cyan
+    if ([bool]$Result.Truncated) { Write-Host ('下面是已找到的部分结果（上限 {0} 条或超时）。' -f [int]$Result.Count) -ForegroundColor Yellow }
+    foreach ($e in @($Result.Entries) | Select-Object -First 40) {
+        Write-Host ('  [{0}] {1} → {2}' -f [string]$e.Kind, [string]$e.Title, [string]$e.Target) -ForegroundColor Gray
+    }
+    Write-Host '仅供人工判断，本工具不改写注册表、不删除任何项目。' -ForegroundColor DarkGray
+}
+
+function Invoke-FlowAssoc {
+    param($L)
+    $res = Get-AssocAudit
+    Show-AssocReport -Result $res
+    return $res
+}
 function Invoke-AllScans {
     param([hashtable]$L)
     $script:findings.Clear()
@@ -7488,7 +8034,7 @@ function Invoke-FlowScan {
     Invoke-AllScans -L $L
     Show-ScanSummary -L $L
     Save-ScanHistoryAndDiff -L $L
-    $html = Join-Path $PSScriptRoot ("wintrash-report_{0}.html" -f (Get-Date -Format 'yyyyMMdd_HHmm'))
+    $html = Join-Path (Get-WtDataDir) ("wintrash-report_{0}.html" -f (Get-Date -Format 'yyyyMMdd_HHmm'))
     Export-HtmlReport -Path $html
     Write-Host ''
     Write-Host ($L.ReportSaved -f $html) -ForegroundColor Green
@@ -7559,11 +8105,11 @@ function Invoke-FlowClean {
             $elevAnswer = Read-Host ($L.ElevateAsk -f $adminNeeded.Count, $selected.Count)
             if ($elevAnswer -match '^[yY]') {
                 # Lưu danh sách ID đã chọn -> cửa sổ admin quét lại và dọn đúng các mục này
-                $pendingDir = Join-Path $PSScriptRoot 'WinTrashBackups'
+                $pendingDir = Join-Path (Get-WtDataDir) 'WinTrashBackups'
                 if (-not (Test-Path -LiteralPath $pendingDir)) { New-Item -ItemType Directory -Path $pendingDir -Force | Out-Null }
                 $ids = @($selected | ForEach-Object { Get-FindingId $_ })
                 ConvertTo-Json $ids | Set-Content -LiteralPath (Join-Path $pendingDir 'pending-clean.json') -Encoding UTF8
-                $argStr = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Language {1} -Action clean-resume' -f $PSCommandPath, $script:Language
+                $argStr = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Language {1} -Action clean-resume -DataDir "{2}"' -f $PSCommandPath, $script:Language, (Get-WtDataDir)
                 Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argStr
                 Write-Host $L.ElevateLaunched -ForegroundColor Green
                 return
@@ -7580,7 +8126,7 @@ function Invoke-FlowClean {
 function Invoke-FlowCleanResume {
     # Chạy trong cửa sổ Administrator: đọc danh sách ID đã chọn, quét lại, dọn đúng các mục đó
     param([hashtable]$L)
-    $pendingFile = Join-Path $PSScriptRoot 'WinTrashBackups\pending-clean.json'
+    $pendingFile = Join-Path (Get-WtDataDir) 'WinTrashBackups\pending-clean.json'
     if (-not (Test-Path -LiteralPath $pendingFile)) { Write-Host $L.ResumeNothing -ForegroundColor Yellow; return }
     $ids = @(Get-Content -LiteralPath $pendingFile -Raw | ConvertFrom-Json)
     Remove-Item -LiteralPath $pendingFile -Force -ErrorAction SilentlyContinue
@@ -7745,7 +8291,7 @@ function Invoke-FlowAudit {
 function Invoke-FlowSnapshot {
     param([hashtable]$L)
     # [C4] 快照对比与回滚中心（CLI 等价入口，GUI 为主）
-    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    $snapRoot = Join-Path (Get-WtDataDir) 'WinTrashSnapshots'
     $snaps = @(Get-SnapshotList -Root $snapRoot)
     Write-Host ''
     Write-Host $L.SnapshotTitle -ForegroundColor Cyan
@@ -7777,7 +8323,7 @@ function Invoke-FlowSnapshot {
 
     Write-Host ''
     Write-Host ('  ' + [string]$L.SnapshotBatchTitle) -ForegroundColor Cyan
-    $batches = @(Get-BackupBatchInfo -Root (Join-Path $PSScriptRoot 'WinTrashBackups'))
+    $batches = @(Get-BackupBatchInfo -Root (Join-Path (Get-WtDataDir) 'WinTrashBackups'))
     if ($batches.Count -eq 0) {
         Write-Host ('    ' + [string]$L.SnapshotBatchEmpty) -ForegroundColor Yellow
         return
@@ -7799,7 +8345,7 @@ function Invoke-FlowSnapshot {
 
 function Invoke-FlowRestore {
     param([hashtable]$L)
-    $backupRoot = Join-Path $PSScriptRoot 'WinTrashBackups'
+    $backupRoot = Join-Path (Get-WtDataDir) 'WinTrashBackups'
     $backups = @(Get-ChildItem -LiteralPath $backupRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
     if ($backups.Count -eq 0) { Write-Host $L.RestoreNothing -ForegroundColor Yellow; return }
 
@@ -7978,7 +8524,7 @@ function Invoke-FlowDownloads {
     }
     if ($undoLog.Count -gt 0) {
         $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-        $logDir = Join-Path $PSScriptRoot 'DownloadsLogs'
+        $logDir = Join-Path (Get-WtDataDir) 'DownloadsLogs'
         if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
         $undoPath = Join-Path $logDir "Undo-Downloads_$timestamp.ps1"
         $undoLines = [System.Collections.Generic.List[string]]::new()
@@ -8904,9 +9450,9 @@ function Invoke-FlowExport {
     Invoke-AllScans -L $L
     Show-ScanSummary -L $L
     $stamp = Get-Date -Format "yyyyMMdd_HHmm"
-    $csv = Join-Path $PSScriptRoot ("wintrash-findings_{0}.csv" -f $stamp)
-    $json = Join-Path $PSScriptRoot ("wintrash-findings_{0}.json" -f $stamp)
-    $html = Join-Path $PSScriptRoot ("wintrash-report_{0}.html" -f $stamp)
+    $csv = Join-Path (Get-WtDataDir) ("wintrash-findings_{0}.csv" -f $stamp)
+    $json = Join-Path (Get-WtDataDir) ("wintrash-findings_{0}.json" -f $stamp)
+    $html = Join-Path (Get-WtDataDir) ("wintrash-report_{0}.html" -f $stamp)
     [void](Export-FindingsCsv -Path $csv)
     [void](Export-FindingsJson -Path $json)
     Export-HtmlReport -Path $html
@@ -9047,7 +9593,7 @@ function Show-ImpactPreview {
 # 设计稿：docs/gui-preview.html
 
 $script:GuiSelfPath = $PSCommandPath
-$script:GuiRoot = $PSScriptRoot
+$script:GuiRoot = Get-WtDataDir
 # [fix] 提权续扫缓存路径：UAC 提权（Start-Process -Verb RunAs）不会继承自定义环境变量，
 # 因此优先用命令行参数 -GuiCachePath 传入；环境变量 WINTRASH_GUI_CACHE 仅作兜底。
 $script:GuiCacheArg = ''
@@ -9196,6 +9742,9 @@ $script:GuiText = @{
         ExportHtmlBtn = '导出 HTML'
         ExportCsvBtn = '导出 CSV'
         ExportJsonBtn = '导出 JSON'
+        ExportDiagCard = '诊断包（反馈问题用）'
+        ExportDiagDesc = '打包版本、系统信息与最近日志，用户名已自动隐藏；不联网上传，附在 Issue 里方便排查。'
+        ExportDiagBtn = '生成诊断包'
         ExportDone = '已导出：{0}'
         ExportNoData = '还没有扫描结果，请先扫描。'
         NavSchedule = '自动扫描'
@@ -9415,6 +9964,13 @@ $script:GuiText = @{
         AppxNone = '未发现第三方包或孤儿目录。'
         AppxOrphanTitle = '孤儿包目录（仅核对，不删除）'
         AppxDisclaimer = '全程只读：不删除任何包或目录；.vhdx 仅提示（可能是 WSL 数据）。'
+        HealthAssocBtn = '字体与文件关联'
+        AssocTitle = '字体与文件关联（只读）'
+        AssocSummary = '发现 {0} 条提示，检查 {1:N1} 秒；仅供人工判断。'
+        AssocDisclaimer = '全程只读：不改写 UserChoice、不删除任何登记；找不到程序的关联仅作提醒。'
+        AssocRunning = '正在检查字体与文件关联…'
+        AssocNone = '没有发现失效的字体登记或文件关联。'
+        AssocTruncated = '下面是已找到的部分结果（达到上限或超时）。'
     }
     en = @{
         Title = 'WinTrash-CN — Windows leftover cleaner'
@@ -9509,6 +10065,9 @@ the impact will be summarized here."
         ExportHtmlBtn = 'Export HTML'
         ExportCsvBtn = 'Export CSV'
         ExportJsonBtn = 'Export JSON'
+        ExportDiagCard = 'Diagnostics bundle (for bug reports)'
+        ExportDiagDesc = 'Packs version, system info and recent logs with usernames redacted. Never uploaded; attach it to an issue.'
+        ExportDiagBtn = 'Create bundle'
         ExportDone = 'Exported: {0}'
         ExportNoData = 'No scan results yet. Scan first.'
         NavSchedule = 'Schedule'
@@ -9728,6 +10287,13 @@ Forced backup before deletion"
         AppxNone = 'No third-party packages or orphan directories found.'
         AppxOrphanTitle = 'Orphan package directories (inspect only, never deleted)'
         AppxDisclaimer = 'Strictly read-only: no packages or directories are deleted; .vhdx is hint only (may be WSL data).'
+        HealthAssocBtn = 'Fonts & File Associations'
+        AssocTitle = 'Fonts & File Associations (read-only)'
+        AssocSummary = '{0} hints found in {1:N1}s; for manual review only.'
+        AssocDisclaimer = 'Strictly read-only: UserChoice is never modified and nothing is deleted; broken associations are hints only.'
+        AssocRunning = 'Checking fonts and file associations...'
+        AssocNone = 'No broken font registrations or file associations found.'
+        AssocTruncated = 'Partial results shown (limit or time budget reached).'
     }
 }
 
@@ -9825,6 +10391,9 @@ $script:GuiText['ja'] = @{
     ExportHtmlBtn = 'HTML をエクスポート'
     ExportCsvBtn = 'CSV をエクスポート'
     ExportJsonBtn = 'JSON をエクスポート'
+    ExportDiagCard = '診断パック（不具合報告用）'
+    ExportDiagDesc = 'バージョン・システム情報・直近のログをユーザー名を伏せてまとめます。送信はされません。'
+    ExportDiagBtn = '診断パック作成'
     ExportDone = 'エクスポートしました: {0}'
     ExportNoData = 'スキャン結果がありません。先にスキャンしてください。'
         NavSchedule = '自動スキャン'
@@ -10044,6 +10613,13 @@ $script:GuiText['ja'] = @{
     AppxNone = 'サードパーティや孤児ディレクトリはありません。'
     AppxOrphanTitle = '孤児パッケージ ディレクトリ（確認のみ・削除なし）'
     AppxDisclaimer = '完全読み取り専用：削除しません。.vhdx は案内のみ（WSL データの可能性）。'
+    HealthAssocBtn = 'フォントとファイル関連付け'
+    AssocTitle = 'フォントとファイル関連付け（読み取り専用）'
+    AssocSummary = '{0} 件のヒント、所要 {1:N1} 秒。手動確認用です。'
+    AssocDisclaimer = '完全読み取り専用：UserChoice は書き換えず、削除もしません。'
+    AssocRunning = 'フォントと関連付けを確認中…'
+    AssocNone = '失効したフォント登録や関連付けは見つかりませんでした。'
+    AssocTruncated = '上限または時間制限に達したため、一部の結果のみ表示しています。'
 }
 
 $script:GuiText['ko'] = @{
@@ -10139,6 +10715,9 @@ $script:GuiText['ko'] = @{
     ExportHtmlBtn = 'HTML 내보내기'
     ExportCsvBtn = 'CSV 내보내기'
     ExportJsonBtn = 'JSON 내보내기'
+    ExportDiagCard = '진단 패키지(문제 신고용)'
+    ExportDiagDesc = '버전, 시스템 정보, 최근 로그를 사용자 이름을 숨겨 묶습니다. 업로드되지 않습니다.'
+    ExportDiagBtn = '진단 패키지 생성'
     ExportDone = '내보냈습니다: {0}'
     ExportNoData = '아직 검사 결과가 없습니다. 먼저 검사하세요.'
         NavSchedule = '자동 검사'
@@ -10358,6 +10937,13 @@ $script:GuiText['ko'] = @{
     AppxNone = '서드파티 패키지나 고아 디렉터리가 없습니다.'
     AppxOrphanTitle = '고아 패키지 디렉터리(확인만, 삭제 안 함)'
     AppxDisclaimer = '완전 읽기 전용: 삭제하지 않으며 .vhdx 는 안내만 합니다(WSL 데이터일 수 있음).'
+    HealthAssocBtn = '글꼴 및 파일 연결'
+    AssocTitle = '글꼴 및 파일 연결(읽기 전용)'
+    AssocSummary = '{0}건의 힌트, {1:N1}초 소요. 수동 확인용입니다.'
+    AssocDisclaimer = '완전 읽기 전용: UserChoice 를 수정하지 않으며 아무것도 삭제하지 않습니다.'
+    AssocRunning = '글꼴 및 파일 연결 확인 중…'
+    AssocNone = '깨진 글꼴 등록이나 파일 연결을 찾지 못했습니다.'
+    AssocTruncated = '상한 또는 시간 제한에 도달해 일부 결과만 표시합니다.'
 }
 
 $script:GuiText['zh-TW'] = @{
@@ -10453,6 +11039,9 @@ $script:GuiText['zh-TW'] = @{
     ExportHtmlBtn = '匯出 HTML'
     ExportCsvBtn = '匯出 CSV'
     ExportJsonBtn = '匯出 JSON'
+    ExportDiagCard = '診斷包（回報問題用）'
+    ExportDiagDesc = '打包版本、系統資訊與最近日誌，使用者名稱已自動隱藏；不會上傳，附在 Issue 裡方便排查。'
+    ExportDiagBtn = '產生診斷包'
     ExportDone = '已匯出：{0}'
     ExportNoData = '還沒有掃描結果，請先掃描。'
         NavSchedule = '自動掃描'
@@ -10672,6 +11261,13 @@ $script:GuiText['zh-TW'] = @{
     AppxNone = '未發現第三方套件或孤兒目錄。'
     AppxOrphanTitle = '孤兒套件目錄（僅核對，不刪除）'
     AppxDisclaimer = '全程唯讀：不刪除任何套件或目錄；.vhdx 僅提示（可能是 WSL 資料）。'
+    HealthAssocBtn = '字型與檔案關聯'
+    AssocTitle = '字型與檔案關聯（唯讀）'
+    AssocSummary = '發現 {0} 條提示，檢查 {1:N1} 秒；僅供人工判斷。'
+    AssocDisclaimer = '全程唯讀：不改寫 UserChoice、不刪除任何登錄；找不到程式的關聯僅作提醒。'
+    AssocRunning = '正在檢查字型與檔案關聯…'
+    AssocNone = '沒有發現失效的字型登錄或檔案關聯。'
+    AssocTruncated = '以下為已找到的部分結果（達到上限或逾時）。'
 }
 
 # [WinTrash-CN][B5] Tên danh mục quét hiển thị cho từng chuyên mục (mỗi ngôn ngữ một bảng)
@@ -10899,6 +11495,9 @@ $script:GuiText['vi'] = @{
     ExportHtmlBtn = 'Xuất HTML'
     ExportCsvBtn = 'Xuất CSV'
     ExportJsonBtn = 'Xuất JSON'
+    ExportDiagCard = 'Gói chẩn đoán (để báo lỗi)'
+    ExportDiagDesc = 'Gom phiên bản, thông tin hệ thống và nhật ký gần đây, đã ẩn tên người dùng. Không tải lên mạng.'
+    ExportDiagBtn = 'Tạo gói chẩn đoán'
     ExportDone = 'Đã xuất: {0}'
     ExportNoData = 'Chưa có kết quả quét. Hãy quét trước.'
         NavSchedule = 'Quét tự động'
@@ -11118,6 +11717,13 @@ Sao lưu trước khi xóa"
     AppxNone = 'Không có gói bên thứ ba hay thư mục mồ côi.'
     AppxOrphanTitle = 'Thư mục gói mồ côi (chỉ kiểm tra, không xóa)'
     AppxDisclaimer = 'Chỉ đọc tuyệt đối: không xóa gói hay thư mục; .vhdx chỉ gợi ý (có thể là dữ liệu WSL).'
+    HealthAssocBtn = 'Phông chữ & Liên kết tệp'
+    AssocTitle = 'Phông chữ & Liên kết tệp (chỉ đọc)'
+    AssocSummary = 'Tìm thấy {0} gợi ý trong {1:N1}s; chỉ để tham khảo.'
+    AssocDisclaimer = 'Chỉ đọc tuyệt đối: không sửa UserChoice, không xóa gì; liên kết hỏng chỉ là gợi ý.'
+    AssocRunning = 'Đang kiểm tra phông chữ và liên kết tệp...'
+    AssocNone = 'Không thấy đăng ký phông chữ hay liên kết tệp bị hỏng.'
+    AssocTruncated = 'Chỉ hiển thị một phần kết quả (đạt giới hạn hoặc hết thời gian).'
 }
 $script:GuiCats['vi'] = @{
     'Path' = 'Mục PATH'
@@ -11237,6 +11843,9 @@ $script:GuiText['ru'] = @{
     ExportHtmlBtn = 'Экспорт HTML'
     ExportCsvBtn = 'Экспорт CSV'
     ExportJsonBtn = 'Экспорт JSON'
+    ExportDiagCard = 'Диагностический пакет (для отчёта об ошибке)'
+    ExportDiagDesc = 'Версия, сведения о системе и последние журналы со скрытыми именами пользователей. Ничего не отправляется.'
+    ExportDiagBtn = 'Создать пакет'
     ExportDone = 'Экспортировано: {0}'
     ExportNoData = 'Результатов сканирования пока нет. Сначала выполните сканирование.'
         NavSchedule = 'Расписание'
@@ -11456,6 +12065,13 @@ $script:GuiText['ru'] = @{
     AppxNone = 'Сторонних пакетов и сирот не найдено.'
     AppxOrphanTitle = 'Осиротевшие каталоги пакетов (только просмотр)'
     AppxDisclaimer = 'Строго только чтение: ничего не удаляется; .vhdx — только подсказка (возможно, данные WSL).'
+    HealthAssocBtn = 'Шрифты и ассоциации'
+    AssocTitle = 'Шрифты и ассоциации файлов (только чтение)'
+    AssocSummary = 'Найдено {0} подсказок за {1:N1} с; только для ручной проверки.'
+    AssocDisclaimer = 'Строго только чтение: UserChoice не изменяется, ничего не удаляется.'
+    AssocRunning = 'Проверка шрифтов и ассоциаций...'
+    AssocNone = 'Не найдено битых регистраций шрифтов или ассоциаций.'
+    AssocTruncated = 'Показаны неполные результаты (достигнут предел или время).'
 }
 $script:GuiCats['ru'] = @{
     'Path' = 'Записи PATH'
@@ -11740,6 +12356,31 @@ try {
     })
 } catch {
     $Queue.Enqueue(@{ Type = 'appx-error'; Message = [string]$_.Exception.Message })
+}
+'@
+
+# [M5] 字体 / 文件关联只读审计后台 runspace（只读，不改写 UserChoice）
+$script:GuiAssocRunspaceScript = @'
+param($ScriptPath, $Queue)
+try {
+    . $ScriptPath
+    $r = Get-AssocAudit
+    $items = New-Object 'System.Collections.Generic.List[object]'
+    $perKind = @{}
+    foreach ($e in @($r.Entries)) {
+        $k = [string]$e.Kind
+        if (-not $perKind.ContainsKey($k)) { $perKind[$k] = 0 }
+        if ([int]$perKind[$k] -ge 12) { continue }
+        $perKind[$k] = [int]$perKind[$k] + 1
+        [void]$items.Add(@{ Kind = [string]$e.Kind; Title = [string]$e.Title; Target = [string]$e.Target; Detail = [string]$e.Detail })
+    }
+    $Queue.Enqueue(@{
+        Type = 'assoc-done'; Count = [int]$r.Count; Truncated = [bool]$r.Truncated
+        Elapsed = [double]$r.Elapsed; Entries = @($items.ToArray())
+        Scanned = $r.Scanned
+    })
+} catch {
+    $Queue.Enqueue(@{ Type = 'assoc-error'; Message = [string]$_.Exception.Message })
 }
 '@
 
@@ -12226,6 +12867,19 @@ $script:GuiXaml = @'
                 <Button x:Name="BtnExportJson" Grid.Column="1" Style="{StaticResource BtnStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/>
               </Grid>
             </Border>
+            <Border Background="#FFFFFF" BorderBrush="#E3E7EC" BorderThickness="1" CornerRadius="9" Padding="16,13" Margin="0,0,0,10">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock x:Name="TxtExportDiagCard" FontSize="14.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtExportDiagDesc" Foreground="#69727D" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button x:Name="BtnExportDiag" Grid.Column="1" Style="{StaticResource BtnStyle}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+              </Grid>
+            </Border>
           </StackPanel>
         </Grid>
         <Grid x:Name="ViewTasks" Visibility="Collapsed">
@@ -12334,6 +12988,7 @@ $script:GuiXaml = @'
             <Button x:Name="BtnHealthRescan" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
             <Button x:Name="BtnHealthAudit" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
             <Button x:Name="BtnHealthAppx" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
+            <Button x:Name="BtnHealthAssoc" Style="{StaticResource BtnStyle}" Margin="8,0,0,0"/>
           </StackPanel>
           <ScrollViewer Grid.Row="2" Margin="18,0,18,14" VerticalScrollBarVisibility="Auto">
             <StackPanel>
@@ -12350,6 +13005,12 @@ $script:GuiXaml = @'
                 <TextBlock x:Name="TxtAppxSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 <TextBlock x:Name="TxtAppxDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 <StackPanel x:Name="AppxList" Margin="0,8,0,0"/>
+              </StackPanel>
+              <StackPanel Margin="0,14,0,0">
+                <TextBlock x:Name="TxtAssocTitle" FontSize="14.5" FontWeight="SemiBold"/>
+                <TextBlock x:Name="TxtAssocSummary" Foreground="#69727D" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="TxtAssocDisclaimer" Foreground="#8A5308" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <StackPanel x:Name="AssocList" Margin="0,8,0,0"/>
               </StackPanel>
             </StackPanel>
           </ScrollViewer>
@@ -14414,6 +15075,55 @@ function Update-GuiAppxPanel {
     }
 }
 
+# ── [M5] 字体 / 文件关联只读审计 ──
+function Start-GuiAssocJob {
+    if ($null -ne $script:GuiAssocJob -or $null -ne $script:GuiJob) { return }
+    $T = $script:GuiTextCur
+    $refs = $script:GuiRefs
+    if ($null -ne $refs -and $null -ne $refs['TxtAssocSummary']) { $refs['TxtAssocSummary'].Text = [string]$T.AssocRunning }
+    $script:GuiAssocResult = $null
+    $job = Start-GuiBackground -ScriptText $script:GuiAssocRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiQueue)
+    $job.Type = 'assoc'
+    $script:GuiAssocJob = $job
+    Update-GuiAssocPanel
+}
+
+function Update-GuiAssocPanel {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    if ($null -ne $refs['BtnHealthAssoc']) { $refs['BtnHealthAssoc'].IsEnabled = ($null -eq $script:GuiAssocJob -and $null -eq $script:GuiJob) }
+    $panel = $refs['AssocList']
+    if ($null -eq $panel) { return }
+    $panel.Children.Clear()
+    $res = $script:GuiAssocResult
+    if ($null -ne $script:GuiAssocJob -or $null -eq $res) { return }
+    $refs['TxtAssocSummary'].Text = ([string]$T.AssocSummary -f [int]$res.Count, [double]$res.Elapsed)
+    if ([int]$res.Count -eq 0) {
+        [void]$panel.Children.Add((New-GuiText -Text ([string]$T.AssocNone) -Size 12.5 -Color '#69727D'))
+        return
+    }
+    $shown = 0
+    foreach ($e in @($res.Entries)) {
+        if ($shown -ge 40) { break }
+        $card = New-Object System.Windows.Controls.Border
+        $card.Background = New-GuiBrush '#FFFFFF'
+        $card.BorderBrush = New-GuiBrush '#E3E7EC'
+        $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.CornerRadius = [System.Windows.CornerRadius]::new(8)
+        $card.Padding = [System.Windows.Thickness]::new(12, 9, 12, 9)
+        $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 6)
+        $sp = New-Object System.Windows.Controls.StackPanel
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Title) -Size 12.5 -Weight 'SemiBold'))
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Target) -Size 11.5 -Color '#46525E' -Top 2 -Font (Get-GuiFontStack -Kind 'mono')))
+        [void]$sp.Children.Add((New-GuiText -Text ([string]$e.Detail) -Size 11.5 -Color '#69727D' -Top 2))
+        $card.Child = $sp
+        [void]$panel.Children.Add($card)
+        $shown++
+    }
+    if ([bool]$res.Truncated) { [void]$panel.Children.Add((New-GuiText -Text ([string]$T.AssocTruncated) -Size 11.5 -Color '#8A5308' -Top 4)) }
+}
+
 # ── [M9] 体检页顶部评分卡 + 扣分明细 + 最近 12 次趋势 + 战报 ──
 function Update-GuiHealthScore {
     $refs = $script:GuiRefs
@@ -15178,6 +15888,7 @@ function Confirm-GuiClean {
             $argList = @()
             if ((Split-Path $exe -Leaf) -match '^pwsh') { $argList += '-STA' }
             $argList += @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script:GuiSelfPath + '"'), '-Action', 'gui', '-Language', $script:GuiLang)
+            $argList += @('-DataDir', ('"' + $script:GuiRoot + '"'))
             if ($cacheFile) { $argList += @('-GuiCachePath', ('"' + $cacheFile + '"')) }
             Start-Process -FilePath $exe -Verb RunAs -ArgumentList $argList | Out-Null
             Show-GuiToast ($T.ElevateAsk -f $adminSel.Count) 4
@@ -15249,6 +15960,15 @@ function Invoke-GuiExport {
         if ($path) { Show-GuiToast ($T.ExportDone -f $path) 4 }
     } catch {
         Show-GuiToast ($T.ErrorToast -f $_.Exception.Message) 5
+    }
+}
+
+function Invoke-GuiDiagnose {
+    try {
+        $pkg = New-WtDiagnosePackage -Root $script:GuiRoot -OutputDir $script:GuiRoot
+        Show-GuiToast ($script:GuiTextCur.ExportDone -f $pkg.ZipPath) 5
+    } catch {
+        Show-GuiToast ($script:GuiTextCur.ErrorToast -f $_.Exception.Message) 5
     }
 }
 
@@ -15606,6 +16326,8 @@ function Show-GuiWindowOnce {
     $script:GuiConfirmItems = $null
     $script:GuiAppxJob = $null
     $script:GuiAppxResult = $null
+    $script:GuiAssocJob = $null
+    $script:GuiAssocResult = $null
     $script:GuiSearch = ''
     $script:GuiView = 'scan'
     $script:GuiScanElapsed = 0.0
@@ -15645,6 +16367,7 @@ function Show-GuiWindowOnce {
         'ViewHealth', 'TxtHealthTitle', 'TxtHealthTag', 'TxtHealthIntro', 'BtnHealthRun', 'BtnHealthRescan', 'BtnHealthAudit', 'BtnHealthAppx', 'HealthScoreCard', 'HealthList',
         'TxtAuditTitle', 'TxtAuditSummary', 'TxtAuditDisclaimer', 'AuditList',
         'TxtAppxTitle', 'TxtAppxSummary', 'TxtAppxDisclaimer', 'AppxList',
+        'BtnHealthAssoc', 'TxtAssocTitle', 'TxtAssocSummary', 'TxtAssocDisclaimer', 'AssocList',
         'ViewSpace', 'TxtSpaceTitle', 'TxtSpaceIntro', 'BtnSpaceRun', 'BtnSpaceClean', 'BtnSpaceSelectAll', 'BtnSpaceSelectNone', 'TxtSpaceChkHint',
         'TxtSpaceSummary', 'TxtSpaceCatTitle', 'SpaceCatList', 'TxtSpaceTopTitle', 'SpaceTopList', 'TxtSpaceDisclaimer',
         'NavSnapshots', 'ViewSnapshot', 'TxtSnapTitle', 'TxtSnapTag', 'TxtSnapIntro', 'TxtSnapDiffTitle', 'TxtSnapDiff',
@@ -15657,7 +16380,7 @@ function Show-GuiWindowOnce {
         'RuleVendorList', 'TxtRuleFieldId', 'TxtRuleVendorId', 'TxtRuleFieldDisplay', 'TxtRuleDisplay', 'TxtRuleFieldPatterns', 'TxtRulePatterns',
         'TxtRuleFieldFolders', 'TxtRuleFolders', 'TxtRuleFieldRegKeys', 'TxtRuleRegKeys', 'BtnRuleNewVendor', 'BtnRuleCloneVendor', 'BtnRuleDeleteVendor',
         'BtnRuleToggleVendor', 'BtnRuleRestore', 'BtnRuleAddRow', 'BtnRuleDelRow', 'RuleGrid', 'TxtRuleTestOut',
-        'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson',
+        'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson', 'TxtExportDiagCard', 'TxtExportDiagDesc', 'BtnExportDiag',
         'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'TxtDisabled',
         'ImpactPanel', 'ImpactCol', 'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
         'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
@@ -15723,6 +16446,9 @@ function Show-GuiWindowOnce {
     $refs['TxtExportJsonCard'].Text = $T.ExportJsonCard
     $refs['TxtExportJsonDesc'].Text = $T.ExportJsonDesc
     $refs['BtnExportJson'].Content = $T.ExportJsonBtn
+    $refs['TxtExportDiagCard'].Text = $T.ExportDiagCard
+    $refs['TxtExportDiagDesc'].Text = $T.ExportDiagDesc
+    $refs['BtnExportDiag'].Content = $T.ExportDiagBtn
     $refs['TxtSettingsTitle'].Text = $T.SettingsTitle
     $refs['TxtSettingsSub'].Text = ($T.SettingsSub -f [string]$script:WinTrashVersion)
     $refs['TxtLangLabel'].Text = $T.LangLabel
@@ -15764,6 +16490,10 @@ function Show-GuiWindowOnce {
     $refs['TxtAppxTitle'].Text = [string]$T.AppxTitle
     $refs['TxtAppxSummary'].Text = [string]$T.AppxRunning
     $refs['TxtAppxDisclaimer'].Text = [string]$Lg0.AppxDisclaimer
+    $refs['BtnHealthAssoc'].Content = [string]$T.HealthAssocBtn
+    $refs['TxtAssocTitle'].Text = [string]$T.AssocTitle
+    $refs['TxtAssocSummary'].Text = [string]$T.AssocRunning
+    $refs['TxtAssocDisclaimer'].Text = [string]$T.AssocDisclaimer
     # [M1] 空间分析视图
     $refs['TxtSpaceTitle'].Text = [string]$T.SpaceTitle
     $refs['TxtSpaceIntro'].Text = [string]$T.SpaceIntro
@@ -15859,6 +16589,7 @@ function Show-GuiWindowOnce {
     $refs['BtnExportHtml2'].Add_Click({ Invoke-GuiExport -Kind 'html' })
     $refs['BtnExportCsv'].Add_Click({ Invoke-GuiExport -Kind 'csv' })
     $refs['BtnExportJson'].Add_Click({ Invoke-GuiExport -Kind 'json' })
+    $refs['BtnExportDiag'].Add_Click({ Invoke-GuiDiagnose })
     $refs['BtnClean'].Add_Click({ Show-GuiConfirm })
     $refs['BtnImpactClean'].Add_Click({
         if ([string]$script:GuiView -eq 'space') { Invoke-GuiSpaceClean } else { Show-GuiConfirm }
@@ -15888,6 +16619,7 @@ function Show-GuiWindowOnce {
     $refs['BtnHealthRescan'].Add_Click({ Invoke-GuiHealthRescan })
     $refs['BtnHealthAudit'].Add_Click({ Start-GuiAuditJob })
     $refs['BtnHealthAppx'].Add_Click({ Start-GuiAppxJob })
+    $refs['BtnHealthAssoc'].Add_Click({ Start-GuiAssocJob })
     $refs['BtnSpaceRun'].Add_Click({ Start-GuiSpaceJob })
     $refs['BtnSpaceClean'].Add_Click({ Invoke-GuiSpaceClean })
     $refs['BtnSpaceSelectAll'].Add_Click({ Set-GuiSpaceSelectionAll })
@@ -16196,6 +16928,14 @@ function Update-GuiQueue {
             if ($script:GuiAppxJob) { Stop-GuiJob -Job $script:GuiAppxJob; $script:GuiAppxJob = $null }
             Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
             Update-GuiAppxPanel
+        } elseif ($type -eq 'assoc-done') {
+            if ($script:GuiAssocJob) { Stop-GuiJob -Job $script:GuiAssocJob; $script:GuiAssocJob = $null }
+            $script:GuiAssocResult = $ev
+            Update-GuiAssocPanel
+        } elseif ($type -eq 'assoc-error') {
+            if ($script:GuiAssocJob) { Stop-GuiJob -Job $script:GuiAssocJob; $script:GuiAssocJob = $null }
+            Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
+            Update-GuiAssocPanel
         } elseif ($type -eq 'backup-op-progress') {
             $refs['TxtBusyLog'].Text = [string]$ev.Text
         } elseif ($type -eq 'backup-op-done') {
@@ -16316,7 +17056,7 @@ function Invoke-FlowQuietScan {
 # 安全底线：计划任务永远只跑 -Action scan（只读），绝不接 clean；
 #           /TR 由本脚本生成，用户在界面上无法改成删除动作。
 
-$script:scheduleFile = Join-Path $PSScriptRoot 'wintrash.schedule.json'
+$script:scheduleFile = Join-Path (Get-WtDataDir) 'wintrash.schedule.json'
 
 function Get-ScheduleDefaults {
     return @{
@@ -16654,6 +17394,9 @@ function Invoke-OneAction {
         'audit'            { Invoke-FlowAudit -L $L }
         'space'            { Invoke-FlowSpace -L $L }
         'appx'             { Invoke-FlowAppx -L $L }
+        'assoc'            { [void](Invoke-FlowAssoc -L $L) }
+        'rules'            { [void](Invoke-FlowVendorRules -L $L) }
+        'diagnose'         { [void](Invoke-FlowDiagnose -L $L) }
     }
 }
 
@@ -16773,6 +17516,9 @@ while ($true) {
     $menuItems.Add(@{ Key = 'ignore-manage'; Label = $L.MenuIgnore })
     $menuItems.Add(@{ Key = 'space';         Label = $L.MenuSpace })
     $menuItems.Add(@{ Key = 'appx';          Label = $L.MenuAppx })
+    $menuItems.Add(@{ Key = 'assoc';         Label = $L.MenuAssoc })
+    $menuItems.Add(@{ Key = 'rules';         Label = $L.MenuRulesCheck })
+    $menuItems.Add(@{ Key = 'diagnose';      Label = $L.MenuDiagnose })
     if ($Role -eq 'Developer') {
         $menuItems.Add(@{ Key = 'devscan';          Label = $L.MenuDevScan })
         $menuItems.Add(@{ Key = 'install-devradar'; Label = $L.MenuRadar })

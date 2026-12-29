@@ -102,9 +102,9 @@ function Invoke-FlowExport {
     Invoke-AllScans -L $L
     Show-ScanSummary -L $L
     $stamp = Get-Date -Format "yyyyMMdd_HHmm"
-    $csv = Join-Path $PSScriptRoot ("wintrash-findings_{0}.csv" -f $stamp)
-    $json = Join-Path $PSScriptRoot ("wintrash-findings_{0}.json" -f $stamp)
-    $html = Join-Path $PSScriptRoot ("wintrash-report_{0}.html" -f $stamp)
+    $csv = Join-Path (Get-WtDataDir) ("wintrash-findings_{0}.csv" -f $stamp)
+    $json = Join-Path (Get-WtDataDir) ("wintrash-findings_{0}.json" -f $stamp)
+    $html = Join-Path (Get-WtDataDir) ("wintrash-report_{0}.html" -f $stamp)
     [void](Export-FindingsCsv -Path $csv)
     [void](Export-FindingsJson -Path $json)
     Export-HtmlReport -Path $html

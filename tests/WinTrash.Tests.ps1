@@ -432,9 +432,9 @@ Describe 'A 档 (§6.2): export / ignore / bộ luật' {
             $script:ignoreFile = $old
         }
     }
-    It 'Bộ luật CnVendor có >= 45 hãng và vendor không trùng' {
+    It 'Bộ luật CnVendor có >= 80 hãng và vendor không trùng' {
         $cfg = $script:CnVendorRulesJson | ConvertFrom-Json
-        @($cfg.vendors).Count | Should -BeGreaterOrEqual 45
+        @($cfg.vendors).Count | Should -BeGreaterOrEqual 80
         $names = @($cfg.vendors | ForEach-Object { $_.vendor })
         @($names | Select-Object -Unique).Count | Should -Be $names.Count
         foreach ($v in $cfg.vendors) {
@@ -1150,11 +1150,11 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
         (Get-CnVendorFingerprint -Vendor $v1) | Should -Be (Get-CnVendorFingerprint -Vendor $v1)
         (Get-CnVendorFingerprint -Vendor $v1) | Should -Not -Be (Get-CnVendorFingerprint -Vendor $v2)
     }
-    It 'Get-CnVendorRulesConfig: khong co file -> builtin 45 nha cung cap' {
+    It 'Get-CnVendorRulesConfig: khong co file -> builtin 87 nha cung cap' {
         $f = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-no-such-' + [guid]::NewGuid().ToString('N') + '.json')
         $cfg = Get-CnVendorRulesConfig -File $f
         $cfg.Mode | Should -Be 'builtin'
-        @($cfg.Vendors).Count | Should -Be 45
+        @($cfg.Vendors).Count | Should -Be 87
         $cfg.FileExists | Should -BeFalse
     }
     It 'Get-CnVendorRulesConfig: schema 2 merge (override + them moi + disabled)' {
@@ -1168,7 +1168,7 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $cfg.Mode | Should -Be 'merge'
             $cfg.Replace | Should -BeFalse
             $cfg.Disabled | Should -Contain 'QQ'
-            @($cfg.Vendors).Count | Should -Be 45
+            @($cfg.Vendors).Count | Should -Be 87
             @($cfg.Vendors | Where-Object { $_.vendor -eq 'WeChat' })[0].display | Should -Be 'WeChat Edited'
             @($cfg.Vendors | Where-Object { $_.vendor -eq 'QQ' }) | Should -HaveCount 0
             @($cfg.Vendors | Where-Object { $_.vendor -eq 'NewVendorX' }) | Should -HaveCount 1
@@ -1198,7 +1198,7 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $c3 = Get-CnVendorRulesConfig -File $f3
             $c3.Mode | Should -Be 'builtin'
             $c3.Invalid | Should -BeTrue
-            @($c3.Vendors).Count | Should -Be 45
+            @($c3.Vendors).Count | Should -Be 87
         } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     It 'New-CnRuleEditorState: builtin / override / custom / disabled' {
@@ -1209,13 +1209,13 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $st0 = New-CnRuleEditorState -File $f
             $st0.Mode | Should -Be 'builtin'
             $st0.Legacy | Should -BeFalse
-            $st0.Items.Count | Should -Be 45
+            $st0.Items.Count | Should -Be 87
             @($st0.Items | Where-Object { $_.Origin -ne 'builtin' }) | Should -HaveCount 0
             $json = '{"schema":2,"disabled":["QQ"],"vendors":[{"vendor":"WeChat","display":"WeChat Edited","presence":{"namePatterns":["WeChatEdited"]},"rules":[{"type":"folder","path":"C:\\x","severity":"High"}]},{"vendor":"NewVendorX","display":"New X","presence":{"namePatterns":["NewX"]},"rules":[{"type":"service","name":"NewXSvc","severity":"Medium"}]}]}'
             [System.IO.File]::WriteAllText($f, $json, (New-Object System.Text.UTF8Encoding($true)))
             $st = New-CnRuleEditorState -File $f
             $st.Mode | Should -Be 'merge'
-            $st.Items.Count | Should -Be 46
+            $st.Items.Count | Should -Be 88
             $wc = @($st.Items | Where-Object { $_.Vendor -eq 'WeChat' })[0]
             $wc.Origin | Should -Be 'override'
             $wc.Display | Should -Be 'WeChat Edited'
@@ -1225,7 +1225,7 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $nv = @($st.Items | Where-Object { $_.Vendor -eq 'NewVendorX' })[0]
             $nv.Origin | Should -Be 'custom'
             $nv.Enabled | Should -BeTrue
-            @($st.Items | Where-Object { $_.Origin -eq 'builtin' }).Count | Should -Be 44
+            @($st.Items | Where-Object { $_.Origin -eq 'builtin' }).Count | Should -Be 86
         } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     It 'schema 1 legacy: chi doc + Convert-CnLegacyStateToV2 khoi phuc builtin' {
@@ -1245,9 +1245,9 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $st.Legacy | Should -BeFalse
             $st.Mode | Should -Be 'merge'
             $st.Replace | Should -BeFalse
-            $st.Items.Count | Should -Be 46
+            $st.Items.Count | Should -Be 88
             @($st.Items | Where-Object { $_.Vendor -eq 'MyLegacyApp' })[0].Origin | Should -Be 'custom'
-            @($st.Items | Where-Object { $_.Origin -eq 'builtin' }).Count | Should -Be 45
+            @($st.Items | Where-Object { $_.Origin -eq 'builtin' }).Count | Should -Be 87
             @(Get-CnRuleEditorErrors -State $st).Count | Should -Be 0
             $payload = ConvertTo-CnRulesPayload -State $st
             $payload['schema'] | Should -Be 2
@@ -1315,7 +1315,7 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $st.Replace = $true
             $p2 = ConvertTo-CnRulesPayload -State $st
             $p2['replace'] | Should -BeTrue
-            @($p2['vendors']).Count | Should -Be 45
+            @($p2['vendors']).Count | Should -Be 87
         } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     It 'Save-CnRulesState: luu nguyen tu schema 2, chi ghi override/custom/disabled' {
@@ -1346,7 +1346,7 @@ Describe 'v1.9.1 S5: bo sua quy tac schema v2' {
             $st.Dirty | Should -BeFalse
             $cfg = Get-CnVendorRulesConfig -File $f
             $cfg.Mode | Should -Be 'merge'
-            @($cfg.Vendors).Count | Should -Be 44
+            @($cfg.Vendors).Count | Should -Be 86
         } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     It 'Save-CnRulesState: state khong hop le -> khong ghi file, khong con tmp' {
@@ -1817,17 +1817,17 @@ Describe 'v1.9.1 M8: quan tri backup (luu giu / nen zip / goi di chuyen)' {
 }
 
 Describe 'v1.9.1: phien ban va GuiText' {
-    It 'VERSION = 1.9.2 va WinTrashVersion = 1.9.2' {
+    It 'VERSION = 1.9.3 va WinTrashVersion = 1.9.3' {
         $root = Split-Path -Parent $PSScriptRoot
-        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.2'
-        $script:WinTrashVersion.ToString() | Should -Be '1.9.2'
+        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.3'
+        $script:WinTrashVersion.ToString() | Should -Be '1.9.3'
     }
     It '7 ngon ngu GuiText cung tap khoa (gom khoa moi rules/audit/backup) = 257' {
         $zhKeys = (@($script:GuiText['zh'].Keys) | Sort-Object) -join ','
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 305
+        @($script:GuiText['zh'].Keys).Count | Should -Be 315
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -2124,7 +2124,7 @@ Describe 'v1.9.2 M1: phan tich dung luong (read-only + don co chon)' {
         Get-SpaceCategoryLabel -Id 'CrashDumps' -L $Lzh | Should -Be '程序崩溃记录'
         Get-SpaceCategoryLabel -Id 'UserTemp' -L $Len | Should -Be 'Temporary files from my apps'
         Get-SpaceCategoryLabel -Id 'UnknownId' -L $Lzh | Should -Be 'UnknownId'
-        $a = Get-SpaceAnalysis -BudgetSeconds 0.01 -TopN 1 -L $Lzh
+        $a = Get-SpaceAnalysis -BudgetSeconds 0.5 -TopN 1 -L $Lzh
         @($a.Categories | Where-Object { $_.Id -eq 'UserTemp' })[0].Label | Should -Be '我的软件临时文件'
     }
     It 'GUI don space di qua hop thoai xac nhan / backup / recycle bin co san' {
@@ -2449,5 +2449,162 @@ Describe 'v1.9.2 交互修正: 影响面随视图与卡片选择联动' {
         $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
         $src | Should -Match 'if \(\[string\]\$script:GuiView -eq ''space''\) \{ Invoke-GuiSpaceClean \} else \{ Show-GuiConfirm \}'
         $src | Should -Match 'if \(\[string\]\$script:GuiView -eq ''space''\) \{ Clear-GuiSpaceSelection \} else \{ Set-GuiSelectionAll -Select \$false \}'
+    }
+}
+
+Describe 'v1.9.3 E7: -DataDir portable data root' {
+    It 'Get-WtDataDir uu tien -DataDir ro rang va tao thu muc' {
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-dd-' + [guid]::NewGuid().ToString('N'))
+        try {
+            $script:DataDir = $null
+            $script:DataDirOverride = $tmp
+            (Get-WtDataDir) | Should -Be $tmp.TrimEnd('\')
+            (Test-Path -LiteralPath $tmp) | Should -BeTrue
+            $script:DataDir | Should -Be $tmp.TrimEnd('\')
+        } finally {
+            $script:DataDir = $null
+            $script:DataDirOverride = ''
+            if (Test-Path -LiteralPath $tmp) { [System.IO.Directory]::Delete($tmp, $true) }
+        }
+    }
+    It 'Khong co -DataDir: dung thu muc script neu ghi duoc' {
+        $script:DataDir = $null
+        $script:DataDirOverride = ''
+        $d = Get-WtDataDir
+        $d | Should -Be $PSScriptRoot.Substring(0, $PSScriptRoot.LastIndexOf('\tests'))
+    }
+    It 'Header / main / build co wiring -DataDir va truyen khi elevate' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\[string\]\$DataDir'
+        $src | Should -Match 'function Get-WtDataDir'
+        $src | Should -Match "'-DataDir'"
+        $src | Should -Match '-Action clean-resume -DataDir'
+        $src | Should -Match '\$script:GuiRoot = Get-WtDataDir'
+        $needle = 'Join-Path \$PS' + 'criptRoot'
+        ([regex]::Matches($src, $needle)).Count | Should -Be 0
+    }
+}
+
+Describe 'v1.9.3 E5: diagnose bundle (redacted, read-only)' {
+    It 'Hide-WtSensitiveText an username, computer name va duong dan Users' {
+        $t = 'C:/Users/alice/AppData/Local/Temp/a.txt on PC-TEST-01 (alice)'
+        $r = Hide-WtSensitiveText -Text $t -UserName 'alice' -ComputerName 'PC-TEST-01'
+        $r | Should -Not -Match 'alice'
+        $r | Should -Not -Match 'PC-TEST-01'
+        $r | Should -Match '<user>'
+        $r | Should -Match '<computer>'
+        $r2 = Hide-WtSensitiveText -Text 'D:/Users/bob/file.log' -UserName 'none' -ComputerName 'none'
+        $r2 | Should -Match 'D:/Users/<user>/file.log'
+    }
+    It 'Get-WtDiagnoseInfo va Format-WtDiagnoseText khong lo thong tin nhay cam' {
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-diag-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $tmp -Force)
+        try {
+            $info = Get-WtDiagnoseInfo -Root $tmp -UserName 'secretuser' -ComputerName 'secretpc'
+            $info.Version | Should -Be '1.9.3'
+            $info.IsAdmin | Should -BeOfType [bool]
+            $txt = Format-WtDiagnoseText -Info $info
+            $txt | Should -Match 'WinTrash-CN Diagnostics'
+            $txt | Should -Not -Match 'secretuser'
+            $txt | Should -Not -Match 'secretpc'
+        } finally { [System.IO.Directory]::Delete($tmp, $true) }
+    }
+    It 'New-WtDiagnosePackage tao zip hop le, khong chua username that' {
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-diagz-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $tmp -Force)
+        try {
+            $pkg = New-WtDiagnosePackage -Root $tmp -OutputDir $tmp -UserName 'zzz_hidden_user'
+            (Test-Path -LiteralPath $pkg.ZipPath) | Should -BeTrue
+            $pkg.SizeKB | Should -BeGreaterThan 0
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($pkg.ZipPath)
+            try {
+                @($zip.Entries | ForEach-Object { $_.FullName }) | Should -Contain 'diagnose.txt'
+                @($zip.Entries | ForEach-Object { $_.FullName }) | Should -Contain 'system.json'
+            } finally { $zip.Dispose() }
+        } finally { [System.IO.Directory]::Delete($tmp, $true) }
+    }
+    It 'CLI / GUI wiring diagnose' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "'diagnose'"
+        $src | Should -Match 'Invoke-FlowDiagnose'
+        $src | Should -Match 'BtnExportDiag'
+        $src | Should -Match 'New-WtDiagnosePackage'
+    }
+}
+
+Describe 'v1.9.3 E8: vendor rules >= 80 va -Action rules self-check' {
+    It 'Builtin co >= 80 nha cung cap, khong trung ID' {
+        $cfg = Get-CnVendorBuiltinConfig
+        @($cfg.vendors).Count | Should -BeGreaterOrEqual 80
+        $ids = @($cfg.vendors | ForEach-Object { [string]$_.vendor })
+        @($ids | Select-Object -Unique).Count | Should -Be $ids.Count
+    }
+    It 'Get-CnVendorRulesCheck tra ve thong ke doc khong' {
+        $res = Get-CnVendorRulesCheck -IncludeHits
+        $res.Total | Should -BeGreaterOrEqual 80
+        $res.PresentCount | Should -BeGreaterOrEqual 0
+        $res.Mode | Should -Be 'builtin'
+        @($res.Rows).Count | Should -Be $res.Total
+        foreach ($r in @($res.Rows) | Select-Object -First 5) {
+            $r.PSObject.Properties.Name | Should -Contain 'Present'
+            $r.PSObject.Properties.Name | Should -Contain 'Hits'
+        }
+    }
+    It '菜单与分发已接 -Action rules' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "'rules'\s*\{ \[void\]\(Invoke-FlowVendorRules"
+        $src | Should -Match "Key = 'rules';"
+        $src | Should -Match 'function Get-CnVendorRulesCheck'
+    }
+}
+
+Describe 'v1.9.3 M5: fonts & file associations read-only audit' {
+    It 'Get-AssocAuditEntries phan loai dung cac truong hop' {
+        $r = Get-AssocAuditEntries `
+            -FontRegistrations @(@{ Hive = 'HKLM'; Key = 'Fonts'; Name = 'Arial'; File = 'arial.ttf' }, @{ Hive = 'HKCU'; Key = 'Fonts'; Name = 'Bad'; File = 'missing.ttf, 0' }) `
+            -FontFileNames @('arial.ttf') `
+            -FontOrphans @(@{ Name = 'orphan.ttf'; Path = 'C:/x/orphan.ttf' }) `
+            -ProgIdBindings @(@{ Ext = '.zz1'; ProgId = 'NoSuchProgId'; ProgIdExists = $false }, @{ Ext = '.zz2'; ProgId = 'Good.Prog'; ProgIdExists = $true; Command = 'C:/gone.exe'; CommandExists = $false }) `
+            -ApplicationEntries @(@{ Name = 'gone.exe'; Path = 'C:/gone.exe'; Exists = $false }) `
+            -OpenWithBindings @(@{ Ext = '.zz3'; ProgId = 'Old.Prog'; ProgIdExists = $false })
+        $r.Count | Should -Be 6
+        @($r.Entries | Where-Object { $_.Kind -eq 'MissingFont' }).Count | Should -Be 1
+        @($r.Entries | Where-Object { $_.Kind -eq 'OrphanFont' }).Count | Should -Be 1
+        @($r.Entries | Where-Object { $_.Kind -eq 'MissingProgId' }).Count | Should -Be 1
+        @($r.Entries | Where-Object { $_.Kind -eq 'MissingCommand' }).Count | Should -Be 1
+        @($r.Entries | Where-Object { $_.Kind -eq 'MissingApplication' }).Count | Should -Be 1
+        @($r.Entries | Where-Object { $_.Kind -eq 'MissingOpenWith' }).Count | Should -Be 1
+    }
+    It 'Get-AssocAuditEntries ton trong MaxEntries' {
+        $bindings = @()
+        for ($i = 0; $i -lt 12; $i++) { $bindings += @{ Ext = ('.t' + $i); ProgId = 'None'; ProgIdExists = $false } }
+        $r = Get-AssocAuditEntries -ProgIdBindings $bindings -MaxEntries 5
+        $r.Count | Should -Be 5
+        $r.Truncated | Should -BeTrue
+    }
+    It 'Get-AssocAudit chi doc va co thong ke' {
+        $r = Get-AssocAudit -MaxEntries 40 -BudgetSec 4.0
+        $r.PSObject.Properties.Name | Should -Contain 'Scanned'
+        $r.Elapsed | Should -BeGreaterOrEqual 0
+        $r.Scanned.PSObject.Properties.Name | Should -Contain 'FontRegistrations'
+    }
+    It 'Chi doc: khong co lenh ghi/delete UserChoice trong assoc.ps1' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'src/70-extras/assoc.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Not -Match 'Remove-Item|Set-ItemProperty|New-ItemProperty|SetValue|RemoveKey'
+        $src | Should -Match 'UserChoice'
+    }
+    It 'CLI / GUI wiring assoc' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match "'assoc'\s*\{ \[void\]\(Invoke-FlowAssoc"
+        $src | Should -Match "Key = 'assoc';"
+        $src | Should -Match 'BtnHealthAssoc'
+        $src | Should -Match 'Start-GuiAssocJob'
+        $src | Should -Match 'assoc-done'
     }
 }

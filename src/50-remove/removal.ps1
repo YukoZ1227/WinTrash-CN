@@ -4,10 +4,10 @@ function Remove-SelectedFindings {
     param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
     Add-Type -AssemblyName Microsoft.VisualBasic
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $backupDir = Join-Path $PSScriptRoot "WinTrashBackups\$timestamp"
+    $backupDir = Join-Path (Get-WtDataDir) "WinTrashBackups\$timestamp"
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
     # [C4] Ghi snapshot 'truoc khi don' (chi doc, khong duoc lam that bai)
-    $snapRoot = Join-Path $PSScriptRoot 'WinTrashSnapshots'
+    $snapRoot = Join-Path (Get-WtDataDir) 'WinTrashSnapshots'
     try {
         [void](Save-SnapshotState -Root $snapRoot -Label 'pre-clean' -Items @($Selected) -Note $timestamp)
     } catch { }

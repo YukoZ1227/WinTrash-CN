@@ -2,6 +2,39 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.9.3] - 2026-12-29
+
+主题「易用与覆盖」：**E7 `-DataDir` 便携数据目录**、**E5 脱敏诊断包**、**E8 厂商规则扩充至 87 家与 `-Action rules` 自检**、**M5 字体 / 文件关联只读审计**。默认全量扫描仍只跑原有 22 个模块，耗时与 v1.9.1 持平；新模块按需、只读、不联网、不改写 `UserChoice`。
+
+### 新增
+
+- **E7 `-DataDir` 便携数据目录（`src/00-header.ps1`）**
+  - 新增 `Get-WtDataDir` 统一解析数据根目录：显式 `-DataDir` > 脚本同目录（可写探针检测）> `%LOCALAPPDATA%\WinTrash-CN` 自动回退；解决脚本放在 `Program Files` 等只读位置时报写入失败的问题。
+  - 备份、快照、报告、扫描历史、诊断包、忽略列表、自定义规则、计划任务配置与 GUI 偏好全部跟随数据目录；GUI 与控制台两处 UAC 提权均把 `-DataDir` 传给管理员进程，避免提权后数据目录不一致。
+- **E5 `-Action diagnose` 脱敏诊断包（`src/70-extras/diagnose.ps1`）**
+  - 新增 `Hide-WtSensitiveText` / `Get-WtDiagnoseInfo` / `Format-WtDiagnoseText` / `New-WtDiagnosePackage` / `Invoke-FlowDiagnose`：收集版本、系统、权限、语言、配置存在性、备份 / 快照 / 历史数量与最近 3 批 `cleanup.log` 尾部，打 zip（`diagnose.txt` + `system.json`）。
+  - 用户名、计算机名与 `C:\Users\<用户名>`（含正斜杠形式）自动替换为 `<user>` / `<computer>`；不联网、不上传、不含扫描结果。GUI「报告与导出」页新增「生成诊断包」卡片。
+- **E8 规则扩充 45 → 87 家 + 自检（`src/40-scan/CnVendor.ps1`）**
+  - 按设计文档候选清单新增 42 家厂商：抖音、快手、小红书、爱奇艺、优酷、芒果 TV、酷狗、酷我、咪咕音乐、讯飞 / 微信输入法、鲁大师、驱动人生、联想 / 华为 / 荣耀电脑管家、WeGame、UU 加速器、天翼云盘、115、腾讯 / 金山文档、思源笔记、贝锐蒲公英、AnyDesk、RustDesk、TeamViewer、Zoom、喜马拉雅、QQ 影音、格式工厂、万兴、福昕、米哈游、京东、拼多多、Steam / Epic 等。
+  - 新增 `Get-CnVendorRulesCheck` / `Show-CnVendorRulesCheck` / `Invoke-FlowVendorRules` 与 CLI `-Action rules`（只读）：列出全部厂商、在场判定、规则数与命中数，不写扫描历史与 HTML 报告。
+- **M5 字体 / 文件关联只读审计（`src/70-extras/assoc.ps1`）**
+  - 独立按需模块，不进 `$scanModules`；新增 `Get-AssocAuditEntries`（纯函数）、`Get-AssocAudit`、`Show-AssocReport`、`Invoke-FlowAssoc` 与 CLI `-Action assoc`。
+  - 检查 4 类残留：缺失字体文件的登记、用户字体目录孤儿字体、`.ext` 默认 ProgID / 打开命令指向丢失程序、`HKCR\Applications` 与 `OpenWithProgids` 失效登记；5 秒预算 + 200 条上限。
+  - **全程只读**：不改写 `UserChoice`（带 Hash 校验）、不删除任何登记；GUI「一键体检」页新增「字体与文件关联」按钮与只读结果面板（按类别均衡展示）。
+
+### 变更
+
+- 版本号升至 1.9.3（`VERSION`、`src/00-header.ps1`）；`ValidateSet` 增 `assoc` / `rules` / `diagnose`，`main.ps1` 分发与控制台菜单同步；`build/manifest.json` 新增 `src/70-extras/diagnose.ps1` 与 `src/70-extras/assoc.ps1`。
+- 7 语言文案同步：i18n +3 键（菜单）、GuiText +10 键（诊断包卡片 + 字体与文件关联面板），7 语言键集一致（GuiText 315、i18n 290）。
+- 测试新增 15 条 v1.9.3 回归；放宽 v1.9.2 空间分析本地化测试中过紧的 `0.01s` 预算至 `0.5s`，避免负载波动导致偶发失败。
+
+### 验证
+
+- 单测：minipester `total=250 passed=250 failed=0`（原有 235 + v1.9.3 新增 15）。
+- 合并产物 `WinTrash.ps1` AST 0 错误；XAML XML 合法；197 个引用控件齐全；7 语言键集一致。
+- CLI 冒烟：`-Action diagnose`（生成脱敏 zip）、`-Action assoc`（本机 816 字体登记 / 859 扩展名 / 1.12 s）、`-Action rules`（87 家自检）与 `-DataDir` 均正常。
+- 未验证：真实桌面 GUI 逐项点击与 UAC 提权后的后台任务、exe 重新打包；git 提交 / 打 tag / 上传由用户手动完成。
+
 ## [1.9.2] - 2026-12-25
 
 战略投入三项：**M1 C 盘空间分析**、**M3 UWP / Appx 孤儿目录审计**、**M9 体检评分与趋势**。三项均按需触发，默认全量扫描仍只跑原有 22 个模块，耗时与 v1.9.1 持平；新模块只读统计或必须走既有人工确认 / 备份 / 回收站流程，不联网、不一键全清、不自动删除启动项或 Appx 包。M11 扫描并行化顺延。
