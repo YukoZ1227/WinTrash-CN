@@ -1817,10 +1817,10 @@ Describe 'v1.9.1 M8: quan tri backup (luu giu / nen zip / goi di chuyen)' {
 }
 
 Describe 'v1.9.1: phien ban va GuiText' {
-    It 'VERSION = 1.9.3 va WinTrashVersion = 1.9.3' {
+    It 'VERSION = 1.9.4 va WinTrashVersion = 1.9.4' {
         $root = Split-Path -Parent $PSScriptRoot
-        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.3'
-        $script:WinTrashVersion.ToString() | Should -Be '1.9.3'
+        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.4'
+        $script:WinTrashVersion.ToString() | Should -Be '1.9.4'
     }
     It '7 ngon ngu GuiText cung tap khoa (gom khoa moi rules/audit/backup) = 257' {
         $zhKeys = (@($script:GuiText['zh'].Keys) | Sort-Object) -join ','
@@ -2502,7 +2502,7 @@ Describe 'v1.9.3 E5: diagnose bundle (redacted, read-only)' {
         [void](New-Item -ItemType Directory -Path $tmp -Force)
         try {
             $info = Get-WtDiagnoseInfo -Root $tmp -UserName 'secretuser' -ComputerName 'secretpc'
-            $info.Version | Should -Be '1.9.3'
+            $info.Version | Should -Be '1.9.4'
             $info.IsAdmin | Should -BeOfType [bool]
             $txt = Format-WtDiagnoseText -Info $info
             $txt | Should -Match 'WinTrash-CN Diagnostics'
@@ -2606,5 +2606,154 @@ Describe 'v1.9.3 M5: fonts & file associations read-only audit' {
         $src | Should -Match 'BtnHealthAssoc'
         $src | Should -Match 'Start-GuiAssocJob'
         $src | Should -Match 'assoc-done'
+    }
+}
+
+Describe 'v1.9.4 E6: -FailOn / -Threshold exit code' {
+    It 'Test-QuietFailArgs chan cac to hop hop le' {
+        (Test-QuietFailArgs -FailOn high -Threshold 1).Valid | Should -BeTrue
+        (Test-QuietFailArgs -FailOn medium -Threshold 5).Valid | Should -BeTrue
+        (Test-QuietFailArgs -FailOn any).Valid | Should -BeTrue
+        (Test-QuietFailArgs -FailOn score -Threshold 90).Valid | Should -BeTrue
+        (Test-QuietFailArgs -FailOn score -Threshold 0).Valid | Should -BeFalse
+        (Test-QuietFailArgs -FailOn score -Threshold 101).Valid | Should -BeFalse
+        (Test-QuietFailArgs -FailOn high -Threshold 0).Valid | Should -BeFalse
+        (Test-QuietFailArgs -FailOn high -Threshold 'abc').Valid | Should -BeFalse
+        (Test-QuietFailArgs -FailOn unknown).Valid | Should -BeFalse
+    }
+    It 'Get-QuietThreshold mac dinh: 1 (count) / 90 (score)' {
+        Get-QuietThreshold -FailOn high | Should -Be 1
+        Get-QuietThreshold -FailOn medium | Should -Be 1
+        Get-QuietThreshold -FailOn any | Should -Be 1
+        Get-QuietThreshold -FailOn score | Should -Be 90
+        Get-QuietThreshold -FailOn score -Threshold 75 | Should -Be 75
+    }
+    It 'Get-QuietFailCode tra 0/1/2 dung cac che do' {
+        $items = @(
+            [pscustomobject]@{ Severity = 'High';   Category = 'X'; Name = 'a'; SizeMB = 0; RemoveKind = 'None' }
+            [pscustomobject]@{ Severity = 'Medium'; Category = 'X'; Name = 'b'; SizeMB = 0; RemoveKind = 'None' }
+            [pscustomobject]@{ Severity = 'Info';   Category = 'X'; Name = 'c'; SizeMB = 0; RemoveKind = 'None' }
+        )
+        Get-QuietFailCode -Findings $items -FailOn high -Threshold 1 | Should -Be 1
+        Get-QuietFailCode -Findings $items -FailOn high -Threshold 2 | Should -Be 0
+        Get-QuietFailCode -Findings $items -FailOn medium -Threshold 2 | Should -Be 1
+        Get-QuietFailCode -Findings $items -FailOn medium -Threshold 3 | Should -Be 0
+        Get-QuietFailCode -Findings $items -FailOn any -Threshold 3 | Should -Be 1
+        Get-QuietFailCode -Findings $items -FailOn any -Threshold 4 | Should -Be 0
+        Get-QuietFailCode -Findings $items -FailOn score -Threshold 100 | Should -Be 1
+        Get-QuietFailCode -Findings $items -FailOn score -Threshold 50 | Should -Be 0
+        Get-QuietFailCode -Findings $items -FailOn high -ScanErrorCount 1 | Should -Be 2
+        Get-QuietFailCode -Findings $items -FailOn bogus | Should -Be 2
+    }
+    It 'Header / main / quiet wiring (-FailOn -Threshold exit 2)' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\[string\]\$FailOn = ''high'''
+        $src | Should -Match 'Test-QuietFailArgs -FailOn'
+        $src | Should -Match 'exit 2'
+        $src | Should -Match 'Get-QuietFailCode -Findings'
+    }
+}
+
+Describe 'v1.9.4 M11: bounded parallel scan' {
+    It 'Get-WtScanModuleGroups phan 22 module thanh 2 nhom, khong trung' {
+        $g = Get-WtScanModuleGroups
+        $par = @($g.Parallel)
+        $ser = @($g.Serial)
+        ($par.Count + $ser.Count) | Should -Be 22
+        ($par.Count + $ser.Count) | Should -Be @($scanModules).Count
+        $names = @($par | ForEach-Object { [string]$_.Name }) + @($ser | ForEach-Object { [string]$_.Name })
+        @($names | Select-Object -Unique).Count | Should -Be 22
+        foreach ($n in @('Services', 'Tasks', 'Firewall', 'Defender', 'Docker', 'WSL', 'CnVendor')) {
+            $ser.Name | Should -Contain $n
+        }
+    }
+    It 'Get-WtParallelWorkerCount gioi han 2-4 va -NoParallel ve 1' {
+        Get-WtParallelWorkerCount -ParallelModules 15 | Should -BeGreaterOrEqual 2
+        ((Get-WtParallelWorkerCount -ParallelModules 15) -le 4) | Should -BeTrue
+        Get-WtParallelWorkerCount -ParallelModules 15 -NoParallel $true | Should -Be 1
+        Get-WtParallelWorkerCount -ParallelModules 15 -MaxWorkers 1 | Should -Be 1
+        Get-WtParallelWorkerCount -ParallelModules 1 | Should -Be 1
+    }
+    It 'Worker runspace co findings rieng va main thread merge' {
+        $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
+        $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        $src | Should -Match '\[switch\]\$NoParallel'
+        $src | Should -Match 'System\.Collections\.Concurrent\.ConcurrentQueue'
+        $src | Should -Match 'CreateRunspacePool'
+        $src | Should -Match 'Findings = @\(\$script:findings'
+        $src | Should -Match 'Where-Object \{ \$null -ne \$_ \}'
+        $src | Should -Match 'Invoke-SerialScanModule'
+    }
+}
+
+Describe 'v1.9.4 M6: rollback loop closure' {
+    It 'Get-WtServiceStartArg anh xa StartMode sang sc.exe' {
+        Get-WtServiceStartArg -StartMode 'Auto' | Should -Be 'auto'
+        Get-WtServiceStartArg -StartMode 'Manual' | Should -Be 'demand'
+        Get-WtServiceStartArg -StartMode 'Disabled' | Should -Be 'disabled'
+        Get-WtServiceStartArg -StartMode 'Boot' | Should -Be 'boot'
+        Get-WtServiceStartArg -StartMode 'System' | Should -Be 'system'
+    }
+    It 'Get-WtFirewallRebuildParams bo qua wildcard va Program/Service xung dot' {
+        $p = Get-WtFirewallRebuildParams -Rule ([pscustomobject]@{
+            Name = 'TestRule'; Direction = 'Inbound'; Action = 'Allow'; Enabled = 'True'
+            Protocol = 'Any'; LocalPort = '*'; RemotePort = '8080'
+            Profile = 'Domain,Private,Public'; Program = 'C:\gone.exe'; ServiceName = ''
+        })
+        $p.Name | Should -Be 'TestRule'
+        $p.Enabled | Should -Be 'True'
+        $p.RemotePort | Should -Be '8080'
+        $p.ContainsKey('Protocol') | Should -BeFalse
+        $p.ContainsKey('LocalPort') | Should -BeFalse
+        $p.Program | Should -Be 'C:\gone.exe'
+        $p.Profile.Count | Should -Be 3
+        $p2 = Get-WtFirewallRebuildParams -Rule ([pscustomobject]@{
+            Name = 'SvcRule'; Program = 'C:\gone.exe'; ServiceName = 'MySvc'
+        })
+        $p2.ContainsKey('Program') | Should -BeFalse
+        $p2.Service | Should -Be 'MySvc'
+    }
+    It 'Get-WtEnvVarRestorePlan loc Path, trung va scope sai' {
+        $plan = @(Get-WtEnvVarRestorePlan -Entries @(
+            [pscustomobject]@{ Scope = 'Machine'; Name = 'Path'; Value = 'C:\Windows'; Kind = 'ExpandString' }
+            [pscustomobject]@{ Scope = 'User'; Name = 'WT_TEST_VAR'; Value = 'C:\gone'; Kind = 'ExpandString' }
+            [pscustomobject]@{ Scope = 'User'; Name = 'wt_test_var'; Value = 'D:\dup'; Kind = 'ExpandString' }
+            [pscustomobject]@{ Scope = 'Other'; Name = 'WT_BAD'; Value = 'X'; Kind = 'String' }
+        ))
+        $plan.Count | Should -Be 1
+        $plan[0].Scope | Should -Be 'User'
+        $plan[0].Name | Should -Be 'WT_TEST_VAR'
+        $plan[0].Kind | Should -Be 'ExpandString'
+    }
+    It 'Write/Get-WtBackupManifest doc chinh xac' {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('wt-m6-' + [Guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        try {
+            Write-WtBackupManifest -Dir $dir -Name 'env_manifest.json' -Items @(
+                @{ Scope = 'User'; Name = 'WT_DEMO'; Value = 'C:\gone'; Kind = 'ExpandString' }
+            ) | Should -BeTrue
+            $rows = @(Get-WtBackupManifest -Dir $dir -Name 'env_manifest.json')
+            $rows.Count | Should -Be 1
+            $rows[0].Name | Should -Be 'WT_DEMO'
+            @(Get-WtBackupManifest -Dir $dir -Name 'missing.json').Count | Should -Be 0
+        } finally {
+            try { [System.IO.Directory]::Delete($dir, $true) } catch { }
+        }
+    }
+    It 'CLI / GUI / removal deu dung rollback core' {
+        $root = Split-Path -Parent $PSScriptRoot
+        foreach ($rel in @('src/70-extras/snapshot.ps1', 'src/60-flows/flows.ps1', 'src/70-extras/gui.ps1')) {
+            $s = [System.IO.File]::ReadAllText((Join-Path $root $rel), [System.Text.Encoding]::UTF8)
+            $s | Should -Match 'Invoke-WtBackupRollbackCore'
+        }
+        $rem = [System.IO.File]::ReadAllText((Join-Path $root 'src/50-remove/removal.ps1'), [System.Text.Encoding]::UTF8)
+        $rem | Should -Match 'services_manifest\.json'
+        $rem | Should -Match 'firewall_rules\.json'
+        $rem | Should -Match 'env_manifest\.json'
+        $rb = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/rollback.ps1'), [System.Text.Encoding]::UTF8)
+        $rb | Should -Match 'New-NetFirewallRule'
+        $rb | Should -Match 'sc\.exe create'
+        $rb | Should -Not -Match 'Start-Service\s+'
     }
 }

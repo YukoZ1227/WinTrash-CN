@@ -48,6 +48,18 @@
     Chỉ dùng cùng -Action scan: chế độ im lặng [B6]. Không in gì ra console,
     chỉ trả về đúng một JSON (stdout) để CI / script tiêu thụ. Chỉ đọc, không xóa gì.
 
+.PARAMETER FailOn
+    [E6] 扫描退出码判定依据（配合 -Action scan / -Quiet）：high（高危项数，默认）|
+    medium（高危+中危项数）| any（全部发现项数）| score（健康评分低于阈值）。
+    0 = 未超阈值，1 = 超阈值，2 = 参数或扫描错误。只读，不清理任何内容。
+
+.PARAMETER Threshold
+    [E6] -FailOn 的阈值：high / medium / any 默认为 1（达到即返回 1）；
+    score 模式默认 90（评分低于该值返回 1），可传 1-100。
+
+.PARAMETER NoParallel
+    [M11] 关闭受限并行扫描，回退为全串行（默认开启 2-4 路并发，仅纯文件/注册表模块）。
+
 .PARAMETER NoGui
     Không mở GUI: quay lại menu console (mặc định chạy không có -Action sẽ mở GUI).
 
@@ -93,9 +105,12 @@ param(
     [switch]$ScanOtherUsers,
     [switch]$RestorePoint,
     [switch]$NoGui,
+    [switch]$NoParallel,
     [string]$GuiCachePath,
     [string]$Name,
-    [string]$DataDir
+    [string]$DataDir,
+    [string]$FailOn = 'high',
+    [object]$Threshold = $null
 )
 
 $ErrorActionPreference = 'Continue'
@@ -104,12 +119,18 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.3'
+$script:WinTrashVersion = [version]'1.9.4'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 $script:DataDirOverride = if ($PSBoundParameters.ContainsKey('DataDir')) { [string]$DataDir } else { '' }
 $script:DataDir = $null
+# [E6] 退出码 / [M11] 并行开关
+$script:FailOn = [string]$FailOn
+$script:Threshold = $Threshold
+$script:NoParallel = [bool]$NoParallel
+$script:ScanExitCode = 0
+$script:ScanErrors = [System.Collections.Generic.List[string]]::new()
 
 function Get-WtDataDir {
     # [E7] 统一数据根目录：显式 -DataDir > 脚本同目录（可写）> %LOCALAPPDATA%\WinTrash-CN
@@ -5479,6 +5500,12 @@ function Remove-SelectedFindings {
     $ok = 0; $fail = 0
     $isAdmin = Test-IsAdmin
     $pathChanges = @{}   # gom các PathEntry theo scope để xử lý 1 lần
+    # [M6] 结构化备份清单：服务配置 / 防火墙规则 / PATH 之外环境变量
+    $backupExtras = @{
+        Services = [System.Collections.Generic.List[object]]::new()
+        Firewall = [System.Collections.Generic.List[object]]::new()
+        EnvVars  = [System.Collections.Generic.List[object]]::new()
+    }
 
     $idx = 0
     $total = $Selected.Count
@@ -5558,6 +5585,15 @@ function Remove-SelectedFindings {
                     # Value đã biến mất (bản chiếu WOW64 / đã dọn trước đó) = mục tiêu đạt được -> OK
                     $existing = Get-ItemProperty -Path $f.RemoveData.PSPath -Name $f.RemoveData.Value -ErrorAction SilentlyContinue
                     if ($null -ne $existing) {
+                        if ([string]$f.Category -eq 'EnvVars') {
+                            $hive = if ([string]$f.RemoveData.PSPath -like 'HKLM:\*') { 'HKLM' } else { 'HKCU' }
+                            $scope = if ($hive -eq 'HKLM') { 'Machine' } else { 'User' }
+                            $rawVal = Get-RawRegValue -Hive $hive -SubKey ($f.RemoveData.PSPath -replace '^HK(LM|CU):\\', '') -ValueName ([string]$f.RemoveData.Value)
+                            [void]$backupExtras.EnvVars.Add(@{
+                                Scope = $scope; Name = [string]$f.RemoveData.Value
+                                Value = [string]$rawVal; Kind = 'ExpandString'
+                            })
+                        }
                         $regExe = ConvertTo-RegExePath -PSPath $f.RemoveData.PSPath
                         $safe = ($f.Name -replace '[^\w\.-]', '_')
                         & reg.exe export $regExe (Join-Path $backupDir "regval_$idx`_$safe.reg") 2>$null /y | Out-Null
@@ -5618,6 +5654,21 @@ function Remove-SelectedFindings {
                 }
                 'Service' {
                     & reg.exe export ("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\" + $f.RemoveData.Name) (Join-Path $backupDir "service_$($f.RemoveData.Name).reg") /y | Out-Null
+                    # [M6] 记录启动类型 / 可执行路径 / 依赖，供回滚按配置还原（不自动拉起服务）
+                    try {
+                        $svcInfo = Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f (([string]$f.RemoveData.Name) -replace "'", "''")) -ErrorAction Stop
+                        if ($svcInfo) {
+                            [void]$backupExtras.Services.Add(@{
+                                Name = [string]$svcInfo.Name
+                                DisplayName = [string]$svcInfo.DisplayName
+                                Description = [string]$svcInfo.Description
+                                StartMode = [string]$svcInfo.StartMode
+                                PathName = [string]$svcInfo.PathName
+                                StartName = [string]$svcInfo.StartName
+                                Dependencies = @($svcInfo.Dependencies)
+                            })
+                        }
+                    } catch { }
                     Stop-Service -Name $f.RemoveData.Name -Force -ErrorAction SilentlyContinue
                     & sc.exe delete $f.RemoveData.Name | Out-Null
                     if ($LASTEXITCODE -ne 0) { throw "sc delete 错误码 $LASTEXITCODE（需要管理员权限？）" }
@@ -5635,9 +5686,35 @@ function Remove-SelectedFindings {
                     }
                 }
                 'Firewall' {
-                    Get-NetFirewallRule -Name $f.RemoveData.RuleName -ErrorAction Stop |
-                        Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
-                    Remove-NetFirewallRule -Name $f.RemoveData.RuleName -ErrorAction Stop
+                    $ruleName = [string]$f.RemoveData.RuleName
+                    $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop
+                    $rule | Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
+                    # [M6] 结构化导出全部回建所需字段，供 New-NetFirewallRule 还原
+                    try {
+                        $appFilter = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
+                        $portFilter = $rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+                        $addrFilter = $rule | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue
+                        [void]$backupExtras.Firewall.Add(@{
+                            Name = [string]$rule.Name
+                            DisplayName = [string]$rule.DisplayName
+                            Description = [string]$rule.Description
+                            Direction = [string]$rule.Direction
+                            Action = [string]$rule.Action
+                            Enabled = [string]$rule.Enabled
+                            Protocol = [string]$portFilter.Protocol
+                            LocalPort = [string]$portFilter.LocalPort
+                            RemotePort = [string]$portFilter.RemotePort
+                            LocalAddress = [string]$addrFilter.LocalAddress
+                            RemoteAddress = [string]$addrFilter.RemoteAddress
+                            Program = [string]$appFilter.Program
+                            Profile = [string]$rule.Profile
+                            Group = [string]$rule.Group
+                            ServiceName = [string]$rule.ServiceName
+                            InterfaceType = [string]$rule.InterfaceType
+                            EdgeTraversalPolicy = [string]$rule.EdgeTraversalPolicy
+                        })
+                    } catch { }
+                    Remove-NetFirewallRule -Name $ruleName -ErrorAction Stop
                 }
                 'DefenderPath' {
                     if (-not $isAdmin) { throw 'Cần Administrator' }
@@ -5700,6 +5777,16 @@ function Remove-SelectedFindings {
         }
     }
 
+    # [M6] 写结构化备份清单（仅当本批次确有对应类型改动）
+    foreach ($extra in @(
+        @{ Name = 'services_manifest.json'; Items = $backupExtras.Services.ToArray() },
+        @{ Name = 'firewall_rules.json';     Items = $backupExtras.Firewall.ToArray() },
+        @{ Name = 'env_manifest.json';       Items = $backupExtras.EnvVars.ToArray() }
+    )) {
+        if ($extra.Items.Count -gt 0) {
+            [void](Write-WtBackupManifest -Dir $backupDir -Name $extra.Name -Items $extra.Items)
+        }
+    }
     Set-Content -LiteralPath (Join-Path $backupDir 'cleanup.log') -Value $log -Encoding UTF8
     # [C4] Ghi snapshot 'sau khi don' de doi chieu
     try {
@@ -5713,27 +5800,30 @@ function Remove-SelectedFindings {
 
 # ════════════════════════ FLOWS ════════════════════════
 
+# [M11] Serial = $true 表示模块依赖 WMI / 服务 / 系统级查询，必须串行执行；
+# 其余纯文件 / 注册表模块在 2-4 路并发 runspace 中执行，各自写本 runspace 的
+# $script:findings，主线程合并结果（-NoParallel 可整体回退串行）。
 $scanModules = @(
     @{ Name = 'Path';      Fn = { Invoke-ScanPath } },
     @{ Name = 'EnvVars';   Fn = { Invoke-ScanEnvVars } },
     @{ Name = 'Folders';   Fn = { Invoke-ScanFolders } },
-    @{ Name = 'Services';  Fn = { Invoke-ScanServices } },
+    @{ Name = 'Services';  Fn = { Invoke-ScanServices }; Serial = $true },
     @{ Name = 'Startup';   Fn = { Invoke-ScanStartup } },
-    @{ Name = 'Tasks';     Fn = { Invoke-ScanTasks } },
+    @{ Name = 'Tasks';     Fn = { Invoke-ScanTasks }; Serial = $true },
     @{ Name = 'Uninstall'; Fn = { Invoke-ScanUninstall } },
     @{ Name = 'AppPaths';  Fn = { Invoke-ScanAppPaths } },
     @{ Name = 'Shortcuts'; Fn = { Invoke-ScanShortcuts } },
-    @{ Name = 'Firewall';  Fn = { Invoke-ScanFirewall } },
-    @{ Name = 'Defender';  Fn = { Invoke-ScanDefender }; AdminExtra = $true },
+    @{ Name = 'Firewall';  Fn = { Invoke-ScanFirewall }; Serial = $true },
+    @{ Name = 'Defender';  Fn = { Invoke-ScanDefender }; AdminExtra = $true; Serial = $true },
     @{ Name = 'Certs';     Fn = { Invoke-ScanCerts } },
     @{ Name = 'IFEO';      Fn = { Invoke-ScanIFEO }; AdminExtra = $true },
     @{ Name = 'NativeMsg'; Fn = { Invoke-ScanNativeMsg } },
     @{ Name = 'Protocols'; Fn = { Invoke-ScanProtocols } },
     @{ Name = 'VendorReg'; Fn = { Invoke-ScanVendorReg } },
-    @{ Name = 'Docker';    Fn = { Invoke-ScanDocker } },
-    @{ Name = 'WSL';       Fn = { Invoke-ScanWSL } },
+    @{ Name = 'Docker';    Fn = { Invoke-ScanDocker }; Serial = $true },
+    @{ Name = 'WSL';       Fn = { Invoke-ScanWSL }; Serial = $true },
     @{ Name = 'BrowserExt'; Fn = { Invoke-ScanBrowserExt } },
-    @{ Name = 'CnVendor';  Fn = { Invoke-ScanCnVendor } },
+    @{ Name = 'CnVendor';  Fn = { Invoke-ScanCnVendor }; Serial = $true },
     @{ Name = 'ShellExt';  Fn = { Invoke-ScanShellExt } },
     @{ Name = 'NetConfig'; Fn = { Invoke-ScanNetConfig } }
 )
@@ -5902,12 +5992,215 @@ function Get-BackupBatchInfo {
 }
 
 function Invoke-BatchRollback {
-    # 整批回滚：把一个备份目录里的注册表 / 计划任务 / PATH 全部还原
+    # 整批回滚：统一委托给 [M6] 回滚核心（注册表 / 计划任务 / PATH / 环境变量 / 服务 / 防火墙）
+    param([string]$Dir, [scriptblock]$Progress = $null)
+    return Invoke-WtBackupRollbackCore -Dir $Dir -Progress $Progress
+}
+# ════════════════════════ [M6] 回滚闭环补全 ════════════════════════
+# 备份目录除了 .reg / .xml / PATH_*.txt 外，另存结构化清单：
+#   services_manifest.json  服务启动类型 / 可执行路径 / 依赖（回滚不自动拉起服务）
+#   firewall_rules.json     防火墙规则完整字段（回滚用 New-NetFirewallRule 回建）
+#   env_manifest.json       PATH 之外的环境变量条目（回滚按条目写回）
+# 旧备份目录没有这些清单时，仍按原逻辑回滚（.reg / 计划任务 / PATH），完全兼容。
+
+function Write-WtBackupManifest {
+    param([string]$Dir, [string]$Name, [object[]]$Items)
+    if ([string]::IsNullOrWhiteSpace($Dir) -or [string]::IsNullOrWhiteSpace($Name)) { return $false }
+    if ($null -eq $Items -or $Items.Count -eq 0) { return $false }
+    try {
+        $json = @($Items) | ConvertTo-Json -Depth 5
+        [System.IO.File]::WriteAllText((Join-Path $Dir $Name), $json, (New-Object System.Text.UTF8Encoding($false)))
+        return $true
+    } catch { return $false }
+}
+
+function Get-WtBackupManifest {
+    param([string]$Dir, [string]$Name)
+    $path = Join-Path $Dir $Name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    try {
+        $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -eq $raw) { return @() }
+        return @($raw | ForEach-Object { $_ })
+    } catch { return @() }
+}
+
+function Get-WtServiceStartArg {
+    # Win32_Service.StartMode -> sc.exe start= 参数
+    param([string]$StartMode)
+    switch (([string]$StartMode).ToLowerInvariant()) {
+        'auto'    { return 'auto' }
+        'manual'  { return 'demand' }
+        'disabled' { return 'disabled' }
+        'boot'    { return 'boot' }
+        'system'  { return 'system' }
+        default   { return 'demand' }
+    }
+}
+
+function Get-WtFirewallRebuildParams {
+    # 把 firewall_rules.json 的一条记录映射成 New-NetFirewallRule 的 splat 参数。
+    # 只保留非空字段；Profile / InterfaceType 拆成数组；Program 与 ServiceName 互斥。
+    param([object]$Rule)
+    if ($null -eq $Rule) { return @{} }
+    $p = @{}
+    $textFields = @{
+        Name = 'Name'; DisplayName = 'DisplayName'; Description = 'Description'
+        Direction = 'Direction'; Action = 'Action'; Protocol = 'Protocol'
+        LocalPort = 'LocalPort'; RemotePort = 'RemotePort'
+        LocalAddress = 'LocalAddress'; RemoteAddress = 'RemoteAddress'
+        Program = 'Program'; Group = 'Group'; EdgeTraversalPolicy = 'EdgeTraversalPolicy'
+    }
+    foreach ($k in $textFields.Keys) {
+        $v = [string]$Rule.($textFields[$k])
+        if (-not [string]::IsNullOrWhiteSpace($v) -and $v -ne 'Any' -and $v -ne '*') {
+            # Protocol=Any / Port=Any 属于通配值，不传可让 New-NetFirewallRule 采用默认 Any
+            if ($k -eq 'Protocol' -and $v -eq 'Any') { continue }
+            if (($k -eq 'LocalPort' -or $k -eq 'RemotePort' -or $k -eq 'LocalAddress' -or $k -eq 'RemoteAddress') -and $v -eq '*') { continue }
+            if ($k -eq 'Program' -and (-not [string]::IsNullOrWhiteSpace([string]$Rule.ServiceName))) { continue }
+            $p[$k] = $v
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$Rule.ServiceName)) { $p['Service'] = [string]$Rule.ServiceName }
+    $en = [string]$Rule.Enabled
+    if ($en -match '^(True|1|Enabled)$') { $p['Enabled'] = 'True' }
+    elseif ($en -match '^(False|0|Disabled)$') { $p['Enabled'] = 'False' }
+    foreach ($multi in @('Profile', 'InterfaceType')) {
+        $v = [string]$Rule.$multi
+        if ([string]::IsNullOrWhiteSpace($v) -or $v -eq 'Any') { continue }
+        $parts = @($v -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'Any' })
+        if ($parts.Count -gt 0) { $p[$multi] = $parts }
+    }
+    return $p
+}
+
+function Get-WtEnvVarRestorePlan {
+    # PATH 之外环境变量按条目还原；Path 交给 PATH_*.txt 整串还原，避免互相覆盖
+    param([object[]]$Entries)
+    $plan = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($e in @($Entries)) {
+        if ($null -eq $e) { continue }
+        $scope = [string]$e.Scope
+        $name = [string]$e.Name
+        if ($scope -notin @('Machine', 'User')) { continue }
+        if ([string]::IsNullOrWhiteSpace($name) -or $name -ieq 'Path') { continue }
+        $key = $scope + '|' + $name.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        [void]$plan.Add([pscustomobject]@{
+            Scope = $scope
+            Name  = $name
+            Value = [string]$e.Value
+            Kind  = if ([string]$e.Kind -eq 'String') { 'String' } else { 'ExpandString' }
+        })
+    }
+    return $plan.ToArray()
+}
+
+function Restore-WtEnvVarEntries {
+    param([string]$Dir, [scriptblock]$Progress = $null)
+    $ok = 0; $fail = 0
+    $entries = Get-WtEnvVarRestorePlan -Entries (Get-WtBackupManifest -Dir $Dir -Name 'env_manifest.json')
+    foreach ($e in $entries) {
+        try {
+            $subKey = if ($e.Scope -eq 'Machine') { 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'Environment' }
+            $root = if ($e.Scope -eq 'Machine') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+            $key = $root.OpenSubKey($subKey, $true)
+            if ($null -eq $key) { throw 'env key missing' }
+            try {
+                $kind = if ($e.Kind -eq 'String') { [Microsoft.Win32.RegistryValueKind]::String } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+                $key.SetValue($e.Name, $e.Value, $kind)
+            } finally { $key.Close() }
+            $ok++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   env ' + $e.Scope + ': ' + $e.Name) } }
+        } catch {
+            $fail++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL env ' + $e.Scope + ': ' + $e.Name) } }
+        }
+    }
+    return @{ Ok = $ok; Fail = $fail }
+}
+
+function Restore-WtServiceConfigs {
+    # 只还原服务项与启动配置，绝不 Start-Service（避免回滚时意外拉起服务）
+    param([string]$Dir, [scriptblock]$Progress = $null)
+    $ok = 0; $fail = 0
+    $services = Get-WtBackupManifest -Dir $Dir -Name 'services_manifest.json'
+    foreach ($s in $services) {
+        $name = [string]$s.Name
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        try {
+            $startArg = Get-WtServiceStartArg -StartMode ([string]$s.StartMode)
+            $exists = $null
+            try { $exists = Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f ($name -replace "'", "''")) -ErrorAction Stop } catch { $exists = $null }
+            if ($null -eq $exists) {
+                $binPath = [string]$s.PathName
+                if ([string]::IsNullOrWhiteSpace($binPath)) { throw 'no ImagePath in manifest' }
+                & sc.exe create $name ("binPath= " + $binPath) ("start= " + $startArg) | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw ('sc create exit ' + $LASTEXITCODE) }
+            } else {
+                & sc.exe config $name ("start= " + $startArg) | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw ('sc config start exit ' + $LASTEXITCODE) }
+            }
+            $binPath = [string]$s.PathName
+            if (-not [string]::IsNullOrWhiteSpace($binPath)) {
+                & sc.exe config $name ("binPath= " + $binPath) | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw ('sc config binPath exit ' + $LASTEXITCODE) }
+            }
+            $deps = @($s.Dependencies | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+            if ($deps.Count -gt 0) {
+                & sc.exe config $name ("depend= " + ($deps -join '/')) | Out-Null
+            }
+            $display = [string]$s.DisplayName
+            if (-not [string]::IsNullOrWhiteSpace($display)) {
+                & sc.exe config $name ('displayName= "' + ($display -replace '"', '\"') + '"') | Out-Null
+            }
+            $ok++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   service ' + $name) } }
+        } catch {
+            $fail++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL service ' + $name + ' - ' + $_.Exception.Message) } }
+        }
+    }
+    return @{ Ok = $ok; Fail = $fail }
+}
+
+function Restore-WtFirewallRules {
+    param([string]$Dir, [scriptblock]$Progress = $null)
+    $ok = 0; $fail = 0
+    $rules = Get-WtBackupManifest -Dir $Dir -Name 'firewall_rules.json'
+    foreach ($r in $rules) {
+        $name = [string]$r.Name
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        try {
+            $existing = Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+            if ($existing) {
+                $ok++
+                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   firewall ' + $name + ' (exists)') } }
+                continue
+            }
+            $params = Get-WtFirewallRebuildParams -Rule $r
+            New-NetFirewallRule @params -ErrorAction Stop | Out-Null
+            $ok++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   firewall ' + $name) } }
+        } catch {
+            $fail++
+            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL firewall ' + $name + ' - ' + $_.Exception.Message) } }
+        }
+    }
+    return @{ Ok = $ok; Fail = $fail }
+}
+
+function Invoke-WtBackupRollbackCore {
+    # 统一回滚核心：CLI (-Action restore / snapshot)、GUI「恢复备份」与「回滚中心」共用
+    # 兼容旧备份：没有 *.json 清单时只做传统的 .reg / 计划任务 / PATH 还原
     param([string]$Dir, [scriptblock]$Progress = $null)
     $ok = 0; $fail = 0
     if ([string]::IsNullOrWhiteSpace($Dir) -or -not (Test-Path -LiteralPath $Dir)) {
         return [pscustomobject]@{ Ok = 0; Fail = 1; Detail = 'missing-dir' }
     }
+    # 1. 导入所有 .reg（含注册表键、环境变量值、服务键 service_*.reg）
     foreach ($regFile in @(Get-ChildItem -LiteralPath $Dir -Filter '*.reg' -File -ErrorAction SilentlyContinue)) {
         try {
             & reg.exe import $regFile.FullName 2>$null | Out-Null
@@ -5918,6 +6211,7 @@ function Invoke-BatchRollback {
             if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL ' + [string]$regFile.Name) } }
         }
     }
+    # 2. 计划任务
     $manifest = Join-Path $Dir 'tasks_manifest.txt'
     if (Test-Path -LiteralPath $manifest) {
         foreach ($line in @(Get-Content -LiteralPath $manifest)) {
@@ -5932,9 +6226,10 @@ function Invoke-BatchRollback {
             } catch {
                 $fail++
                 if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL task ' + $parts[2]) } }
+            }
         }
     }
-    }
+    # 3. PATH（整串还原）
     foreach ($scope in @('Machine', 'User')) {
         $pathFile = Join-Path $Dir ('PATH_' + $scope + '.txt')
         if (-not (Test-Path -LiteralPath $pathFile)) { continue }
@@ -5953,6 +6248,15 @@ function Invoke-BatchRollback {
             if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL PATH ' + $scope) } }
         }
     }
+    # 4. PATH 之外的环境变量（按条目）
+    $r = Restore-WtEnvVarEntries -Dir $Dir -Progress $Progress
+    $ok += [int]$r.Ok; $fail += [int]$r.Fail
+    # 5. 服务配置（不自动拉起服务）
+    $r = Restore-WtServiceConfigs -Dir $Dir -Progress $Progress
+    $ok += [int]$r.Ok; $fail += [int]$r.Fail
+    # 6. 防火墙规则回建
+    $r = Restore-WtFirewallRules -Dir $Dir -Progress $Progress
+    $ok += [int]$r.Ok; $fail += [int]$r.Fail
     return [pscustomobject]@{ Ok = $ok; Fail = $fail }
 }
 # ════════════════════════════ HEALTH CHECK (C2) ════════════════════════════
@@ -7895,38 +8199,184 @@ function Invoke-FlowAssoc {
     Show-AssocReport -Result $res
     return $res
 }
+# ════════════════════════ [M11] 受限并行扫描 ════════════════════════
+# 22 模块按 Serial 标记分两组：纯文件/注册表类 2-4 路并发 runspace，
+# WMI / 服务类串行；-NoParallel 可整体回退串行。
+# 每个 runspace dot-source 合并脚本后拥有自己的 $script:findings，主线程合并。
+
+$script:WtParallelWorkerScript = @'
+param($ScriptPath, $Queue, $OtherUserProfiles, $QuietMode)
+$oldTest = $env:WINTRASH_TEST
+$env:WINTRASH_TEST = '1'
+try {
+    . $ScriptPath
+    $script:otherUserProfiles = if ($OtherUserProfiles) { $OtherUserProfiles } else { @() }
+    if ($QuietMode) {
+        $stub = { param([Parameter(Position = 0, ValueFromRemainingArguments = $true)][object[]]$Object) }
+        Set-Item -Path 'Function:script:Write-Host' -Value $stub -ErrorAction SilentlyContinue
+    }
+    $mods = @{}
+    foreach ($m in @($scanModules)) { $mods[[string]$m.Name] = $m }
+    $done = [System.Collections.Generic.List[object]]::new()
+    $name = $null
+    while ($Queue.TryDequeue([ref]$name)) {
+        if (-not $mods.ContainsKey($name)) { continue }
+        $m = $mods[$name]
+        $before = $script:findings.Count
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $err = ''
+        try { & $m.Fn } catch { $err = [string]$_.Exception.Message }
+        $sw.Stop()
+        [void]$done.Add(@{ Name = $name; Found = ($script:findings.Count - $before); Seconds = [double]$sw.Elapsed.TotalSeconds; Error = $err })
+    }
+    return @{ Findings = @($script:findings | ForEach-Object { $_ }); Done = @($done.ToArray()) }
+} finally {
+    if ($null -eq $oldTest) { [Environment]::SetEnvironmentVariable('WINTRASH_TEST', $null) } else { $env:WINTRASH_TEST = $oldTest }
+}
+'@
+
+function Get-WtScanModuleGroups {
+    param([object[]]$Modules = $null)
+    if ($null -eq $Modules) { $Modules = @($scanModules) }
+    $par = [System.Collections.Generic.List[object]]::new()
+    $ser = [System.Collections.Generic.List[object]]::new()
+    foreach ($m in @($Modules)) {
+        if ($null -eq $m) { continue }
+        if ([bool]$m.Serial) { [void]$ser.Add($m) } else { [void]$par.Add($m) }
+    }
+    return @{ Parallel = $par.ToArray(); Serial = $ser.ToArray() }
+}
+
+function Get-WtParallelWorkerCount {
+    param([int]$ParallelModules = 0, [int]$MaxWorkers = 0, [bool]$NoParallel = $false)
+    if ($NoParallel -or $MaxWorkers -eq 1 -or $ParallelModules -lt 2) { return 1 }
+    $cpu = 2
+    try { $cpu = [int][Environment]::ProcessorCount } catch {}
+    $n = [Math]::Min(4, [Math]::Max(2, $cpu))
+    if ($MaxWorkers -gt 1) { $n = [Math]::Min($n, $MaxWorkers) }
+    if ($n -gt $ParallelModules) { $n = $ParallelModules }
+    return $n
+}
+
+function Write-WtScanModuleLine {
+    param([string]$IndexText, [string]$Name, [int]$Found, [double]$Seconds, [hashtable]$L)
+    $countColor = if ($Found -gt 0) { [ConsoleColor]::Yellow } else { [ConsoleColor]::DarkGray }
+    $redirected = $false
+    try { $redirected = [Console]::IsOutputRedirected } catch {}
+    if ($redirected) {
+        Write-Host ("√ {0} {1,-12} {2,3} {3}  ({4:N1}s)" -f $IndexText, $Name, $Found, $L.Found, $Seconds)
+    } else {
+        $w = 120
+        try { $w = [Console]::WindowWidth - 1 } catch {}
+        Write-Host ("`r" + (' ' * $w) + "`r") -NoNewline
+        Write-C '√ ' -Color Green -NoNewline
+        Write-C ("{0} {1,-12} " -f $IndexText, $Name) -Color Gray -NoNewline
+        Write-C ("{0,3} {1}" -f $Found, $L.Found) -Color $countColor -NoNewline
+        Write-C ("  ({0:N1}s)" -f $Seconds) -Color DarkGray
+    }
+}
+
+function Invoke-SerialScanModule {
+    param([object]$Mod, [int]$Index, [int]$Total, [hashtable]$L)
+    $before = $script:findings.Count
+    $spinnerHandle = Start-ScanSpinner -Text ("[{0,2}/{1}] {2}..." -f $Index, $Total, $Mod.Name)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try { & $Mod.Fn } catch { $script:ScanErrors.Add(([string]$Mod.Name + ': ' + $_.Exception.Message)) }
+    finally { $sw.Stop(); Stop-ScanSpinner -Handle $spinnerHandle }
+    Write-WtScanModuleLine -IndexText ("[{0,2}/{1}]" -f $Index, $Total) -Name ([string]$Mod.Name) `
+        -Found ($script:findings.Count - $before) -Seconds $sw.Elapsed.TotalSeconds -L $L
+}
+
+function Invoke-ParallelScanBatch {
+    param([object[]]$Modules, [hashtable]$L, [int]$Workers, [string]$ScriptPath)
+    $queue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+    foreach ($m in $Modules) { $queue.Enqueue([string]$m.Name) }
+    $pool = $null
+    $jobs = [System.Collections.Generic.List[object]]::new()
+    $spinner = Start-ScanSpinner -Text ("[并行 {0} 路] {1} 个模块..." -f $Workers, $Modules.Count)
+    try {
+        $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+        $pool = [runspacefactory]::CreateRunspacePool(1, $Workers, $iss, $Host)
+        $pool.Open()
+        for ($i = 0; $i -lt $Workers; $i++) {
+            $ps = [powershell]::Create()
+            $ps.RunspacePool = $pool
+            [void]$ps.AddScript($script:WtParallelWorkerScript)
+            [void]$ps.AddArgument($ScriptPath)
+            [void]$ps.AddArgument($queue)
+            [void]$ps.AddArgument(@($script:otherUserProfiles))
+            [void]$ps.AddArgument([bool]$script:QuietMode)
+            $jobs.Add(@{ Ps = $ps; Handle = $ps.BeginInvoke() })
+        }
+        $mi = 0
+        foreach ($j in $jobs) {
+            try {
+                $res = $j.Ps.EndInvoke($j.Handle)
+                if ($null -ne $res) {
+                    foreach ($f in @($res.Findings | Where-Object { $null -ne $_ })) { $script:findings.Add($f) }
+                    foreach ($d in @($res.Done | Where-Object { $null -ne $_ })) {
+                        $mi++
+                        if (-not [string]::IsNullOrWhiteSpace([string]$d.Error)) {
+                            $script:ScanErrors.Add(([string]$d.Name + ': ' + [string]$d.Error))
+                        }
+                        Write-WtScanModuleLine -IndexText ("[并行 {0,2}/{1}]" -f $mi, $Modules.Count) `
+                            -Name ([string]$d.Name) -Found ([int]$d.Found) -Seconds ([double]$d.Seconds) -L $L
+                    }
+                }
+            } catch {
+                $script:ScanErrors.Add('parallel worker: ' + $_.Exception.Message)
+            } finally {
+                try { $j.Ps.Dispose() } catch {}
+            }
+        }
+    } catch {
+        $script:ScanErrors.Add('parallel pool: ' + $_.Exception.Message)
+    } finally {
+        Stop-ScanSpinner -Handle $spinner
+        if ($null -ne $pool) { try { $pool.Close() } catch {}; try { $pool.Dispose() } catch {} }
+    }
+    # 队列仍有剩余（并行池异常降级）-> 串行补跑，保证 22 模块一个不漏
+    $left = $null
+    while ($queue.TryDequeue([ref]$left)) {
+        foreach ($m in $Modules) {
+            if ([string]$m.Name -ne [string]$left) { continue }
+            Invoke-SerialScanModule -Mod $m -Index ($Modules.Count + 1) -Total $Modules.Count -L $L
+            break
+        }
+    }
+}
+
 function Invoke-AllScans {
-    param([hashtable]$L)
+    param([hashtable]$L, [int]$MaxWorkers = 0)
     $script:findings.Clear()
     $script:appFingerprint = $null
+    $script:ScanErrors.Clear()
     Write-Host ''
-    $mi = 0
     $totalSw = [System.Diagnostics.Stopwatch]::StartNew()
-    foreach ($mod in $scanModules) {
-        $mi++
-        $before = $script:findings.Count
-        # Spinner nền quay đều trong suốt thời gian module chạy (không đứng hình)
-        # try/finally: module có ném lỗi thì spinner vẫn PHẢI được dập (tránh leak
-        # luồng ghi console -> chữ đè lộn xộn lên menu về sau)
-        $spinnerHandle = Start-ScanSpinner -Text ("[{0,2}/{1}] {2}..." -f $mi, $scanModules.Count, $mod.Name)
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        try { & $mod.Fn } finally { $sw.Stop(); Stop-ScanSpinner -Handle $spinnerHandle }
-        $found = $script:findings.Count - $before
-        $countColor = if ($found -gt 0) { [ConsoleColor]::Yellow } else { [ConsoleColor]::DarkGray }
-        $redirected = $false
-        try { $redirected = [Console]::IsOutputRedirected } catch {}
-        if ($redirected) {
-            Write-Host ("√ [{0,2}/{1}] {2,-12} {3,3} {4}  ({5:N1}s)" -f $mi, $scanModules.Count, $mod.Name, $found, $L.Found, $sw.Elapsed.TotalSeconds)
-        } else {
-            # Dòng chốt nhiều màu: tích XANH LÁ = đã quét xong, số phát hiện vàng nếu > 0
-            $w = 120
-            try { $w = [Console]::WindowWidth - 1 } catch {}
-            Write-Host ("`r" + (' ' * $w) + "`r") -NoNewline
-            Write-C '√ ' -Color Green -NoNewline
-            Write-C ("[{0,2}/{1}] {2,-12} " -f $mi, $scanModules.Count, $mod.Name) -Color Gray -NoNewline
-            Write-C ("{0,3} {1}" -f $found, $L.Found) -Color $countColor -NoNewline
-            Write-C ("  ({0:N1}s)" -f $sw.Elapsed.TotalSeconds) -Color DarkGray
+    $groups = Get-WtScanModuleGroups
+    $workers = Get-WtParallelWorkerCount -ParallelModules $groups.Parallel.Count `
+        -MaxWorkers $MaxWorkers -NoParallel $script:NoParallel
+    $scriptPath = $PSCommandPath
+    if ([string]::IsNullOrWhiteSpace($scriptPath)) { $scriptPath = Join-Path $PSScriptRoot 'WinTrash.ps1' }
+    $parallelOk = $false
+    if ($workers -gt 1 -and (Test-Path -LiteralPath $scriptPath)) {
+        try {
+            Invoke-ParallelScanBatch -Modules $groups.Parallel -L $L -Workers $workers -ScriptPath $scriptPath
+            $parallelOk = $true
+        } catch {
+            $script:ScanErrors.Add('parallel init: ' + $_.Exception.Message)
+            $script:findings.Clear()
         }
+    }
+    if (-not $parallelOk) {
+        foreach ($mod in $groups.Parallel) {
+            Invoke-SerialScanModule -Mod $mod -Index 1 -Total $scanModules.Count -L $L
+        }
+    }
+    $mi = $groups.Parallel.Count
+    foreach ($mod in $groups.Serial) {
+        $mi++
+        Invoke-SerialScanModule -Mod $mod -Index $mi -Total $scanModules.Count -L $L
     }
     $totalSw.Stop()
 }
@@ -8044,6 +8494,9 @@ function Invoke-FlowScan {
         Write-Host ''
         Write-C ('  ' + $L.ScanNonAdminHint) -Color Yellow
     }
+    # [E6] 非 -Quiet 的 -Action scan 同样支持 -FailOn / -Threshold 退出码
+    $script:ScanExitCode = Get-QuietFailCode -Findings @($script:findings) -FailOn $script:FailOn `
+        -Threshold $script:Threshold -ScanErrorCount $script:ScanErrors.Count
 }
 
 function Invoke-FlowClean {
@@ -8362,47 +8815,20 @@ function Invoke-FlowRestore {
     if (-not [int]::TryParse($choice, [ref]$sel) -or $sel -lt 1 -or $sel -gt $backups.Count) { return }
     $dir = $backups[$sel - 1].FullName
 
-    $ok = 0; $fail = 0
-    # 1. Import lại toàn bộ .reg
-    foreach ($regFile in (Get-ChildItem -LiteralPath $dir -Filter '*.reg' -ErrorAction SilentlyContinue)) {
-        & reg.exe import $regFile.FullName 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            Write-StatusLine ("  √ reg import: {0}" -f $regFile.Name) -Color Green -Persist; $ok++
+    # [M6] 统一回滚核心：注册表 / 计划任务 / PATH / 环境变量 / 服务配置 / 防火墙规则
+    $progressCb = {
+        param($ev)
+        $line = [string]$ev.Text
+        if ($line.StartsWith('OK   ')) {
+            Write-StatusLine ("  √ " + $line.Substring(5)) -Color Green -Persist
+        } elseif ($line.StartsWith('FAIL ')) {
+            Write-StatusLine ("  × " + $line.Substring(5)) -Color Red -Persist
         } else {
-            Write-StatusLine ("  × reg import: {0}（需要管理员权限？）" -f $regFile.Name) -Color Red -Persist; $fail++
+            Write-StatusLine ("  " + $line) -Color Gray -Persist
         }
     }
-    # 2. Đăng ký lại scheduled task từ manifest
-    $manifest = Join-Path $dir 'tasks_manifest.txt'
-    if (Test-Path -LiteralPath $manifest) {
-        foreach ($line in (Get-Content -LiteralPath $manifest)) {
-            $parts = $line -split '\|'
-            if ($parts.Count -lt 3) { continue }
-            $xmlPath = Join-Path $dir $parts[0]
-            if (-not (Test-Path -LiteralPath $xmlPath)) { continue }
-            try {
-                Register-ScheduledTask -Xml (Get-Content -LiteralPath $xmlPath -Raw) -TaskPath $parts[1] -TaskName $parts[2] -Force -ErrorAction Stop | Out-Null
-                Write-StatusLine ("  √ task: {0}{1}" -f $parts[1], $parts[2]) -Color Green -Persist; $ok++
-            } catch {
-                Write-StatusLine ("  × task: {0} - {1}" -f $parts[2], $_.Exception.Message) -Color Red -Persist; $fail++
-            }
-        }
-    }
-    # 3. Khôi phục PATH nếu có backup
-    foreach ($scope in 'Machine', 'User') {
-        $pathFile = Join-Path $dir "PATH_$scope.txt"
-        if (-not (Test-Path -LiteralPath $pathFile)) { continue }
-        try {
-            $raw = (Get-Content -LiteralPath $pathFile -Raw).TrimEnd("`r", "`n")
-            $subKey = if ($scope -eq 'Machine') { 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'Environment' }
-            $root = if ($scope -eq 'Machine') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
-            $key = $root.OpenSubKey($subKey, $true)
-            try { $key.SetValue('Path', $raw, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
-            Write-StatusLine ("  √ PATH {0}" -f $scope) -Color Green -Persist; $ok++
-        } catch {
-            Write-StatusLine ("  × PATH {0} - {1}" -f $scope, $_.Exception.Message) -Color Red -Persist; $fail++
-        }
-    }
+    $r = Invoke-WtBackupRollbackCore -Dir $dir -Progress $progressCb
+    $ok = [int]$r.Ok; $fail = [int]$r.Fail
     Write-Host ''
     Write-Host ($L.RestoreDone -f $ok, $fail) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
     Write-Host '提示：已进入回收站的目录/文件，请从 Windows 回收站恢复。' -ForegroundColor DarkGray
@@ -15974,55 +16400,8 @@ function Invoke-GuiDiagnose {
 
 function Invoke-GuiRestoreBackup {
     param([string]$Dir, [scriptblock]$Progress)
-    $ok = 0
-    $fail = 0
-    $regFiles = @(Get-ChildItem -LiteralPath $Dir -Filter '*.reg' -File -ErrorAction SilentlyContinue)
-    foreach ($regFile in $regFiles) {
-        & reg.exe import $regFile.FullName 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            $ok++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   ' + $regFile.Name) } }
-        } else {
-            $fail++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL ' + $regFile.Name) } }
-        }
-    }
-    $manifest = Join-Path $Dir 'tasks_manifest.txt'
-    if (Test-Path -LiteralPath $manifest) {
-        foreach ($line in @(Get-Content -LiteralPath $manifest)) {
-            $parts = @([string]$line -split '\|')
-            if ($parts.Count -lt 3) { continue }
-            $xmlPath = Join-Path $Dir $parts[0]
-            if (-not (Test-Path -LiteralPath $xmlPath)) { continue }
-            try {
-                Register-ScheduledTask -Xml (Get-Content -LiteralPath $xmlPath -Raw) -TaskPath $parts[1] -TaskName $parts[2] -Force -ErrorAction Stop | Out-Null
-                $ok++
-                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   task ' + $parts[1] + $parts[2]) } }
-            } catch {
-                $fail++
-                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL task ' + $parts[2] + ' - ' + $_.Exception.Message) } }
-            }
-        }
-    }
-    foreach ($scope in @('Machine', 'User')) {
-        $pathFile = Join-Path $Dir ('PATH_' + $scope + '.txt')
-        if (-not (Test-Path -LiteralPath $pathFile)) { continue }
-        try {
-            $raw = (Get-Content -LiteralPath $pathFile -Raw).TrimEnd([char]13, [char]10)
-            $subKey = 'Environment'
-            if ($scope -eq 'Machine') { $subKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
-            $root = [Microsoft.Win32.Registry]::CurrentUser
-            if ($scope -eq 'Machine') { $root = [Microsoft.Win32.Registry]::LocalMachine }
-            $key = $root.OpenSubKey($subKey, $true)
-            try { $key.SetValue('Path', $raw, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
-            $ok++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   PATH ' + $scope) } }
-        } catch {
-            $fail++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL PATH ' + $scope + ' - ' + $_.Exception.Message) } }
-        }
-    }
-    if ($null -ne $Progress) { & $Progress @{ Type = 'restore-done'; Ok = $ok; Fail = $fail } }
+    $r = Invoke-WtBackupRollbackCore -Dir $Dir -Progress $Progress
+    if ($null -ne $Progress) { & $Progress @{ Type = 'restore-done'; Ok = [int]$r.Ok; Fail = [int]$r.Fail } }
 }
 
 function Check-GuiPendingClean {
@@ -17031,21 +17410,92 @@ function Enable-QuietMode {
     try { Set-Item -Path 'Function:script:Write-Warning' -Value $warnStub -ErrorAction Stop } catch { }
 }
 
-function Invoke-FlowQuietScan {
-    # [B6] -Action scan -Quiet：只读扫描 + stdout 一份 JSON
-    param([hashtable]$L, [string]$Path = '')
-    if ($script:ScanOtherUsers) {
-        Request-MultiUserScan -L $L -Auto | Out-Null
-    } else {
-        Request-MultiUserScan -L $L | Out-Null
+function Test-QuietFailArgs {
+    # [E6] 校验 -FailOn / -Threshold；非法参数一律返回 2（而不是 PowerShell 默认的 1）
+    param([string]$FailOn = 'high', [object]$Threshold = $null)
+    $mode = ([string]$FailOn).ToLowerInvariant()
+    if ($mode -notin @('high', 'medium', 'any', 'score')) {
+        return @{ Valid = $false; Message = ('-FailOn 只支持 high|medium|any|score，收到：' + [string]$FailOn) }
     }
-    Invoke-AllScans -L $L | Out-Null
+    if ($null -eq $Threshold -or [string]::IsNullOrWhiteSpace([string]$Threshold)) {
+        return @{ Valid = $true; Message = '' }
+    }
+    $t = 0
+    if (-not [int]::TryParse([string]$Threshold, [ref]$t)) {
+        return @{ Valid = $false; Message = ('-Threshold 必须是整数，收到：' + [string]$Threshold) }
+    }
+    if ($mode -eq 'score') {
+        if ($t -lt 1 -or $t -gt 100) {
+            return @{ Valid = $false; Message = '-FailOn score 时 -Threshold 需在 1-100 之间（允许的最低健康评分）' }
+        }
+    } elseif ($t -lt 1) {
+        return @{ Valid = $false; Message = '-Threshold 至少要为 1' }
+    }
+    return @{ Valid = $true; Message = '' }
+}
+
+function Get-QuietThreshold {
+    # high/medium/any 默认 1；score 默认 90（评分低于 90 判失败）
+    param([string]$FailOn = 'high', [object]$Threshold = $null)
+    if ($null -ne $Threshold -and -not [string]::IsNullOrWhiteSpace([string]$Threshold)) {
+        $t = 0
+        if ([int]::TryParse([string]$Threshold, [ref]$t)) { return $t }
+    }
+    if (([string]$FailOn).ToLowerInvariant() -eq 'score') { return 90 }
+    return 1
+}
+
+function Get-QuietFailCode {
+    # [E6] 返回结果码：0 = 未超阈值 / 1 = 超阈值 / 2 = 扫描过程出错
+    param([object[]]$Findings = @(), [string]$FailOn = 'high', [object]$Threshold = $null, [int]$ScanErrorCount = 0)
+    if ([int]$ScanErrorCount -gt 0) { return 2 }
+    $mode = ([string]$FailOn).ToLowerInvariant()
+    if ($mode -notin @('high', 'medium', 'any', 'score')) { return 2 }
+    $t = Get-QuietThreshold -FailOn $mode -Threshold $Threshold
+    $items = @($Findings | ForEach-Object { $_ })
+    if ($mode -eq 'score') {
+        $score = [int](Get-HealthScore -Items $items).Score
+        return $(if ($score -lt $t) { 1 } else { 0 })
+    }
+    $high = 0; $med = 0
+    foreach ($f in $items) {
+        if ($null -eq $f) { continue }
+        if ([string]$f.Severity -eq 'High') { $high++ }
+        elseif ([string]$f.Severity -eq 'Medium') { $med++ }
+    }
+    $hit = switch ($mode) {
+        'high'   { $high }
+        'medium' { $high + $med }
+        'any'    { $items.Count }
+    }
+    return $(if ([int]$hit -ge $t) { 1 } else { 0 })
+}
+
+function Invoke-FlowQuietScan {
+    # [B6] -Action scan -Quiet：只读扫描 + stdout 一份 JSON + [E6] 退出码
+    param([hashtable]$L, [string]$Path = '')
+    $script:ScanErrors.Clear()
+    try {
+        if ($script:ScanOtherUsers) {
+            Request-MultiUserScan -L $L -Auto | Out-Null
+        } else {
+            Request-MultiUserScan -L $L | Out-Null
+        }
+        Invoke-AllScans -L $L | Out-Null
+    } catch {
+        $script:ScanErrors.Add([string]$_.Exception.Message)
+    }
     $doc = Get-FindingsJsonDocument
     $json = $doc | ConvertTo-Json -Depth 6
     if (-not [string]::IsNullOrWhiteSpace($Path)) {
         $full = $Path
         if (-not [System.IO.Path]::IsPathRooted($full)) { $full = Join-Path $PSScriptRoot $full }
         [System.IO.File]::WriteAllText($full, $json, (New-Object System.Text.UTF8Encoding($false)))
+    }
+    $script:ScanExitCode = Get-QuietFailCode -Findings @($script:findings) -FailOn $script:FailOn `
+        -Threshold $script:Threshold -ScanErrorCount $script:ScanErrors.Count
+    if ($script:ScanErrors.Count -gt 0) {
+        [Console]::Error.WriteLine('WinTrash scan error: ' + ($script:ScanErrors -join '; '))
     }
     Write-Output $json
 }
@@ -17415,7 +17865,13 @@ if ($Action) {
     $L = Get-LangTable -Code $script:Language
     if ($Quiet -and $Action -ne 'scan') {
         Write-Host $L.QuietBadAction -ForegroundColor Yellow
-        return
+        exit 2
+    }
+    # [E6] 先校验退出码参数，非法一律 exit 2（不污染 stdout）
+    $argCheck = Test-QuietFailArgs -FailOn $script:FailOn -Threshold $script:Threshold
+    if (-not $argCheck.Valid) {
+        [Console]::Error.WriteLine('WinTrash: ' + $argCheck.Message)
+        exit 2
     }
     $script:ScanOtherUsers = [bool]$ScanOtherUsers
     if ($Quiet) { Enable-QuietMode }   # [B6] phải tắt tiếng trước mọi thứ khác in ra
@@ -17427,6 +17883,8 @@ if ($Action) {
     Invoke-OneAction -L $L -Key $Action
     # Cửa sổ admin mở riêng cho clean-resume: giữ lại để người dùng đọc kết quả
     if ($Action -eq 'clean-resume' -and (Test-Interactive)) { Read-Host $L.PressEnter | Out-Null }
+    # [E6] -Action scan（含 -Quiet）按 -FailOn / -Threshold 返回退出码
+    if ($Action -eq 'scan' -and $script:ScanExitCode -ne 0) { exit $script:ScanExitCode }
     return
 }
 

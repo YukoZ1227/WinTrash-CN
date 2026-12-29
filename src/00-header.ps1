@@ -41,6 +41,18 @@
     Chỉ dùng cùng -Action scan: chế độ im lặng [B6]. Không in gì ra console,
     chỉ trả về đúng một JSON (stdout) để CI / script tiêu thụ. Chỉ đọc, không xóa gì.
 
+.PARAMETER FailOn
+    [E6] 扫描退出码判定依据（配合 -Action scan / -Quiet）：high（高危项数，默认）|
+    medium（高危+中危项数）| any（全部发现项数）| score（健康评分低于阈值）。
+    0 = 未超阈值，1 = 超阈值，2 = 参数或扫描错误。只读，不清理任何内容。
+
+.PARAMETER Threshold
+    [E6] -FailOn 的阈值：high / medium / any 默认为 1（达到即返回 1）；
+    score 模式默认 90（评分低于该值返回 1），可传 1-100。
+
+.PARAMETER NoParallel
+    [M11] 关闭受限并行扫描，回退为全串行（默认开启 2-4 路并发，仅纯文件/注册表模块）。
+
 .PARAMETER NoGui
     Không mở GUI: quay lại menu console (mặc định chạy không có -Action sẽ mở GUI).
 
@@ -86,9 +98,12 @@ param(
     [switch]$ScanOtherUsers,
     [switch]$RestorePoint,
     [switch]$NoGui,
+    [switch]$NoParallel,
     [string]$GuiCachePath,
     [string]$Name,
-    [string]$DataDir
+    [string]$DataDir,
+    [string]$FailOn = 'high',
+    [object]$Threshold = $null
 )
 
 $ErrorActionPreference = 'Continue'
@@ -97,12 +112,18 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.3'
+$script:WinTrashVersion = [version]'1.9.4'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
 $script:DataDirOverride = if ($PSBoundParameters.ContainsKey('DataDir')) { [string]$DataDir } else { '' }
 $script:DataDir = $null
+# [E6] 退出码 / [M11] 并行开关
+$script:FailOn = [string]$FailOn
+$script:Threshold = $Threshold
+$script:NoParallel = [bool]$NoParallel
+$script:ScanExitCode = 0
+$script:ScanErrors = [System.Collections.Generic.List[string]]::new()
 
 function Get-WtDataDir {
     # [E7] 统一数据根目录：显式 -DataDir > 脚本同目录（可写）> %LOCALAPPDATA%\WinTrash-CN

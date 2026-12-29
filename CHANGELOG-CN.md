@@ -2,6 +2,38 @@
 
 版本号方案：自 v1.6.0 起使用独立语义化版本（`MAJOR.MINOR.PATCH`）；v1.5.0 之前曾用 `<上游版本>+cn.<n>`。上游变更见上游原文 `CHANGELOG.md`。
 
+## [1.9.4] - 2026-12-29
+
+主题「性能 + 安全闭环」：**M11 受限并行扫描**、**M6 回滚闭环补全**、**E6 `-FailOn` / `-Threshold` 退出码**。默认扫描仍是原有 22 个模块；只读、逐项勾选、强制备份、可回滚、不联网、不一键全清的底线不变。
+
+### 新增
+
+- **M11 受限并行扫描（`src/40-scan/_registry.ps1`、`src/60-flows/flows.ps1`）**
+  - `$scanModules` 以 `Serial = $true` 标记 7 个 WMI / 服务 / 系统级模块（Services、Tasks、Firewall、Defender、Docker、WSL、CnVendor）保持串行；其余 15 个纯文件 / 注册表模块在 2–4 路并发 runspace 中执行，按 CPU 自动限流。
+  - `Get-WtScanModuleGroups` / `Get-WtParallelWorkerCount` 纯函数分组与限流；`Invoke-ParallelScanBatch` 用共享 `ConcurrentQueue` 动态分发，worker 内 dot-source 合并脚本并各自写 `$script:findings`，主线程合并并过滤空项，队列残留时串行补跑。
+  - 默认开启并行，新增 `-NoParallel` 回退全串行；并行池初始化异常自动降级串行。
+- **M6 回滚闭环补全（`src/70-extras/rollback.ps1`、`src/50-remove/removal.ps1`、`src/70-extras/snapshot.ps1`、`src/60-flows/flows.ps1`、`src/70-extras/gui.ps1`）**
+  - 新增统一回滚核心 `Invoke-WtBackupRollbackCore`，CLI `-Action restore`、`-Action snapshot`、GUI「恢复备份」与「回滚中心」共用。
+  - 清理时追加三份结构化备份清单：`services_manifest.json`（启动类型 / 可执行路径 / 依赖）、`firewall_rules.json`（方向 / 动作 / 端口 / 程序 / 配置文件等）、`env_manifest.json`（PATH 之外环境变量条目）；回滚时分别用 `sc.exe create/config`、`New-NetFirewallRule`、`RegistryKey.SetValue` 还原，**不自动拉起服务**。
+  - 旧备份目录没有新清单时，仍按 `.reg` / 计划任务 / PATH 原逻辑回滚，完全兼容。
+- **E6 `-FailOn` / `-Threshold` 退出码（`src/00-header.ps1`、`src/70-extras/quiet.ps1`、`src/80-main/main.ps1`）**
+  - 新增 `-FailOn high|medium|any|score`（默认 `high`）与 `-Threshold`（计数类默认 1，score 默认 90 表示允许的最低评分）；`0` = 未超阈值，`1` = 达到 / 超过阈值，`2` = 参数或扫描错误。
+  - `Test-QuietFailArgs` / `Get-QuietThreshold` / `Get-QuietFailCode` 纯函数；`-Quiet` 仍只输出一份 JSON、零副作用，扫描错误写 stderr 不污染 stdout。
+
+### 变更
+
+- 版本号升至 1.9.4（`VERSION`、`src/00-header.ps1`）；`build/manifest.json` 新增 `src/70-extras/rollback.ps1`。
+- 7 语言文案键数不变（GuiText 315、i18n 290）。
+- 测试新增 12 条 v1.9.4 回归（E6 4 条、M11 3 条、M6 5 条）；更新版本断言与诊断包版本断言。
+
+### 验证
+
+- 单测：minipester `total=262 passed=262 failed=0`；合并产物 `WinTrash.ps1` AST 0 错误。
+- 并串行一致性：同一机器 `-Action scan -Quiet` 并行 934 项 vs `-NoParallel` 934 项，ID 集合逐条完全一致。
+- 提速实测：1.9.3 串行基线 74.3 s；1.9.4 并行 54.0–61.3 s，`-NoParallel` 64.8 s（约 20%–27% 提速，依机器负载波动）。
+- 退出码实测：`-FailOn high -Threshold 100000` → 0；默认 high → 1；`-FailOn bad` / `-Threshold 0` / `-Quiet -Action health` → 2。
+- 未验证：管理员权限下真实防火墙规则 / 服务清理后的完整回滚、真实桌面逐项点击、exe 重新打包；git 提交 / 打 tag / 上传由用户手动完成。
+
 ## [1.9.3] - 2026-12-29
 
 主题「易用与覆盖」：**E7 `-DataDir` 便携数据目录**、**E5 脱敏诊断包**、**E8 厂商规则扩充至 87 家与 `-Action rules` 自检**、**M5 字体 / 文件关联只读审计**。默认全量扫描仍只跑原有 22 个模块，耗时与 v1.9.1 持平；新模块按需、只读、不联网、不改写 `UserChoice`。

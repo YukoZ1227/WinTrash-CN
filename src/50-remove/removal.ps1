@@ -26,6 +26,12 @@ function Remove-SelectedFindings {
     $ok = 0; $fail = 0
     $isAdmin = Test-IsAdmin
     $pathChanges = @{}   # gom các PathEntry theo scope để xử lý 1 lần
+    # [M6] 结构化备份清单：服务配置 / 防火墙规则 / PATH 之外环境变量
+    $backupExtras = @{
+        Services = [System.Collections.Generic.List[object]]::new()
+        Firewall = [System.Collections.Generic.List[object]]::new()
+        EnvVars  = [System.Collections.Generic.List[object]]::new()
+    }
 
     $idx = 0
     $total = $Selected.Count
@@ -105,6 +111,15 @@ function Remove-SelectedFindings {
                     # Value đã biến mất (bản chiếu WOW64 / đã dọn trước đó) = mục tiêu đạt được -> OK
                     $existing = Get-ItemProperty -Path $f.RemoveData.PSPath -Name $f.RemoveData.Value -ErrorAction SilentlyContinue
                     if ($null -ne $existing) {
+                        if ([string]$f.Category -eq 'EnvVars') {
+                            $hive = if ([string]$f.RemoveData.PSPath -like 'HKLM:\*') { 'HKLM' } else { 'HKCU' }
+                            $scope = if ($hive -eq 'HKLM') { 'Machine' } else { 'User' }
+                            $rawVal = Get-RawRegValue -Hive $hive -SubKey ($f.RemoveData.PSPath -replace '^HK(LM|CU):\\', '') -ValueName ([string]$f.RemoveData.Value)
+                            [void]$backupExtras.EnvVars.Add(@{
+                                Scope = $scope; Name = [string]$f.RemoveData.Value
+                                Value = [string]$rawVal; Kind = 'ExpandString'
+                            })
+                        }
                         $regExe = ConvertTo-RegExePath -PSPath $f.RemoveData.PSPath
                         $safe = ($f.Name -replace '[^\w\.-]', '_')
                         & reg.exe export $regExe (Join-Path $backupDir "regval_$idx`_$safe.reg") 2>$null /y | Out-Null
@@ -165,6 +180,21 @@ function Remove-SelectedFindings {
                 }
                 'Service' {
                     & reg.exe export ("HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\" + $f.RemoveData.Name) (Join-Path $backupDir "service_$($f.RemoveData.Name).reg") /y | Out-Null
+                    # [M6] 记录启动类型 / 可执行路径 / 依赖，供回滚按配置还原（不自动拉起服务）
+                    try {
+                        $svcInfo = Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f (([string]$f.RemoveData.Name) -replace "'", "''")) -ErrorAction Stop
+                        if ($svcInfo) {
+                            [void]$backupExtras.Services.Add(@{
+                                Name = [string]$svcInfo.Name
+                                DisplayName = [string]$svcInfo.DisplayName
+                                Description = [string]$svcInfo.Description
+                                StartMode = [string]$svcInfo.StartMode
+                                PathName = [string]$svcInfo.PathName
+                                StartName = [string]$svcInfo.StartName
+                                Dependencies = @($svcInfo.Dependencies)
+                            })
+                        }
+                    } catch { }
                     Stop-Service -Name $f.RemoveData.Name -Force -ErrorAction SilentlyContinue
                     & sc.exe delete $f.RemoveData.Name | Out-Null
                     if ($LASTEXITCODE -ne 0) { throw "sc delete 错误码 $LASTEXITCODE（需要管理员权限？）" }
@@ -182,9 +212,35 @@ function Remove-SelectedFindings {
                     }
                 }
                 'Firewall' {
-                    Get-NetFirewallRule -Name $f.RemoveData.RuleName -ErrorAction Stop |
-                        Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
-                    Remove-NetFirewallRule -Name $f.RemoveData.RuleName -ErrorAction Stop
+                    $ruleName = [string]$f.RemoveData.RuleName
+                    $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop
+                    $rule | Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
+                    # [M6] 结构化导出全部回建所需字段，供 New-NetFirewallRule 还原
+                    try {
+                        $appFilter = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
+                        $portFilter = $rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+                        $addrFilter = $rule | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue
+                        [void]$backupExtras.Firewall.Add(@{
+                            Name = [string]$rule.Name
+                            DisplayName = [string]$rule.DisplayName
+                            Description = [string]$rule.Description
+                            Direction = [string]$rule.Direction
+                            Action = [string]$rule.Action
+                            Enabled = [string]$rule.Enabled
+                            Protocol = [string]$portFilter.Protocol
+                            LocalPort = [string]$portFilter.LocalPort
+                            RemotePort = [string]$portFilter.RemotePort
+                            LocalAddress = [string]$addrFilter.LocalAddress
+                            RemoteAddress = [string]$addrFilter.RemoteAddress
+                            Program = [string]$appFilter.Program
+                            Profile = [string]$rule.Profile
+                            Group = [string]$rule.Group
+                            ServiceName = [string]$rule.ServiceName
+                            InterfaceType = [string]$rule.InterfaceType
+                            EdgeTraversalPolicy = [string]$rule.EdgeTraversalPolicy
+                        })
+                    } catch { }
+                    Remove-NetFirewallRule -Name $ruleName -ErrorAction Stop
                 }
                 'DefenderPath' {
                     if (-not $isAdmin) { throw 'Cần Administrator' }
@@ -247,6 +303,16 @@ function Remove-SelectedFindings {
         }
     }
 
+    # [M6] 写结构化备份清单（仅当本批次确有对应类型改动）
+    foreach ($extra in @(
+        @{ Name = 'services_manifest.json'; Items = $backupExtras.Services.ToArray() },
+        @{ Name = 'firewall_rules.json';     Items = $backupExtras.Firewall.ToArray() },
+        @{ Name = 'env_manifest.json';       Items = $backupExtras.EnvVars.ToArray() }
+    )) {
+        if ($extra.Items.Count -gt 0) {
+            [void](Write-WtBackupManifest -Dir $backupDir -Name $extra.Name -Items $extra.Items)
+        }
+    }
     Set-Content -LiteralPath (Join-Path $backupDir 'cleanup.log') -Value $log -Encoding UTF8
     # [C4] Ghi snapshot 'sau khi don' de doi chieu
     try {

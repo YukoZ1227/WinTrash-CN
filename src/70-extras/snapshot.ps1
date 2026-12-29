@@ -162,56 +162,7 @@ function Get-BackupBatchInfo {
 }
 
 function Invoke-BatchRollback {
-    # 整批回滚：把一个备份目录里的注册表 / 计划任务 / PATH 全部还原
+    # 整批回滚：统一委托给 [M6] 回滚核心（注册表 / 计划任务 / PATH / 环境变量 / 服务 / 防火墙）
     param([string]$Dir, [scriptblock]$Progress = $null)
-    $ok = 0; $fail = 0
-    if ([string]::IsNullOrWhiteSpace($Dir) -or -not (Test-Path -LiteralPath $Dir)) {
-        return [pscustomobject]@{ Ok = 0; Fail = 1; Detail = 'missing-dir' }
-    }
-    foreach ($regFile in @(Get-ChildItem -LiteralPath $Dir -Filter '*.reg' -File -ErrorAction SilentlyContinue)) {
-        try {
-            & reg.exe import $regFile.FullName 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) { $ok++ } else { $fail++ }
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = (('OK   ' + [string]$regFile.Name)) } }
-        } catch {
-            $fail++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL ' + [string]$regFile.Name) } }
-        }
-    }
-    $manifest = Join-Path $Dir 'tasks_manifest.txt'
-    if (Test-Path -LiteralPath $manifest) {
-        foreach ($line in @(Get-Content -LiteralPath $manifest)) {
-            $parts = @([string]$line -split '\|')
-            if ($parts.Count -lt 3) { continue }
-            $xmlPath = Join-Path $Dir $parts[0]
-            if (-not (Test-Path -LiteralPath $xmlPath)) { continue }
-            try {
-                Register-ScheduledTask -Xml (Get-Content -LiteralPath $xmlPath -Raw) -TaskPath $parts[1] -TaskName $parts[2] -Force -ErrorAction Stop | Out-Null
-                $ok++
-                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   task ' + $parts[1] + $parts[2]) } }
-            } catch {
-                $fail++
-                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL task ' + $parts[2]) } }
-        }
-    }
-    }
-    foreach ($scope in @('Machine', 'User')) {
-        $pathFile = Join-Path $Dir ('PATH_' + $scope + '.txt')
-        if (-not (Test-Path -LiteralPath $pathFile)) { continue }
-        try {
-            $raw = (Get-Content -LiteralPath $pathFile -Raw).TrimEnd([char]13, [char]10)
-            $subKey = 'Environment'
-            if ($scope -eq 'Machine') { $subKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
-            $root = [Microsoft.Win32.Registry]::CurrentUser
-            if ($scope -eq 'Machine') { $root = [Microsoft.Win32.Registry]::LocalMachine }
-            $key = $root.OpenSubKey($subKey, $true)
-            try { $key.SetValue('Path', $raw, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
-            $ok++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   PATH ' + $scope) } }
-        } catch {
-            $fail++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL PATH ' + $scope) } }
-        }
-    }
-    return [pscustomobject]@{ Ok = $ok; Fail = $fail }
+    return Invoke-WtBackupRollbackCore -Dir $Dir -Progress $Progress
 }

@@ -1,35 +1,181 @@
-﻿function Invoke-AllScans {
-    param([hashtable]$L)
+﻿# ════════════════════════ [M11] 受限并行扫描 ════════════════════════
+# 22 模块按 Serial 标记分两组：纯文件/注册表类 2-4 路并发 runspace，
+# WMI / 服务类串行；-NoParallel 可整体回退串行。
+# 每个 runspace dot-source 合并脚本后拥有自己的 $script:findings，主线程合并。
+
+$script:WtParallelWorkerScript = @'
+param($ScriptPath, $Queue, $OtherUserProfiles, $QuietMode)
+$oldTest = $env:WINTRASH_TEST
+$env:WINTRASH_TEST = '1'
+try {
+    . $ScriptPath
+    $script:otherUserProfiles = if ($OtherUserProfiles) { $OtherUserProfiles } else { @() }
+    if ($QuietMode) {
+        $stub = { param([Parameter(Position = 0, ValueFromRemainingArguments = $true)][object[]]$Object) }
+        Set-Item -Path 'Function:script:Write-Host' -Value $stub -ErrorAction SilentlyContinue
+    }
+    $mods = @{}
+    foreach ($m in @($scanModules)) { $mods[[string]$m.Name] = $m }
+    $done = [System.Collections.Generic.List[object]]::new()
+    $name = $null
+    while ($Queue.TryDequeue([ref]$name)) {
+        if (-not $mods.ContainsKey($name)) { continue }
+        $m = $mods[$name]
+        $before = $script:findings.Count
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $err = ''
+        try { & $m.Fn } catch { $err = [string]$_.Exception.Message }
+        $sw.Stop()
+        [void]$done.Add(@{ Name = $name; Found = ($script:findings.Count - $before); Seconds = [double]$sw.Elapsed.TotalSeconds; Error = $err })
+    }
+    return @{ Findings = @($script:findings | ForEach-Object { $_ }); Done = @($done.ToArray()) }
+} finally {
+    if ($null -eq $oldTest) { [Environment]::SetEnvironmentVariable('WINTRASH_TEST', $null) } else { $env:WINTRASH_TEST = $oldTest }
+}
+'@
+
+function Get-WtScanModuleGroups {
+    param([object[]]$Modules = $null)
+    if ($null -eq $Modules) { $Modules = @($scanModules) }
+    $par = [System.Collections.Generic.List[object]]::new()
+    $ser = [System.Collections.Generic.List[object]]::new()
+    foreach ($m in @($Modules)) {
+        if ($null -eq $m) { continue }
+        if ([bool]$m.Serial) { [void]$ser.Add($m) } else { [void]$par.Add($m) }
+    }
+    return @{ Parallel = $par.ToArray(); Serial = $ser.ToArray() }
+}
+
+function Get-WtParallelWorkerCount {
+    param([int]$ParallelModules = 0, [int]$MaxWorkers = 0, [bool]$NoParallel = $false)
+    if ($NoParallel -or $MaxWorkers -eq 1 -or $ParallelModules -lt 2) { return 1 }
+    $cpu = 2
+    try { $cpu = [int][Environment]::ProcessorCount } catch {}
+    $n = [Math]::Min(4, [Math]::Max(2, $cpu))
+    if ($MaxWorkers -gt 1) { $n = [Math]::Min($n, $MaxWorkers) }
+    if ($n -gt $ParallelModules) { $n = $ParallelModules }
+    return $n
+}
+
+function Write-WtScanModuleLine {
+    param([string]$IndexText, [string]$Name, [int]$Found, [double]$Seconds, [hashtable]$L)
+    $countColor = if ($Found -gt 0) { [ConsoleColor]::Yellow } else { [ConsoleColor]::DarkGray }
+    $redirected = $false
+    try { $redirected = [Console]::IsOutputRedirected } catch {}
+    if ($redirected) {
+        Write-Host ("√ {0} {1,-12} {2,3} {3}  ({4:N1}s)" -f $IndexText, $Name, $Found, $L.Found, $Seconds)
+    } else {
+        $w = 120
+        try { $w = [Console]::WindowWidth - 1 } catch {}
+        Write-Host ("`r" + (' ' * $w) + "`r") -NoNewline
+        Write-C '√ ' -Color Green -NoNewline
+        Write-C ("{0} {1,-12} " -f $IndexText, $Name) -Color Gray -NoNewline
+        Write-C ("{0,3} {1}" -f $Found, $L.Found) -Color $countColor -NoNewline
+        Write-C ("  ({0:N1}s)" -f $Seconds) -Color DarkGray
+    }
+}
+
+function Invoke-SerialScanModule {
+    param([object]$Mod, [int]$Index, [int]$Total, [hashtable]$L)
+    $before = $script:findings.Count
+    $spinnerHandle = Start-ScanSpinner -Text ("[{0,2}/{1}] {2}..." -f $Index, $Total, $Mod.Name)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try { & $Mod.Fn } catch { $script:ScanErrors.Add(([string]$Mod.Name + ': ' + $_.Exception.Message)) }
+    finally { $sw.Stop(); Stop-ScanSpinner -Handle $spinnerHandle }
+    Write-WtScanModuleLine -IndexText ("[{0,2}/{1}]" -f $Index, $Total) -Name ([string]$Mod.Name) `
+        -Found ($script:findings.Count - $before) -Seconds $sw.Elapsed.TotalSeconds -L $L
+}
+
+function Invoke-ParallelScanBatch {
+    param([object[]]$Modules, [hashtable]$L, [int]$Workers, [string]$ScriptPath)
+    $queue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+    foreach ($m in $Modules) { $queue.Enqueue([string]$m.Name) }
+    $pool = $null
+    $jobs = [System.Collections.Generic.List[object]]::new()
+    $spinner = Start-ScanSpinner -Text ("[并行 {0} 路] {1} 个模块..." -f $Workers, $Modules.Count)
+    try {
+        $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+        $pool = [runspacefactory]::CreateRunspacePool(1, $Workers, $iss, $Host)
+        $pool.Open()
+        for ($i = 0; $i -lt $Workers; $i++) {
+            $ps = [powershell]::Create()
+            $ps.RunspacePool = $pool
+            [void]$ps.AddScript($script:WtParallelWorkerScript)
+            [void]$ps.AddArgument($ScriptPath)
+            [void]$ps.AddArgument($queue)
+            [void]$ps.AddArgument(@($script:otherUserProfiles))
+            [void]$ps.AddArgument([bool]$script:QuietMode)
+            $jobs.Add(@{ Ps = $ps; Handle = $ps.BeginInvoke() })
+        }
+        $mi = 0
+        foreach ($j in $jobs) {
+            try {
+                $res = $j.Ps.EndInvoke($j.Handle)
+                if ($null -ne $res) {
+                    foreach ($f in @($res.Findings | Where-Object { $null -ne $_ })) { $script:findings.Add($f) }
+                    foreach ($d in @($res.Done | Where-Object { $null -ne $_ })) {
+                        $mi++
+                        if (-not [string]::IsNullOrWhiteSpace([string]$d.Error)) {
+                            $script:ScanErrors.Add(([string]$d.Name + ': ' + [string]$d.Error))
+                        }
+                        Write-WtScanModuleLine -IndexText ("[并行 {0,2}/{1}]" -f $mi, $Modules.Count) `
+                            -Name ([string]$d.Name) -Found ([int]$d.Found) -Seconds ([double]$d.Seconds) -L $L
+                    }
+                }
+            } catch {
+                $script:ScanErrors.Add('parallel worker: ' + $_.Exception.Message)
+            } finally {
+                try { $j.Ps.Dispose() } catch {}
+            }
+        }
+    } catch {
+        $script:ScanErrors.Add('parallel pool: ' + $_.Exception.Message)
+    } finally {
+        Stop-ScanSpinner -Handle $spinner
+        if ($null -ne $pool) { try { $pool.Close() } catch {}; try { $pool.Dispose() } catch {} }
+    }
+    # 队列仍有剩余（并行池异常降级）-> 串行补跑，保证 22 模块一个不漏
+    $left = $null
+    while ($queue.TryDequeue([ref]$left)) {
+        foreach ($m in $Modules) {
+            if ([string]$m.Name -ne [string]$left) { continue }
+            Invoke-SerialScanModule -Mod $m -Index ($Modules.Count + 1) -Total $Modules.Count -L $L
+            break
+        }
+    }
+}
+
+function Invoke-AllScans {
+    param([hashtable]$L, [int]$MaxWorkers = 0)
     $script:findings.Clear()
     $script:appFingerprint = $null
+    $script:ScanErrors.Clear()
     Write-Host ''
-    $mi = 0
     $totalSw = [System.Diagnostics.Stopwatch]::StartNew()
-    foreach ($mod in $scanModules) {
-        $mi++
-        $before = $script:findings.Count
-        # Spinner nền quay đều trong suốt thời gian module chạy (không đứng hình)
-        # try/finally: module có ném lỗi thì spinner vẫn PHẢI được dập (tránh leak
-        # luồng ghi console -> chữ đè lộn xộn lên menu về sau)
-        $spinnerHandle = Start-ScanSpinner -Text ("[{0,2}/{1}] {2}..." -f $mi, $scanModules.Count, $mod.Name)
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        try { & $mod.Fn } finally { $sw.Stop(); Stop-ScanSpinner -Handle $spinnerHandle }
-        $found = $script:findings.Count - $before
-        $countColor = if ($found -gt 0) { [ConsoleColor]::Yellow } else { [ConsoleColor]::DarkGray }
-        $redirected = $false
-        try { $redirected = [Console]::IsOutputRedirected } catch {}
-        if ($redirected) {
-            Write-Host ("√ [{0,2}/{1}] {2,-12} {3,3} {4}  ({5:N1}s)" -f $mi, $scanModules.Count, $mod.Name, $found, $L.Found, $sw.Elapsed.TotalSeconds)
-        } else {
-            # Dòng chốt nhiều màu: tích XANH LÁ = đã quét xong, số phát hiện vàng nếu > 0
-            $w = 120
-            try { $w = [Console]::WindowWidth - 1 } catch {}
-            Write-Host ("`r" + (' ' * $w) + "`r") -NoNewline
-            Write-C '√ ' -Color Green -NoNewline
-            Write-C ("[{0,2}/{1}] {2,-12} " -f $mi, $scanModules.Count, $mod.Name) -Color Gray -NoNewline
-            Write-C ("{0,3} {1}" -f $found, $L.Found) -Color $countColor -NoNewline
-            Write-C ("  ({0:N1}s)" -f $sw.Elapsed.TotalSeconds) -Color DarkGray
+    $groups = Get-WtScanModuleGroups
+    $workers = Get-WtParallelWorkerCount -ParallelModules $groups.Parallel.Count `
+        -MaxWorkers $MaxWorkers -NoParallel $script:NoParallel
+    $scriptPath = $PSCommandPath
+    if ([string]::IsNullOrWhiteSpace($scriptPath)) { $scriptPath = Join-Path $PSScriptRoot 'WinTrash.ps1' }
+    $parallelOk = $false
+    if ($workers -gt 1 -and (Test-Path -LiteralPath $scriptPath)) {
+        try {
+            Invoke-ParallelScanBatch -Modules $groups.Parallel -L $L -Workers $workers -ScriptPath $scriptPath
+            $parallelOk = $true
+        } catch {
+            $script:ScanErrors.Add('parallel init: ' + $_.Exception.Message)
+            $script:findings.Clear()
         }
+    }
+    if (-not $parallelOk) {
+        foreach ($mod in $groups.Parallel) {
+            Invoke-SerialScanModule -Mod $mod -Index 1 -Total $scanModules.Count -L $L
+        }
+    }
+    $mi = $groups.Parallel.Count
+    foreach ($mod in $groups.Serial) {
+        $mi++
+        Invoke-SerialScanModule -Mod $mod -Index $mi -Total $scanModules.Count -L $L
     }
     $totalSw.Stop()
 }
@@ -147,6 +293,9 @@ function Invoke-FlowScan {
         Write-Host ''
         Write-C ('  ' + $L.ScanNonAdminHint) -Color Yellow
     }
+    # [E6] 非 -Quiet 的 -Action scan 同样支持 -FailOn / -Threshold 退出码
+    $script:ScanExitCode = Get-QuietFailCode -Findings @($script:findings) -FailOn $script:FailOn `
+        -Threshold $script:Threshold -ScanErrorCount $script:ScanErrors.Count
 }
 
 function Invoke-FlowClean {
@@ -465,47 +614,20 @@ function Invoke-FlowRestore {
     if (-not [int]::TryParse($choice, [ref]$sel) -or $sel -lt 1 -or $sel -gt $backups.Count) { return }
     $dir = $backups[$sel - 1].FullName
 
-    $ok = 0; $fail = 0
-    # 1. Import lại toàn bộ .reg
-    foreach ($regFile in (Get-ChildItem -LiteralPath $dir -Filter '*.reg' -ErrorAction SilentlyContinue)) {
-        & reg.exe import $regFile.FullName 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            Write-StatusLine ("  √ reg import: {0}" -f $regFile.Name) -Color Green -Persist; $ok++
+    # [M6] 统一回滚核心：注册表 / 计划任务 / PATH / 环境变量 / 服务配置 / 防火墙规则
+    $progressCb = {
+        param($ev)
+        $line = [string]$ev.Text
+        if ($line.StartsWith('OK   ')) {
+            Write-StatusLine ("  √ " + $line.Substring(5)) -Color Green -Persist
+        } elseif ($line.StartsWith('FAIL ')) {
+            Write-StatusLine ("  × " + $line.Substring(5)) -Color Red -Persist
         } else {
-            Write-StatusLine ("  × reg import: {0}（需要管理员权限？）" -f $regFile.Name) -Color Red -Persist; $fail++
+            Write-StatusLine ("  " + $line) -Color Gray -Persist
         }
     }
-    # 2. Đăng ký lại scheduled task từ manifest
-    $manifest = Join-Path $dir 'tasks_manifest.txt'
-    if (Test-Path -LiteralPath $manifest) {
-        foreach ($line in (Get-Content -LiteralPath $manifest)) {
-            $parts = $line -split '\|'
-            if ($parts.Count -lt 3) { continue }
-            $xmlPath = Join-Path $dir $parts[0]
-            if (-not (Test-Path -LiteralPath $xmlPath)) { continue }
-            try {
-                Register-ScheduledTask -Xml (Get-Content -LiteralPath $xmlPath -Raw) -TaskPath $parts[1] -TaskName $parts[2] -Force -ErrorAction Stop | Out-Null
-                Write-StatusLine ("  √ task: {0}{1}" -f $parts[1], $parts[2]) -Color Green -Persist; $ok++
-            } catch {
-                Write-StatusLine ("  × task: {0} - {1}" -f $parts[2], $_.Exception.Message) -Color Red -Persist; $fail++
-            }
-        }
-    }
-    # 3. Khôi phục PATH nếu có backup
-    foreach ($scope in 'Machine', 'User') {
-        $pathFile = Join-Path $dir "PATH_$scope.txt"
-        if (-not (Test-Path -LiteralPath $pathFile)) { continue }
-        try {
-            $raw = (Get-Content -LiteralPath $pathFile -Raw).TrimEnd("`r", "`n")
-            $subKey = if ($scope -eq 'Machine') { 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'Environment' }
-            $root = if ($scope -eq 'Machine') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
-            $key = $root.OpenSubKey($subKey, $true)
-            try { $key.SetValue('Path', $raw, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
-            Write-StatusLine ("  √ PATH {0}" -f $scope) -Color Green -Persist; $ok++
-        } catch {
-            Write-StatusLine ("  × PATH {0} - {1}" -f $scope, $_.Exception.Message) -Color Red -Persist; $fail++
-        }
-    }
+    $r = Invoke-WtBackupRollbackCore -Dir $dir -Progress $progressCb
+    $ok = [int]$r.Ok; $fail = [int]$r.Fail
     Write-Host ''
     Write-Host ($L.RestoreDone -f $ok, $fail) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
     Write-Host '提示：已进入回收站的目录/文件，请从 Windows 回收站恢复。' -ForegroundColor DarkGray

@@ -50,7 +50,13 @@ if ($Action) {
     $L = Get-LangTable -Code $script:Language
     if ($Quiet -and $Action -ne 'scan') {
         Write-Host $L.QuietBadAction -ForegroundColor Yellow
-        return
+        exit 2
+    }
+    # [E6] 先校验退出码参数，非法一律 exit 2（不污染 stdout）
+    $argCheck = Test-QuietFailArgs -FailOn $script:FailOn -Threshold $script:Threshold
+    if (-not $argCheck.Valid) {
+        [Console]::Error.WriteLine('WinTrash: ' + $argCheck.Message)
+        exit 2
     }
     $script:ScanOtherUsers = [bool]$ScanOtherUsers
     if ($Quiet) { Enable-QuietMode }   # [B6] phải tắt tiếng trước mọi thứ khác in ra
@@ -62,6 +68,8 @@ if ($Action) {
     Invoke-OneAction -L $L -Key $Action
     # Cửa sổ admin mở riêng cho clean-resume: giữ lại để người dùng đọc kết quả
     if ($Action -eq 'clean-resume' -and (Test-Interactive)) { Read-Host $L.PressEnter | Out-Null }
+    # [E6] -Action scan（含 -Quiet）按 -FailOn / -Threshold 返回退出码
+    if ($Action -eq 'scan' -and $script:ScanExitCode -ne 0) { exit $script:ScanExitCode }
     return
 }
 

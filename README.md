@@ -158,12 +158,14 @@ WPF 图形界面包含 11 个视图（侧栏顺序）：**扫描结果 / 清理�
 1. **扫描只读**：不写磁盘、不改注册表。
 2. **人工确认**：无「一键全清」，必须逐项勾选并二次确认。
 3. **强制备份**：每次清理生成 `WinTrashBackups\<时间戳>\`：
-   - 注册表 → `regkey_*.reg` / `regval_*.reg`
+   - 注册表 → `regkey_*.reg` / `regval_*.reg` / `regvals_*.reg`
    - 计划任务 → `task_*.xml` + `tasks_manifest.txt`
-   - PATH / 服务 / 防火墙 → 快照文件
+   - PATH → `PATH_Machine.txt` / `PATH_User.txt`；PATH 之外的环境变量 → `env_manifest.json`
+   - 服务配置 → `service_*.reg` + `services_manifest.json`；防火墙规则 → `firewall_rules_info.txt` + `firewall_rules.json`
    - 全过程日志 → `cleanup.log`
 4. **回收站兜底**：文件 / 目录进回收站；**超过 4 GB** 的目录移入备份目录，避免回收站配额静默永久删除。
-5. **可回滚**：`-Action restore` 恢复备份，或 GUI「快照与回滚」整批还原。
+5. **可回滚**：`-Action restore` 恢复备份，或 GUI「备份与恢复 / 快照与回滚」整批还原；注册表、计划任务、PATH、环境变量、服务配置与防火墙规则一并还原，**回滚不会自动启动服务**。旧备份批次仍按原方式还原。
+6. **扫描更快**：纯文件 / 注册表位置自动 2–4 路并发检查，服务 / 计划任务 / 防火墙等 WMI 位置保持顺序检查；结果与串行一致。如需回退，加 `-NoParallel`。
 
 ---
 
@@ -329,6 +331,12 @@ GUI 侧栏「**规则**」视图可在界面里维护 `wintrash.cn-rules.json`�
 # 静默扫描，输出 JSON（CI / 脚本）
 .\WinTrash.ps1 -Language zh -Action scan -Quiet | ConvertFrom-Json
 
+# 静默扫描并按高危项数量返回退出码：0 未超 / 1 超阈值 / 2 参数或扫描错误
+.\WinTrash.ps1 -Language zh -Action scan -Quiet -FailOn high -Threshold 1
+
+# 回退为完全串行扫描
+.\WinTrash.ps1 -Language zh -Action scan -NoParallel
+
 # 清理前先创建系统还原点（需管理员，默认关闭）
 .\WinTrash.ps1 -Language zh -Action clean -RestorePoint
 
@@ -367,6 +375,9 @@ GUI 侧栏「**规则**」视图可在界面里维护 `wintrash.cn-rules.json`�
 | `-ScanOtherUsers` | 开关 | 扫描其他用户配置文件（需管理员） |
 | `-NoGui` | 开关 | 进入控制台菜单 |
 | `-DataDir` | 目录路径 | 备份 / 快照 / 报告 / 历史 / 配置的数据目录；省略时脚本同目录可写则用脚本目录，否则回退 `%LOCALAPPDATA%\WinTrash-CN` |
+| `-NoParallel` | 开关 | 关闭受限并行扫描，回退全串行（默认开启 2–4 路并发） |
+| `-FailOn` | `high` `medium` `any` `score` | 扫描退出码判定依据（默认 `high`）：`high` 高危项、`medium` 高危+中危项、`any` 全部发现项、`score` 健康评分低于阈值；只读，不清理 |
+| `-Threshold` | 整数 | `-FailOn` 的阈值：计数类默认 `1`（达到即返回 1），`score` 默认 `90`（最低允许评分，1–100） |
 
 <details>
 <summary>展开全部 -Action 动作</summary>

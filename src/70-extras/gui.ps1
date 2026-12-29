@@ -6385,55 +6385,8 @@ function Invoke-GuiDiagnose {
 
 function Invoke-GuiRestoreBackup {
     param([string]$Dir, [scriptblock]$Progress)
-    $ok = 0
-    $fail = 0
-    $regFiles = @(Get-ChildItem -LiteralPath $Dir -Filter '*.reg' -File -ErrorAction SilentlyContinue)
-    foreach ($regFile in $regFiles) {
-        & reg.exe import $regFile.FullName 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            $ok++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   ' + $regFile.Name) } }
-        } else {
-            $fail++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL ' + $regFile.Name) } }
-        }
-    }
-    $manifest = Join-Path $Dir 'tasks_manifest.txt'
-    if (Test-Path -LiteralPath $manifest) {
-        foreach ($line in @(Get-Content -LiteralPath $manifest)) {
-            $parts = @([string]$line -split '\|')
-            if ($parts.Count -lt 3) { continue }
-            $xmlPath = Join-Path $Dir $parts[0]
-            if (-not (Test-Path -LiteralPath $xmlPath)) { continue }
-            try {
-                Register-ScheduledTask -Xml (Get-Content -LiteralPath $xmlPath -Raw) -TaskPath $parts[1] -TaskName $parts[2] -Force -ErrorAction Stop | Out-Null
-                $ok++
-                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   task ' + $parts[1] + $parts[2]) } }
-            } catch {
-                $fail++
-                if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL task ' + $parts[2] + ' - ' + $_.Exception.Message) } }
-            }
-        }
-    }
-    foreach ($scope in @('Machine', 'User')) {
-        $pathFile = Join-Path $Dir ('PATH_' + $scope + '.txt')
-        if (-not (Test-Path -LiteralPath $pathFile)) { continue }
-        try {
-            $raw = (Get-Content -LiteralPath $pathFile -Raw).TrimEnd([char]13, [char]10)
-            $subKey = 'Environment'
-            if ($scope -eq 'Machine') { $subKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
-            $root = [Microsoft.Win32.Registry]::CurrentUser
-            if ($scope -eq 'Machine') { $root = [Microsoft.Win32.Registry]::LocalMachine }
-            $key = $root.OpenSubKey($subKey, $true)
-            try { $key.SetValue('Path', $raw, [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
-            $ok++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('OK   PATH ' + $scope) } }
-        } catch {
-            $fail++
-            if ($null -ne $Progress) { & $Progress @{ Type = 'restore-progress'; Text = ('FAIL PATH ' + $scope + ' - ' + $_.Exception.Message) } }
-        }
-    }
-    if ($null -ne $Progress) { & $Progress @{ Type = 'restore-done'; Ok = $ok; Fail = $fail } }
+    $r = Invoke-WtBackupRollbackCore -Dir $Dir -Progress $Progress
+    if ($null -ne $Progress) { & $Progress @{ Type = 'restore-done'; Ok = [int]$r.Ok; Fail = [int]$r.Fail } }
 }
 
 function Check-GuiPendingClean {
