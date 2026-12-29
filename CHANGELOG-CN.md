@@ -39,6 +39,13 @@
 - 空间分析去掉三个独立勾选框，改为**直接点类别卡片选中 / 取消**（顶部提供「全选 / 全不选」）；没有可清理旧文件的类别置灰并显示「没有可清理的旧文件」。影响面面板按视图分派：只在「扫描结果」和「空间分析」显示（其余 9 个视图隐藏并释放列宽）；空间分析页右栏只对已选卡片做聚合摘要（新增纯函数 `Get-SpaceSelectionSummary`，不重新扫盘，点清理才生成清单）；影响面的清理 / 清空按钮按当前视图分派。
 - 统一待清理确认队列 `$script:GuiConfirmItems` 取代 `GuiSpacePending`：有参设置、无参清空，确认与取消都会清空，避免取消后残留上次空间分析清单串台。一键体检「清理本步」直接传 `-Items` 弹确认，不再改写扫描勾选、不再跳转到扫描结果。
 - GUI 布局去掉外层横向 `ScrollViewer` 与 `MinWidth="1160"`；类别路径与最大 20 个文件路径改用省略号截断 + 悬停显示完整路径，解决长文件名把右栏撑出横向滚动条的问题。新增 7 语言文案键 `SpaceSelectAllBtn / SpaceSelectNoneBtn / SpaceNoOldFiles / SpaceImpactEmpty / SpaceImpactNone / SpaceImpactRecycle / SpaceImpactHint`，删除 `SpaceChkUserTemp / SpaceChkWinTemp / SpaceChkCrash`。
+- 清理按钮文案收敛：7 语言去掉「（24 小时前）」等后缀改为「清理选中的旧文件」，规则说明移入悬停提示（复用 `SpaceImpactHint`）；切回扫描视图时重置该提示，避免串台。
+- GUI 内 4 处 `Remove-Item Env:WINTRASH_GUI_CACHE / WINTRASH_GUI` 改为 `[Environment]::SetEnvironmentVariable(..., $null)`，不依赖 `Env:` 驱动器，在受限 / 沙箱环境下不再被删除策略拦下。
+
+### 文档与素材
+
+- README 面向大规模用户重排：保留原有章节框架与开头两行介绍，新增「30 秒上手」、6 张 v1.9.2 真实界面演示图（扫描结果 + 影响面 / 一键体检 / 空间分析 / 清理确认 / 规则编辑器 / 报告导出）、「适合谁用 / 不适合谁」「隐私与安全承诺」「参与与反馈」「11 个视图一句话说明表」与 3 条新 FAQ（Q6 误删 / Q7 管理员 / Q8 扫描耗时）。
+- 新增素材 `assets/demo-*.png` 共 6 张（1600 px 宽、256 色量化，合计约 705 KB），均由本机实际运行 v1.9.2 界面截图。
 
 ### 验证
 

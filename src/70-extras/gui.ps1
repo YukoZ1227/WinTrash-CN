@@ -6143,7 +6143,7 @@ function Confirm-GuiClean {
             if ($cacheFile) { try { Remove-Item -LiteralPath $cacheFile -Force -ErrorAction SilentlyContinue } catch { } }
             Show-GuiToast ($T.ElevateFail -f $_.Exception.Message) 5
         } finally {
-            Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
+            [Environment]::SetEnvironmentVariable('WINTRASH_GUI_CACHE', $null)
         }
         return
     }
@@ -6166,7 +6166,7 @@ function Start-GuiElevate {
         if ($cacheFile) { try { Remove-Item -LiteralPath $cacheFile -Force -ErrorAction SilentlyContinue } catch { } }
         [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.ElevateFail -f $_.Exception.Message), $T.Title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
     } finally {
-        Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
+        [Environment]::SetEnvironmentVariable('WINTRASH_GUI_CACHE', $null)
     }
 }
 
@@ -6577,7 +6577,7 @@ function Show-GuiWindowOnce {
         $cacheEnv = [string]$env:WINTRASH_GUI_CACHE
         if ($cacheEnv -and (Test-Path -LiteralPath $cacheEnv)) { $script:GuiCacheFile = $cacheEnv }
     }
-    Remove-Item Env:WINTRASH_GUI_CACHE -ErrorAction SilentlyContinue
+    [Environment]::SetEnvironmentVariable('WINTRASH_GUI_CACHE', $null)
     $script:GuiSortKey = ''
     $script:GuiSortAsc = $true
     $script:GuiVisible = $null
@@ -7214,6 +7214,6 @@ function Show-WinTrashGui {
             break
         }
     } finally {
-        if ($null -eq $prevGuiEnv) { Remove-Item Env:WINTRASH_GUI -ErrorAction SilentlyContinue } else { $env:WINTRASH_GUI = $prevGuiEnv }
+        if ($null -eq $prevGuiEnv) { [Environment]::SetEnvironmentVariable('WINTRASH_GUI', $null) } else { $env:WINTRASH_GUI = $prevGuiEnv }
     }
 }
