@@ -5,10 +5,10 @@
 面向中国用户增强的 [WinTrash](https://github.com/hasoftware/WinTrash) 分支：内置 **87 家国产软件**残留规则、浏览器扩展清理、WPF 图形界面、7 种界面语言。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![PowerShell 5.1+](https://img.shields.io/badge/PowerShell-5.1%20%7C%207%2B-5391FE)](https://github.com/YukoZ1227/WinTrash/releases)
-[![Release](https://img.shields.io/badge/Download-Releases-brightgreen)](https://github.com/YukoZ1227/WinTrash/releases/latest)
-[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](https://github.com/YukoZ1227/WinTrash/releases/latest)
-[![零安装·不联网](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E4%B8%8D%E8%A3%85-%E4%B8%8D%E8%81%94%E7%BD%91-34A853)](https://github.com/YukoZ1227/WinTrash-CN)
+[![PowerShell 5.1+](https://img.shields.io/badge/PowerShell-5.1%20%7C%207%2B-5391FE)](https://github.com/YukoZ1227/WinTrash-CN/releases)
+[![Release](https://img.shields.io/badge/Download-Releases-brightgreen)](https://github.com/YukoZ1227/WinTrash-CN/releases/latest)
+[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)](https://github.com/YukoZ1227/WinTrash-CN/releases/latest)
+[![零安装·默认不联网](https://img.shields.io/badge/%E9%9B%B6%E5%AE%89%E8%A3%85-%E9%BB%98%E8%AE%A4%E4%B8%8D%E8%81%94%E7%BD%91-34A853)](https://github.com/YukoZ1227/WinTrash-CN)
 
 > 本项目 fork 自 [hasoftware/WinTrash](https://github.com/hasoftware/WinTrash)（MIT License），属二次创作。上游版权见 [LICENSE](LICENSE)，衍生声明见 [NOTICE.md](NOTICE.md)，本 fork 变更见 [CHANGELOG-CN.md](CHANGELOG-CN.md)。
 
@@ -16,8 +16,8 @@
 
 ![WinTrash-CN 图形界面](assets/win-trash-gui-preview.png)
 
-> **30 秒上手**：① 下载 Releases 里的 `WinTrash.exe`（连同 `WinTrash.ps1` 放同一目录）→ ② 双击打开，点「重新扫描」 → ③ 在左侧列表勾选，右栏看清影响面，确认后清理。
-> **全程只读扫描 → 删除前强制备份 → 删错能回滚**，不联网、不上传、不改浏览器配置。
+> **30 秒上手**：① 下载 Releases 里的 `WinTrash-CN-<版本>.zip` 并解压 → ② 双击其中的 `WinTrash.exe` → ③ 点「重新扫描」，在左侧勾选、右栏看清影响面后清理。
+> **全程只读扫描 → 删除前强制备份 → 删错能回滚**，扫描与清理全程不联网、不上传、不改浏览器配置（检查更新与打开 GitHub 仓库只在你点击并弹窗确认后进行）。
 
 ## 界面一览（v1.9.2 真实截图）
 
@@ -50,7 +50,7 @@
 - **开箱即用**：单文件 PowerShell 脚本，兼容 PS 5.1 / 7+，零依赖；提供 GUI 与 CLI 启动器。
 - **高阶工具**：一键体检（`health`，含清洁度评分与趋势）、C 盘空间分析（`space`）、Appx 孤儿目录审计（`appx`）、字体与文件关联审计（`assoc`）、启动项安全审计（`audit`）、厂商规则自检（`rules`）、脱敏诊断包（`diagnose`）、定向厂商报告（`vendor`）、快照对比回滚（`snapshot`）、自动扫描计划（`schedule`）、静默 JSON 输出（`-Quiet`）、便携数据目录（`-DataDir`）、7 种界面语言。
 
-**它不做的事**：不自动删除任何东西；不改浏览器配置；不上传数据、不联网；已禁用上游自动更新。
+**它不做的事**：不自动删除任何东西；不改浏览器配置；不上传数据、扫描与清理不联网；已禁用上游自动更新，永不自动联网检查或覆盖本地文件。
 
 ### 适合谁用
 
@@ -70,26 +70,36 @@
 
 ## 下载与启动
 
-**运行环境**：Windows 10 / 11（Windows 7 需 PowerShell 5.1，部分界面特性不可用）；内置 Windows PowerShell 5.1 或 PowerShell 7+；约 200 MB 磁盘空间（含备份目录）；**全程不联网、不注册、不写系统服务**。
+**运行环境**：Windows 10 / 11（Windows 7 需 PowerShell 5.1，部分界面特性不可用）；内置 Windows PowerShell 5.1 或 PowerShell 7+；约 200 MB 磁盘空间（含备份目录）；**扫描清理全程不联网、不注册、不写系统服务**。
 
-### 推荐：下载 Releases（无需配置执行策略）
+### 推荐：下载 Releases 整包 zip（无需配置执行策略）
 
-前往 [**Releases**](https://github.com/YukoZ1227/WinTrash/releases/latest) 下载以下文件并解压到同一目录：
+前往 [**Releases**](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 下载整包 **`WinTrash-CN-<版本>.zip`**（如 `WinTrash-CN-1.9.4.1.zip`），解压到一个文件夹后双击 `WinTrash.exe` 即可。zip 内已配齐 3 个必须放在一起使用的文件：
 
-| 文件 | 大小 | 说明 |
+| zip 内文件 | 大小 | 说明 |
 |---|---|---|
 | `WinTrash.exe` | ~15 KB | **图形界面版**，双击直接打开 WPF 界面 |
 | `WinTrash.Cli.exe` | ~15 KB | **命令行版**，输出保留在控制台 |
-| `WinTrash.ps1` | ~1 MB | 脚本本体，必须与 exe 同目录 |
+| `WinTrash.ps1` | ~1 MB | 脚本本体，必须与 exe 同目录（exe 运行时读取它） |
 
 > 使用 exe 无需 `Unblock-File` 或修改执行策略；也可只下载 `WinTrash.ps1` 单文件使用。
-> 首次运行会在脚本同目录生成 `WinTrashBackups\`（备份）、`WinTrashSnapshots\`（快照）与 `ScanHistory\`（扫描历史）三个目录，属于正常现象。
+> 首次运行会在脚本同目录（若不可写则自动回退 `%LOCALAPPDATA%\WinTrash-CN`）生成 `WinTrashBackups\`（备份）、`WinTrashSnapshots\`（快照）与 `ScanHistory\`（扫描历史），属于正常现象。
+
+### 可选：检查更新与给作者点 Star（每次先问你，用完即断网）
+
+软件**永不自动联网检查更新、永不自动覆盖你的文件**，命令行（CLI）也保持全程零联网。在图形界面里：
+
+- **检查更新**（左侧「设置」→「版本与更新」→「检查更新」）：点击后先弹三选一确认框——
+  1. **同意联网检查**：只在这一次向 `api.github.com` 发 **1 次**只读 HTTPS 请求查询最新正式版（带 8 秒超时与 `Connection: close`，不携带任何个人信息），查完**立即关闭 TCP 连接**恢复离线。若有新版会展示更新说明，再让你二选一：**「联网下载更新包」**（精确下载 Release 里的 `WinTrash-CN-<版本>.zip`，优先用 GitHub API 自带 `digest` 校验 SHA256，下载完同样立即断网，只解压到 `WinTrashUpdates\<版本号>\` 暂存目录、绝不覆盖当前文件，并帮你打开暂存文件夹与当前程序目录方便手动替换）或 **「打开 Releases 页」**；若无匹配 zip 或缺 SHA256 则只提供网页下载。查询失败/超时也保证连接已关闭，可改用 Releases 网页。
+  2. **打开 Releases 页**：PowerShell 不发任何网络请求，只调用系统默认浏览器打开 `releases/latest` 页面。
+  3. **取消**：直接关闭，什么都不发生。
+- **给作者点 Star / 打开本仓库**：左侧栏底部常驻「⭐ 给作者点 Star」，或设置页「打开本仓库」。点击后先弹轻确认框，确认「打开浏览器」后才交给默认浏览器打开 `https://github.com/YukoZ1227/WinTrash-CN`（这一步 PowerShell 自身不联网；登录 GitHub 后在网页右上角点 Star 即可支持作者）。
 
 ### 仅用脚本 / 克隆仓库
 
 ```powershell
-git clone https://github.com/YukoZ1227/WinTrash.git
-cd WinTrash
+git clone https://github.com/YukoZ1227/WinTrash-CN.git
+cd WinTrash-CN
 
 # 解除网络下载锁定（仅首次）
 Unblock-File .\WinTrash.ps1
@@ -482,7 +492,7 @@ GUI 侧栏「**规则**」视图可在界面里维护 `wintrash.cn-rules.json`�
 
 **确认来源可信后的处理步骤**：
 
-1. 仅从本仓库 [Releases](https://github.com/YukoZ1227/WinTrash/releases/latest) 或自行构建的源码获取文件。
+1. 仅从本仓库 [Releases](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 或自行构建的源码获取文件。
 2. 若已被删除：先从火绒隔离区恢复，或重新下载。
 3. 火绒 → **信任区** → 添加文件 `WinTrash.ps1`（或添加脚本所在文件夹）。
 4. **不要关闭实时防护**；建议用 `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` 替代长期使用 `Bypass`。
@@ -518,7 +528,7 @@ GUI 侧栏「**规则**」视图可在界面里维护 `wintrash.cn-rules.json`�
 <details>
 <summary>Q4：会自动更新或联网吗？</summary>
 
-不会。本 fork 已禁用上游自动更新通道；请关注本仓库 Releases 手动更新。
+**不会自动更新，也绝不会在你不知情时联网。** 扫描、清理、体检、空间分析、备份与回滚全程零网络请求。已禁用上游自动更新通道。只有当你在 GUI 里主动点「检查更新」、并在确认框选「同意联网检查」时，才临时向 GitHub 官方接口发 1 次只读请求查版本，查完立即断开连接；下载更新包也需要你再次确认，且只解压到独立暂存目录、校验 SHA256、绝不覆盖正在运行的文件。打开 GitHub 仓库 / 点 Star 同样每次先弹确认框、由你的默认浏览器打开。即使用防火墙完全拦截本软件出站，全部核心功能也不受影响。
 
 </details>
 
@@ -556,7 +566,8 @@ GUI 侧栏「**规则**」视图可在界面里维护 `wintrash.cn-rules.json`�
 
 | 承诺 | 说明 |
 |---|---|
-| **不联网** | 全流程无任何网络请求，不做在线查杀、不做规则云同步 |
+| **不联网** | 扫描、清理、体检、空间分析与备份回滚全流程无任何网络请求，不做在线查杀、不做规则云同步 |
+| **联网先问你** | 永不自动检查更新；查更新、下载更新、打开 GitHub 仓库每次都弹窗说明并征得同意，单次瞬时联网用完立即断开连接，CLI 保持零联网 |
 | **不上传** | 不采集、不上传任何机器信息、文件路径或扫描结果；报告文件只写到本地磁盘 |
 | **只读扫描** | 扫描阶段不写磁盘、不改注册表，误操作零成本 |
 | **删除前必备份** | 每次清理生成备份目录（`.reg` / `.xml` / 快照 / 日志），可整批回滚 |

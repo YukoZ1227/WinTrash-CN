@@ -1817,17 +1817,17 @@ Describe 'v1.9.1 M8: quan tri backup (luu giu / nen zip / goi di chuyen)' {
 }
 
 Describe 'v1.9.1: phien ban va GuiText' {
-    It 'VERSION = 1.9.4 va WinTrashVersion = 1.9.4' {
+    It 'VERSION = 1.9.4.1 va WinTrashVersion = 1.9.4.1' {
         $root = Split-Path -Parent $PSScriptRoot
-        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.4'
-        $script:WinTrashVersion.ToString() | Should -Be '1.9.4'
+        (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() | Should -Be '1.9.4.1'
+        $script:WinTrashVersion.ToString() | Should -Be '1.9.4.1'
     }
     It '7 ngon ngu GuiText cung tap khoa (gom khoa moi rules/audit/backup) = 257' {
         $zhKeys = (@($script:GuiText['zh'].Keys) | Sort-Object) -join ','
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 315
+        @($script:GuiText['zh'].Keys).Count | Should -Be 355
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -2502,7 +2502,7 @@ Describe 'v1.9.3 E5: diagnose bundle (redacted, read-only)' {
         [void](New-Item -ItemType Directory -Path $tmp -Force)
         try {
             $info = Get-WtDiagnoseInfo -Root $tmp -UserName 'secretuser' -ComputerName 'secretpc'
-            $info.Version | Should -Be '1.9.4'
+            $info.Version | Should -Be '1.9.4.1'
             $info.IsAdmin | Should -BeOfType [bool]
             $txt = Format-WtDiagnoseText -Info $info
             $txt | Should -Match 'WinTrash-CN Diagnostics'
@@ -2755,5 +2755,190 @@ Describe 'v1.9.4 M6: rollback loop closure' {
         $rb | Should -Match 'New-NetFirewallRule'
         $rb | Should -Match 'sc\.exe create'
         $rb | Should -Not -Match 'Start-Service\s+'
+    }
+}
+
+Describe 'v1.9.4.1 E4: optional update check - pure offline functions' {
+    It 'Test-UpdatePrompt never auto-checks and returns false silently' {
+        $out = @(Test-UpdatePrompt -L @{})
+        $out.Count | Should -Be 1
+        $out[0] | Should -BeFalse
+    }
+    It 'ConvertFrom-WtReleaseTag parses 4-part and 3-part tags and rejects junk' {
+        (ConvertFrom-WtReleaseTag -Tag 'v1.9.4.1').ToString() | Should -Be '1.9.4.1'
+        (ConvertFrom-WtReleaseTag -Tag 'V1.9.4').ToString() | Should -Be '1.9.4'
+        (ConvertFrom-WtReleaseTag -Tag '1.9.3').ToString() | Should -Be '1.9.3'
+        (ConvertFrom-WtReleaseTag -Tag '') | Should -BeNullOrEmpty
+        (ConvertFrom-WtReleaseTag -Tag 'latest') | Should -BeNullOrEmpty
+        (ConvertFrom-WtReleaseTag -Tag 'v1.9.4.1-beta.1') | Should -BeNullOrEmpty
+    }
+    It 'Get-WtUpdateComparison compares padded versions without downgrade' {
+        $cur = [version]'1.9.4.1'
+        (Get-WtUpdateComparison -Current $cur -Release ([pscustomobject]@{ Tag = 'v1.9.4.1'; Version = [version]'1.9.4.1' })) | Should -Be 'UpToDate'
+        (Get-WtUpdateComparison -Current $cur -Release ([pscustomobject]@{ Tag = 'v1.9.3'; Version = [version]'1.9.3' })) | Should -Be 'UpToDate'
+        (Get-WtUpdateComparison -Current $cur -Release ([pscustomobject]@{ Tag = 'v1.9.4'; Version = [version]'1.9.4' })) | Should -Be 'UpToDate'
+        (Get-WtUpdateComparison -Current ([version]'1.9.4') -Release ([pscustomobject]@{ Tag = 'v1.9.4.1'; Version = [version]'1.9.4.1' })) | Should -Be 'UpdateAvailable'
+        (Get-WtUpdateComparison -Current $cur -Release $null) | Should -Be 'NoRelease'
+    }
+    It 'URL allowlists only allow this repo on https github.com' {
+        (Test-WtAllowedRepoUrl -Url 'https://github.com/YukoZ1227/WinTrash-CN') | Should -BeTrue
+        (Test-WtAllowedRepoUrl -Url 'https://github.com/YukoZ1227/WinTrash-CN/releases/latest') | Should -BeTrue
+        (Test-WtAllowedRepoUrl -Url 'https://github.com/YukoZ1227/WinTrash-CN/releases/tag/v1.9.4.1') | Should -BeTrue
+        (Test-WtAllowedRepoUrl -Url 'http://github.com/YukoZ1227/WinTrash-CN') | Should -BeFalse
+        (Test-WtAllowedRepoUrl -Url 'https://github.com.evil.com/YukoZ1227/WinTrash-CN') | Should -BeFalse
+        (Test-WtAllowedRepoUrl -Url 'https://github.com/YukoZ1227/WinTrash') | Should -BeFalse
+        (Test-WtAllowedAssetUrl -Url 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash-CN-1.9.4.1.zip') | Should -BeTrue
+        (Test-WtAllowedAssetUrl -Url 'https://evil.example.com/WinTrash-CN-1.9.4.1.zip') | Should -BeFalse
+    }
+    It 'ConvertFrom-WtGithubRelease normalizes payload and falls back untrusted html_url' {
+        $obj = [pscustomobject]@{
+            tag_name = 'v1.9.4.1'
+            html_url = 'https://evil.example.com/fake'
+            body     = '## Added' + [Environment]::NewLine + '- new check'
+            assets   = @(
+                [pscustomobject]@{ name = 'WinTrash-CN-1.9.4.1.zip'; browser_download_url = 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash-CN-1.9.4.1.zip'; size = 12345; digest = ('sha256:' + ('a' * 64)) },
+                [pscustomobject]@{ name = 'WinTrash.exe'; browser_download_url = 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash.exe'; size = 14848; digest = '' }
+            )
+        }
+        $json = $obj | ConvertTo-Json -Depth 5
+        $rel = ConvertFrom-WtGithubRelease -Payload $json
+        $null -ne $rel | Should -BeTrue
+        $rel.Tag | Should -Be 'v1.9.4.1'
+        $rel.Version.ToString() | Should -Be '1.9.4.1'
+        $rel.HtmlUrl | Should -Be 'https://github.com/YukoZ1227/WinTrash-CN/releases/latest'
+        @($rel.Assets).Count | Should -Be 2
+        (ConvertFrom-WtGithubRelease -Payload 'not-json') | Should -BeNullOrEmpty
+        (ConvertFrom-WtGithubRelease -Payload '{"tag_name":"latest"}') | Should -BeNullOrEmpty
+    }
+    It 'Select-WtUpdateZipAsset only accepts exact matching zip on allowed URL' {
+        $rel = [pscustomobject]@{
+            Version = [version]'1.9.4.1'
+            Tag = 'v1.9.4.1'
+            Assets = @(
+                [pscustomobject]@{ Name = 'WinTrash.exe'; Url = 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash.exe'; Digest = '' },
+                [pscustomobject]@{ Name = 'WinTrash-CN-1.9.4.1.zip'; Url = 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash-CN-1.9.4.1.zip'; Digest = '' }
+            )
+        }
+        $a = Select-WtUpdateZipAsset -Release $rel
+        $a.Name | Should -Be 'WinTrash-CN-1.9.4.1.zip'
+        $noZip = [pscustomobject]@{ Version = [version]'1.9.4'; Assets = @($rel.Assets[0]) }
+        (Select-WtUpdateZipAsset -Release $noZip) | Should -BeNullOrEmpty
+    }
+    It 'Get-WtAssetSha256 prefers API digest and falls back to SHA256SUMS.txt by file name' {
+        $hex = ('b' * 64).ToUpperInvariant()
+        $a1 = [pscustomobject]@{ Name = 'WinTrash-CN-1.9.4.1.zip'; Digest = ('sha256:' + $hex.ToLowerInvariant()) }
+        (Get-WtAssetSha256 -Asset $a1 -SumsText 'deadbeef') | Should -Be $hex
+        $a2 = [pscustomobject]@{ Name = 'WinTrash-CN-1.9.4.1.zip'; Digest = 'sha256:bad' }
+        $sums = ($hex.ToLowerInvariant() + '  WinTrash-CN-1.9.4.1.zip' + [Environment]::NewLine + 'cc' + ('0' * 62) + ' *other.zip')
+        (Get-WtAssetSha256 -Asset $a2 -SumsText $sums) | Should -Be $hex
+        $sums2 = ($hex.ToLowerInvariant() + '  ./dist/WinTrash-CN-1.9.4.1.zip')
+        (Get-WtAssetSha256 -Asset $a2 -SumsText $sums2) | Should -Be $hex
+        (Get-WtAssetSha256 -Asset $a2 -SumsText '') | Should -BeNullOrEmpty
+        (Get-WtAssetSha256 -Asset $null) | Should -BeNullOrEmpty
+    }
+    It 'Format-WtReleaseNotes strips markdown noise and respects budgets' {
+        $body = "<!-- secret -->" + [Environment]::NewLine + '# Highlights' + [Environment]::NewLine + '- **Faster** scans' + [Environment]::NewLine + '[![badge](https://img.shields.io/x.svg)](https://x)' + [Environment]::NewLine + '[ref]: https://example.com' + [Environment]::NewLine + '- Second item'
+        $txt = Format-WtReleaseNotes -Body $body -MaxLines 8 -MaxChars 420
+        ($txt -notmatch 'secret') | Should -BeTrue
+        ($txt -notmatch 'img\.shields\.io') | Should -BeTrue
+        ($txt -notmatch '\*\*') | Should -BeTrue
+        ($txt -match 'Faster scans') | Should -BeTrue
+        $multi = 'line1' + [Environment]::NewLine + 'line2' + [Environment]::NewLine + 'line3'
+        (Format-WtReleaseNotes -Body $multi -MaxLines 1 -MaxChars 500) | Should -Not -Match 'line2'
+        (Format-WtReleaseNotes -Body '') | Should -BeNullOrEmpty
+    }
+    It 'Get-WtUpdateStagingDir builds version-scoped folder under WinTrashUpdates' {
+        $d = Get-WtUpdateStagingDir -Version ([version]'1.9.4.1') -BaseDir 'C:\TempDemo'
+        $d | Should -Be (Join-Path 'C:\TempDemo' (Join-Path 'WinTrashUpdates' '1.9.4.1'))
+    }
+    It 'Save-WtReleaseZipUpdate refuses NoZip / NoSha256 offline without creating staging dir' {
+        $tmpBase = Join-Path ([System.IO.Path]::GetTempPath()) ('WinTrashUpdTest_' + [guid]::NewGuid().ToString('N'))
+        try {
+            $relNoZip = [pscustomobject]@{ Version = [version]'1.9.4.1'; Assets = @([pscustomobject]@{ Name = 'WinTrash.exe'; Url = 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash.exe'; Digest = '' }) }
+            $r1 = Save-WtReleaseZipUpdate -Release $relNoZip -DestBase $tmpBase
+            $r1.Ok | Should -BeFalse
+            $r1.Code | Should -Be 'NoZip'
+            $relNoSha = [pscustomobject]@{ Version = [version]'1.9.4.1'; Assets = @([pscustomobject]@{ Name = 'WinTrash-CN-1.9.4.1.zip'; Url = 'https://github.com/YukoZ1227/WinTrash-CN/releases/download/v1.9.4.1/WinTrash-CN-1.9.4.1.zip'; Digest = '' }) }
+            $r2 = Save-WtReleaseZipUpdate -Release $relNoSha -DestBase $tmpBase
+            $r2.Ok | Should -BeFalse
+            $r2.Code | Should -Be 'NoSha256'
+            (Test-Path -LiteralPath (Join-Path $tmpBase 'WinTrashUpdates')) | Should -BeFalse
+        } finally {
+            if (Test-Path -LiteralPath $tmpBase) { [System.IO.Directory]::Delete($tmpBase, $true) }
+        }
+    }
+}
+
+Describe 'v1.9.4.1 E4: safe zip extraction & network guard structure' {
+    It 'Expand-WtSafeZip extracts flat zip and blocks Zip Slip traversal' {
+        try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('WinTrashZipTest_' + [guid]::NewGuid().ToString('N'))
+        [void][System.IO.Directory]::CreateDirectory($tmp)
+        try {
+            $okZip = Join-Path $tmp 'ok.zip'
+            $fs = [System.IO.File]::Open($okZip, [System.IO.FileMode]::CreateNew)
+            try {
+                $za = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+                try {
+                    $e = $za.CreateEntry('WinTrash.ps1')
+                    $es = $e.Open()
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes('# payload ok')
+                    $es.Write($bytes, 0, $bytes.Length)
+                    $es.Close()
+                } finally { $za.Dispose() }
+            } finally { $fs.Dispose() }
+            $outDir = Join-Path $tmp 'out'
+            (Expand-WtSafeZip -ZipPath $okZip -DestDir $outDir) | Should -Be 1
+            (Get-Content -LiteralPath (Join-Path $outDir 'WinTrash.ps1') -Raw -Encoding UTF8) | Should -Be '# payload ok'
+
+            $badZip = Join-Path $tmp 'bad.zip'
+            $fs2 = [System.IO.File]::Open($badZip, [System.IO.FileMode]::CreateNew)
+            try {
+                $za2 = New-Object System.IO.Compression.ZipArchive($fs2, [System.IO.Compression.ZipArchiveMode]::Create)
+                try {
+                    $e2 = $za2.CreateEntry('../evil.txt')
+                    $es2 = $e2.Open()
+                    $b2 = [System.Text.Encoding]::UTF8.GetBytes('bad')
+                    $es2.Write($b2, 0, $b2.Length)
+                    $es2.Close()
+                } finally { $za2.Dispose() }
+            } finally { $fs2.Dispose() }
+            $outBad = Join-Path $tmp 'outbad'
+            { Expand-WtSafeZip -ZipPath $badZip -DestDir $outBad } | Should -Throw
+            (Test-Path -LiteralPath (Join-Path $tmp 'evil.txt')) | Should -BeFalse
+        } finally {
+            if (Test-Path -LiteralPath $tmp) { [System.IO.Directory]::Delete($tmp, $true) }
+        }
+    }
+    It 'HTTP helper forces KeepAlive=false and closes response in finally; no legacy overwrite self-update' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $su = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/selfupdate.ps1'), [System.Text.Encoding]::UTF8)
+        $su | Should -Match 'KeepAlive = \$false'
+        $su | Should -Match '\$resp\.Close\(\)'
+        $su | Should -Not -Match 'function Invoke-SelfUpdate'
+        $su | Should -Not -Match 'raw\.githubusercontent\.com'
+        $tp = [regex]::Match($su, '(?s)function Test-UpdatePrompt\s*\{.*?\n\}').Value
+        $tp | Should -Not -Match 'Invoke-WebRequest|HttpWebRequest'
+        $gui = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/gui.ps1'), [System.Text.Encoding]::UTF8)
+        $gui | Should -Match 'BtnStarRepo'
+        $gui | Should -Match 'BtnCheckUpdate'
+        $gui | Should -Match 'UpdateOverlay'
+        $gui | Should -Not -Match "TxtDisabled"
+        foreach ($lang in @('zh', 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru')) {
+            $script:GuiText[$lang].Keys.Count | Should -Be $script:GuiText['zh'].Keys.Count
+            $script:GuiText[$lang].NavStar | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].UpdCheckBody | Should -Match 'api\.github\.com'
+        }
+    }
+    It 'package-release script exists, parses cleanly and produces flat zip naming + SHA256SUMS' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $pkg = Join-Path $root 'build/package-release.ps1'
+        (Test-Path -LiteralPath $pkg) | Should -BeTrue
+        $errs = $null
+        [void][System.Management.Automation.Language.Parser]::ParseFile($pkg, [ref]$null, [ref]$errs)
+        @($errs).Count | Should -Be 0
+        $txt = [System.IO.File]::ReadAllText($pkg, [System.Text.Encoding]::UTF8)
+        $txt | Should -Match 'WinTrash-CN-'
+        $txt | Should -Match 'SHA256SUMS\.txt'
     }
 }

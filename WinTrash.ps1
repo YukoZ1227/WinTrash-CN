@@ -119,7 +119,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.4'
+$script:WinTrashVersion = [version]'1.9.4.1'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
@@ -9656,23 +9656,15 @@ function Invoke-FlowLicenseCheck {
     Write-Host ''
 }
 
-# ════════════════════════ SELF-UPDATE ════════════════════════
+# ════════════════════════ OPTIONAL UPDATE CHECK (E4 / v1.9.4.1) ════════════════════════
+# [WinTrash-CN] 底线：永不自动联网、永不后台检查、永不自动覆盖本地文件。
+# 只有用户在 GUI 主动点击「检查更新」并在弹窗确认「同意联网检查」后，才发起 1 次只读 HTTPS 请求。
+# 每个 HttpWebRequest 都设置 KeepAlive = $false（Connection: close）并在 finally 中立即 Close，
+# 查询/下载结束即物理断开 TCP 连接，恢复完全离线。
 
-function Get-RemoteVersion {
-    # Đọc file VERSION trên GitHub - lỗi mạng thì trả null (bỏ qua êm)
-    try {
-        $resp = Invoke-WebRequest -Uri ($script:UpdateRawBase + '/VERSION') -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
-        return [version](([string]$resp.Content).Trim())
-    } catch { return $null }
-}
-
-function Get-RemoteChangelog {
-    # Đọc CHANGELOG.md trên GitHub - lỗi mạng thì trả null (bỏ qua êm, vẫn hỏi update)
-    try {
-        $resp = Invoke-WebRequest -Uri ($script:UpdateRawBase + '/CHANGELOG.md') -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
-        return [string]$resp.Content
-    } catch { return $null }
-}
+$script:WtRepoUrl = 'https://github.com/YukoZ1227/WinTrash-CN'
+$script:WtReleaseLatestUrl = 'https://github.com/YukoZ1227/WinTrash-CN/releases/latest'
+$script:WtRepoApiLatest = 'https://api.github.com/repos/YukoZ1227/WinTrash-CN/releases/latest'
 
 function ConvertTo-PaddedVersion {
     # Chuẩn hóa [version] đủ 4 thành phần (1.4 == 1.4.0 == 1.4.0.0) - so sánh System.Version
@@ -9683,7 +9675,7 @@ function ConvertTo-PaddedVersion {
 }
 
 function Get-ChangelogForUpdate {
-    # Trích từ CHANGELOG.md các mục có phiên bản NẰM TRONG (Current, Remote] - người dùng
+    # Trích từ CHANGELOG.md các mục có phiên bản NẰM TRONG (Current, Remote] - ngưới dùng
     # thấy đúng những gì mình sắp nhận, kể cả khi nhảy cóc nhiều bản. Hàm thuần túy để
     # test không cần mạng; markdown rỗng/hỏng -> danh sách rỗng.
     param([string]$Markdown, [version]$Current, [version]$Remote)
@@ -9716,62 +9708,337 @@ function Get-ChangelogForUpdate {
     return $out
 }
 
-function Invoke-SelfUpdate {
-    param([hashtable]$L)
-    try {
-        $tmp = Join-Path $env:TEMP 'WinTrash.new.ps1'
-        Invoke-WebRequest -Uri ($script:UpdateRawBase + '/WinTrash.ps1') -OutFile $tmp -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
-        # Kiểm tra file tải về: phải parse được và đúng là WinTrash
-        $errs = $null
-        [void][System.Management.Automation.Language.Parser]::ParseFile($tmp, [ref]$null, [ref]$errs)
-        if ($errs.Count -gt 0) { throw '下载的文件存在语法错误' }
-        if ((Get-Content -LiteralPath $tmp -Raw) -notmatch 'WinTrashVersion') { throw '下载的文件无效' }
-        # Backup bản hiện tại rồi thay thế
-        Copy-Item -LiteralPath $PSCommandPath -Destination ($PSCommandPath + '.bak') -Force
-        Copy-Item -LiteralPath $tmp -Destination $PSCommandPath -Force
-        return $true
-    } catch {
-        Write-Host ($L.UpdateFail -f $_.Exception.Message) -ForegroundColor Yellow
-        return $false
-    }
-}
-
 function Test-UpdatePrompt {
-    # Gọi sau khi chọn ngôn ngữ: có bản mới -> hiện "có gì mới" rồi hỏi update/skip.
-    # Trả $true nếu đã update (cần restart).
-    param([hashtable]$L)
-    # [WinTrash-CN fork] 上游更新通道已禁用：基址为空则跳过更新检查，防止上游单文件覆盖 fork 修改。
-    # fork 建立自己的发布通道后，把 $script:UpdateRawBase 指向 fork raw 地址即可恢复检查。
-    if ([string]::IsNullOrEmpty($script:UpdateRawBase)) {
-        Write-C '[WinTrash-CN] fork 版暂无更新通道，已跳过上游更新检查。' -Color DarkGray
-        return $false
-    }
-    Write-C $L.UpdateCheck -Color DarkGray
-    Write-Host ''
-    $remote = Get-RemoteVersion
-    if (-not $remote -or $remote -le $script:WinTrashVersion) { return $false }
-    # Có gì mới giữa bản đang dùng và bản mới - tải/parse lỗi thì bỏ qua êm, vẫn hỏi update
-    $notes = @(Get-ChangelogForUpdate -Markdown (Get-RemoteChangelog) -Current $script:WinTrashVersion -Remote $remote)
-    if ($notes.Count -gt 0) {
-        Write-C ($L.UpdateWhatsNew -f $remote) -Color Cyan
-        foreach ($line in ($notes | Select-Object -First 30)) {
-            # Bullet trong CHANGELOG có thể dài 500-700 ký tự - cắt bớt để 30 dòng logic
-            # không tràn thành hàng trăm dòng vật lý trên console hẹp
-            if ($line.Length -gt 160) { $line = $line.Substring(0, 159) + '…' }
-            $color = if ($line -match '^\[') { 'Yellow' } elseif ($line -match '^- ') { 'Gray' } else { 'DarkCyan' }
-            Write-Host ('  ' + $line) -ForegroundColor $color
-        }
-        if ($notes.Count -gt 30) { Write-Host ('  ' + ($L.UpdateMoreNotes -f ($notes.Count - 30))) -ForegroundColor DarkGray }
-        Write-Host ''
-    }
-    $answer = Read-Host ($L.UpdateFound -f $remote, $script:WinTrashVersion)
-    if ($answer -notmatch '^[yY]') { return $false }
-    if (-not (Invoke-SelfUpdate -L $L)) { return $false }
-    Write-Host $L.UpdateDone -ForegroundColor Green
-    Start-Sleep -Milliseconds 800
-    return $true
+    # [v1.9.4.1] fork 永不启动时自动检查更新：保留函数签名兼容 main.ps1 调用点，静默返回 $false。
+    # 联网检查只由用户在 GUI 手动点击并弹窗确认后触发。
+    return $false
 }
 
+# ---- 纯函数（全部可离线单元测试，不发任何网络请求） ----
+
+function ConvertFrom-WtReleaseTag {
+    # 'v1.9.4.1' / 'V1.9.4.1' / '1.9.4.1' -> [version]'1.9.4.1'；非法或带预发布后缀 -> $null
+    param([string]$Tag)
+    if ([string]::IsNullOrWhiteSpace($Tag)) { return $null }
+    $s = $Tag.Trim()
+    if ($s.StartsWith('v', [System.StringComparison]::OrdinalIgnoreCase)) { $s = $s.Substring(1) }
+    if (-not ($s -match '^\d+(\.\d+){1,3}$')) { return $null }
+    $v = $null
+    if ([version]::TryParse($s, [ref]$v)) { return $v }
+    return $null
+}
+
+function Test-WtAllowedRepoUrl {
+    # 只允许跳转到本仓库自身的 https 页面，防止 Release 数据被篡改后诱导打开钓鱼地址
+    param([string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    return [bool]($Url -match '^https://github\.com/YukoZ1227/WinTrash-CN(/(releases(/(latest|tag/[A-Za-z0-9._-]+))?))?(/|#.*)?$')
+}
+
+function Test-WtAllowedAssetUrl {
+    # Release 附件下载地址只允许 GitHub 官方域名 https 链接
+    param([string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    return [bool]($Url -match '^https://github\.com/YukoZ1227/WinTrash-CN/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')
+}
+
+function ConvertFrom-WtGithubRelease {
+    # 把 GitHub Releases API 返回（JSON 字符串或已解析对象）归一化为纯本地结构；不合法返回 $null
+    param($Payload)
+    if ($null -eq $Payload) { return $null }
+    $obj = $Payload
+    if ($Payload -is [string]) {
+        if ([string]::IsNullOrWhiteSpace($Payload)) { return $null }
+        try { $obj = $Payload | ConvertFrom-Json -ErrorAction Stop } catch { return $null }
+    }
+    $tag = [string]($obj.tag_name)
+    $ver = ConvertFrom-WtReleaseTag -Tag $tag
+    if ($null -eq $ver) { return $null }
+    $html = [string]($obj.html_url)
+    if (-not (Test-WtAllowedRepoUrl -Url $html)) { $html = $script:WtReleaseLatestUrl }
+    $assets = @()
+    foreach ($a in @($obj.assets)) {
+        if ($null -eq $a) { continue }
+        $name = [string]$a.name
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        $url = [string]$a.browser_download_url
+        $dig = ''
+        if ($null -ne $a.digest) { $dig = [string]$a.digest }
+        $sz = [int64]0
+        try { $sz = [int64]$a.size } catch { $sz = 0 }
+        $assets += [pscustomobject]@{ Name = $name; Url = $url; Size = $sz; Digest = $dig }
+    }
+    $body = ''
+    if ($null -ne $obj.body) { $body = [string]$obj.body }
+    return [pscustomobject]@{
+        Tag     = $tag
+        Version = $ver
+        HtmlUrl = $html
+        Notes   = $body
+        Assets  = $assets
+    }
+}
+
+function Get-WtUpdateComparison {
+    # 返回 'UpdateAvailable' / 'UpToDate' / 'NoRelease'；四段补齐后比较，1.9.4.1 与 1.9.4 不会比错
+    param([version]$Current, $Release)
+    if ($null -eq $Release) { return 'NoRelease' }
+    $rv = $null
+    if ($Release -is [version]) { $rv = $Release }
+    elseif ($null -ne $Release.Version -and $Release.Version -is [version]) { $rv = $Release.Version }
+    else { $rv = ConvertFrom-WtReleaseTag -Tag ([string]$Release.Tag) }
+    if ($null -eq $rv) { return 'NoRelease' }
+    if ((ConvertTo-PaddedVersion $rv) -gt (ConvertTo-PaddedVersion $Current)) { return 'UpdateAvailable' }
+    return 'UpToDate'
+}
+
+function Select-WtUpdateZipAsset {
+    # 只认与本版本精确对应的整包 WinTrash-CN-<版本号>.zip；找不到返回 $null（不硬塞错包）
+    param($Release)
+    if ($null -eq $Release) { return $null }
+    $verStr = ''
+    if ($null -ne $Release.Version) { $verStr = ([version]$Release.Version).ToString() }
+    else {
+        $v = ConvertFrom-WtReleaseTag -Tag ([string]$Release.Tag)
+        if ($null -eq $v) { return $null }
+        $verStr = $v.ToString()
+    }
+    $want = ('WinTrash-CN-{0}.zip' -f $verStr)
+    foreach ($a in @($Release.Assets)) {
+        if ($null -eq $a) { continue }
+        if ([string]$a.Name -eq $want -and (Test-WtAllowedAssetUrl -Url ([string]$a.Url))) { return $a }
+    }
+    return $null
+}
+
+function Get-WtAssetSha256 {
+    # 优先取 GitHub API 自带 digest ('sha256:<64hex>')；无 digest 时兜底解析 SHA256SUMS.txt 文本；都没有返回 $null
+    param($Asset, [string]$SumsText = '')
+    if ($null -eq $Asset) { return $null }
+    if ($null -ne $Asset.Digest -and ([string]$Asset.Digest -match '(?i)^sha256:([0-9a-f]{64})$')) {
+        return $Matches[1].ToUpperInvariant()
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SumsText)) {
+        $wantName = [string]$Asset.Name
+        foreach ($rawLine in ($SumsText -split "`r?`n")) {
+            $line = $rawLine.Trim()
+            if ($line -eq '') { continue }
+            $m = [regex]::Match($line, '^([0-9A-Fa-f]{64})\s+\*?(.+)$')
+            if (-not $m.Success) { continue }
+            $fn = ($m.Groups[2].Value.Trim() -replace '^.*[\\/]', '')
+            if ($fn -eq $wantName) { return $m.Groups[1].Value.ToUpperInvariant() }
+        }
+    }
+    return $null
+}
+
+function Format-WtReleaseNotes {
+    # 把 Release body（markdown）整理成弹窗里易读的几行纯文本，去徽章图片/链接定义/HTML 注释
+    param([string]$Body, [int]$MaxLines = 8, [int]$MaxChars = 420)
+    if ([string]::IsNullOrWhiteSpace($Body)) { return '' }
+    $text = [regex]::Replace($Body, '<!--[\s\S]*?-->', '')
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($raw in ($text -split "`r?`n")) {
+        $s = $raw.Trim()
+        if ($s -eq '') { continue }
+        if ($s -match '^\[[^\]]+\]:\s*\S+') { continue }
+        if ($s -match '^\[!\[.*$') { continue }
+        $s = ($s -replace '^#{1,6}\s*', '')
+        $s = ($s -replace '\*\*', '' -replace '`', '')
+        if ($s -match '^\[([^\]]+)\]\([^)]+\)$') { $s = $Matches[1] }
+        if ($s.Length -gt 110) { $s = $s.Substring(0, 109) + '…' }
+        if ($lines.Count -lt $MaxLines) { [void]$lines.Add($s) }
+        if ($lines.Count -ge $MaxLines) { break }
+    }
+    $out = ($lines.ToArray() -join ([Environment]::NewLine))
+    if ($out.Length -gt $MaxChars) { $out = $out.Substring(0, $MaxChars - 1) + '…' }
+    return $out
+}
+
+function Get-WtUpdateStagingDir {
+    # 更新暂存目录：<BaseDir>\WinTrashUpdates\<版本号>（版本号已解析为 System.Version，天然无路径穿越）
+    param([version]$Version, [string]$BaseDir)
+    $base = $BaseDir
+    if ([string]::IsNullOrWhiteSpace($base)) { $base = Get-WtDataDir }
+    return (Join-Path (Join-Path $base 'WinTrashUpdates') $Version.ToString())
+}
+
+# ---- 联网层（只由用户确认后的后台 runspace 调用，单次瞬时、用完即断） ----
+
+function Invoke-WtHttpGetOnce {
+    # 发起恰好 1 次 HTTP GET。KeepAlive=$false（Connection: close）+ finally 强制关闭响应与流，不留驻留连接。
+    # 不传 OutFile 时返回文本；传 OutFile 时流式写入磁盘（带大小上限保护），成功后文件句柄已关闭。
+    param([string]$Uri, [string]$OutFile = '', [int]$TimeoutSec = 8)
+    $prevTls = [System.Net.ServicePointManager]::SecurityProtocol
+    try {
+        [System.Net.ServicePointManager]::SecurityProtocol = $prevTls -bor [System.Net.SecurityProtocolType]::Tls12
+    } catch { }
+    $req = $null
+    $resp = $null
+    $in = $null
+    $out = $null
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($Uri)
+        $req.Method = 'GET'
+        $req.KeepAlive = $false
+        $req.Timeout = [int]($TimeoutSec * 1000)
+        $req.ReadWriteTimeout = [int]($TimeoutSec * 1000)
+        $req.UserAgent = ('WinTrash-CN/{0}' -f $script:WinTrashVersion)
+        $req.Accept = 'application/vnd.github+json, application/json, */*'
+        $resp = $req.GetResponse()
+        $in = $resp.GetResponseStream()
+        if ($OutFile -ne '') {
+            $len = 0L
+            if ($resp.ContentLength -gt 0) { $len = [int64]$resp.ContentLength }
+            if ($len -gt 209715200) { throw 'FileTooLarge' }
+            $out = [System.IO.File]::Open($OutFile, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            $buf = New-Object byte[] 65536
+            $total = 0L
+            while ($true) {
+                $n = $in.Read($buf, 0, $buf.Length)
+                if ($n -le 0) { break }
+                $out.Write($buf, 0, $n)
+                $total += [int64]$n
+                if ($total -gt 209715200) { throw 'FileTooLarge' }
+            }
+            $out.Flush()
+            return $OutFile
+        } else {
+            $sr = New-Object System.IO.StreamReader($in, [System.Text.Encoding]::UTF8)
+            try { return $sr.ReadToEnd() } finally { $sr.Dispose() }
+        }
+    } catch [System.Net.WebException] {
+        $we = $_.Exception
+        $code = 0
+        if ($null -ne $we.Response) {
+            try { $code = [int]$we.Response.StatusCode } catch { $code = 0 }
+            try { $we.Response.Close() } catch { }
+        }
+        if ($code -gt 0) { throw ('HTTP {0}' -f $code) }
+        throw $we.Message
+    } finally {
+        try { if ($null -ne $out) { $out.Close(); $out.Dispose() } } catch { }
+        try { if ($null -ne $in) { $in.Close(); $in.Dispose() } } catch { }
+        try { if ($null -ne $resp) { $resp.Close() } } catch { }
+        try { if ($null -ne $req -and $req.PSObject.Methods['Dispose']) { $req.Dispose() } } catch { }
+        try { [System.Net.ServicePointManager]::SecurityProtocol = $prevTls } catch { }
+    }
+}
+
+function Get-WtLatestReleaseInfo {
+    # 恰好 1 次请求查询 Releases/latest。永不抛异常给调用方，统一返回 @{ Ok; Release; Error; Elapsed }
+    param([string]$ApiUrl = '', [int]$TimeoutSec = 8)
+    if ([string]::IsNullOrWhiteSpace($ApiUrl)) { $ApiUrl = $script:WtRepoApiLatest }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $raw = Invoke-WtHttpGetOnce -Uri $ApiUrl -TimeoutSec $TimeoutSec
+        $rel = ConvertFrom-WtGithubRelease -Payload $raw
+        if ($null -eq $rel) { throw 'InvalidReleasePayload' }
+        $sw.Stop()
+        return [pscustomobject]@{ Ok = $true; Release = $rel; Error = ''; Elapsed = $sw.Elapsed.TotalSeconds }
+    } catch {
+        $sw.Stop()
+        return [pscustomobject]@{ Ok = $false; Release = $null; Error = [string]$_.Exception.Message; Elapsed = $sw.Elapsed.TotalSeconds }
+    }
+}
+
+function Expand-WtSafeZip {
+    # 解压 zip 到指定目录，逐条校验目标路径必须在目标目录内（防 Zip Slip 覆盖系统文件）
+    param([string]$ZipPath, [string]$DestDir)
+    try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
+    $rootFull = [System.IO.Path]::GetFullPath($DestDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    if (-not [System.IO.Directory]::Exists($rootFull)) { [void][System.IO.Directory]::CreateDirectory($rootFull) }
+    $zip = $null
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+        $fileCount = 0
+        foreach ($entry in @($zip.Entries)) {
+            $name = ([string]$entry.FullName -replace '\\', '/')
+            if ($name -eq '' -or $name.EndsWith('/')) { continue }
+            if ($name -match '^[A-Za-z]:' -or $name.StartsWith('/')) { throw ('UnsafeZipEntry') }
+            $destPath = [System.IO.Path]::GetFullPath((Join-Path $DestDir $name))
+            if (-not $destPath.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) { throw ('UnsafeZipEntry') }
+            $parent = Split-Path -Parent $destPath
+            if ($parent -and -not [System.IO.Directory]::Exists($parent)) { [void][System.IO.Directory]::CreateDirectory($parent) }
+            $es = $null
+            $fs = $null
+            try {
+                $es = $entry.Open()
+                $fs = [System.IO.File]::Open($destPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
+                $es.CopyTo($fs)
+            } finally {
+                try { if ($null -ne $fs) { $fs.Close(); $fs.Dispose() } } catch { }
+                try { if ($null -ne $es) { $es.Close(); $es.Dispose() } } catch { }
+            }
+            $fileCount++
+        }
+        return $fileCount
+    } finally {
+        if ($null -ne $zip) { try { $zip.Dispose() } catch { } }
+    }
+}
+
+function Save-WtReleaseZipUpdate {
+    # 把整包 zip 下载到独立暂存目录并校验 SHA256 后解压；绝不覆盖当前运行的 exe/ps1。
+    # 返回 @{ Ok; Code; Dir; ZipName; Error }；Code: Ok / NoZip / NoSha256 / HashMismatch / Error
+    param($Release, [string]$DestBase = '', [int]$TimeoutSec = 90)
+    if ($null -eq $Release) { return [pscustomobject]@{ Ok = $false; Code = 'Error'; Dir = ''; ZipName = ''; Error = 'NoRelease' } }
+    $asset = Select-WtUpdateZipAsset -Release $Release
+    if ($null -eq $asset) { return [pscustomobject]@{ Ok = $false; Code = 'NoZip'; Dir = ''; ZipName = ''; Error = 'NoMatchingZipAsset' } }
+    if (-not (Test-WtAllowedAssetUrl -Url ([string]$asset.Url))) {
+        return [pscustomobject]@{ Ok = $false; Code = 'Error'; Dir = ''; ZipName = ''; Error = 'UntrustedAssetUrl' }
+    }
+    $expected = Get-WtAssetSha256 -Asset $asset
+    if (-not $expected) {
+        # 兜底：API 没给 digest 时读 Release 附带的 SHA256SUMS.txt（同样单次瞬时连接）
+        foreach ($sa in @($Release.Assets)) {
+            if ($null -eq $sa -or [string]$sa.Name -ne 'SHA256SUMS.txt') { continue }
+            if (-not (Test-WtAllowedAssetUrl -Url ([string]$sa.Url))) { continue }
+            try {
+                $sums = Invoke-WtHttpGetOnce -Uri ([string]$sa.Url) -TimeoutSec 8
+                $expected = Get-WtAssetSha256 -Asset $asset -SumsText $sums
+            } catch { }
+            break
+        }
+    }
+    if (-not $expected) {
+        return [pscustomobject]@{ Ok = $false; Code = 'NoSha256'; Dir = ''; ZipName = [string]$asset.Name; Error = 'NoSha256Available' }
+    }
+
+    $staging = Get-WtUpdateStagingDir -Version ([version]$Release.Version) -BaseDir $DestBase
+    $tmpZip = Join-Path $staging 'pkg.zip.part'
+    $finalZip = Join-Path $staging ([string]$asset.Name)
+    try {
+        if (-not [System.IO.Directory]::Exists($staging)) { [void][System.IO.Directory]::CreateDirectory($staging) }
+        if (Test-Path -LiteralPath $tmpZip) { [System.IO.File]::Delete($tmpZip) }
+        [void](Invoke-WtHttpGetOnce -Uri ([string]$asset.Url) -OutFile $tmpZip -TimeoutSec $TimeoutSec)
+        if (-not (Test-Path -LiteralPath $tmpZip)) { throw 'DownloadEmpty' }
+        $actual = (Get-FileHash -LiteralPath $tmpZip -Algorithm SHA256).Hash.ToUpperInvariant()
+        if ($actual -ne $expected) {
+            try { [System.IO.File]::Delete($tmpZip) } catch { }
+            return [pscustomobject]@{ Ok = $false; Code = 'HashMismatch'; Dir = ''; ZipName = [string]$asset.Name; Error = 'Sha256Mismatch' }
+        }
+        # 哈希校验通过后才解压（先清空旧的 .part，覆盖暂存目录内同名旧文件）
+        [void](Expand-WtSafeZip -ZipPath $tmpZip -DestDir $staging)
+        if (Test-Path -LiteralPath $finalZip) { [System.IO.File]::Delete($finalZip) }
+        [System.IO.File]::Move($tmpZip, $finalZip)
+        if (-not (Test-Path -LiteralPath (Join-Path $staging 'WinTrash.ps1'))) {
+            return [pscustomobject]@{ Ok = $false; Code = 'Error'; Dir = ''; ZipName = [string]$asset.Name; Error = 'ZipMissingPs1' }
+        }
+        return [pscustomobject]@{ Ok = $true; Code = 'Ok'; Dir = $staging; ZipName = [string]$asset.Name; Error = '' }
+    } catch {
+        try { if (Test-Path -LiteralPath $tmpZip) { [System.IO.File]::Delete($tmpZip) } } catch { }
+        return [pscustomobject]@{ Ok = $false; Code = 'Error'; Dir = ''; ZipName = [string]$asset.Name; Error = [string]$_.Exception.Message }
+    }
+}
+
+function Open-WtRepoInBrowser {
+    # 只做白名单校验后交给系统默认浏览器打开；PowerShell 自身不发网络请求
+    param([string]$Url = '')
+    if ([string]::IsNullOrWhiteSpace($Url)) { $Url = $script:WtRepoUrl }
+    if (-not (Test-WtAllowedRepoUrl -Url $Url)) { return $false }
+    try { Start-Process -FilePath $Url | Out-Null; return $true } catch { return $false }
+}
 # ════════════════════════ A 档增强：导出 / 忽略列表管理 / 管理员自检 ════════════════════════
 # 对应设计文档 §6.2 A2 / A3 / A4：全部为只读或本地文件操作，不触碰删除引擎。
 
@@ -10085,7 +10352,7 @@ $script:GuiText = @{
         NavSettings = '设置'
         SideFoot = "扫描阶段只读
 删除前强制备份
-单文件 · 无安装 · 无联网"
+单文件 · 无安装 · 默认不联网"
         ElevateBtn = '以管理员身份重启 →'
         ScanTitle = '扫描结果'
         ScanStats = '共 {0} 项 · 约 {1} MB · 扫描耗时 {2:N1} s'
@@ -10250,9 +10517,49 @@ $script:GuiText = @{
         LangLabel = '界面语言'
         LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（应用后重新打开界面）'
         ApplyLang = '应用并重新打开'
-        AboutLabel = '自更新'
-        AboutDesc = 'fork 已禁用上游自更新通道'
+        AboutLabel = '版本与更新'
+        AboutDesc = '当前版本 v{0} · 默认不联网，仅在你确认后临时查询一次，用完立即断开连接'
         Disabled = '已禁用'
+        NavStar = '⭐ 给作者点 Star'
+        BtnOpenRepo = '打开本仓库'
+        BtnCheckUpdate = '检查更新'
+        UpdateChecking = '当前版本 v{0} · 正在联网查询新版本（仅本次查询，完成立即断开连接）…'
+        UpdateDownloading = '当前版本 v{0} · 正在下载更新包并校验 SHA256（完成立即断开连接）…'
+        UpdateCheckingToast = '正在联网查询最新版本，查询结束立即断开网络…'
+        UpdateDownloadingToast = '正在下载更新包到暂存目录，完成后立即断开网络…'
+        UpdCheckTitle = '检查更新'
+        UpdCheckBody = '本次查询仅在您同意后联网一次：向 api.github.com 发送 1 次只读请求获取最新版本（不携带任何个人信息），查询结束立即断开连接并恢复离线。您也可以选择不联网查询、直接用浏览器打开 Releases 页面。'
+        UpdBtnConsent = '同意联网检查'
+        UpdBtnOpenRel = '打开 Releases 页'
+        UpdBtnCancel = '取消'
+        UpdUpToDateTitle = '已是最新版本'
+        UpdUpToDateBody = '当前版本 v{0}，GitHub 最新正式版为 v{1}，无需更新。本次查询的连接已经关闭。'
+        UpdNoRelTitle = '暂未查到可比较的正式版'
+        UpdNoRelBody = '仓库返回的版本信息无法识别。本次查询的连接已经关闭，可点击按钮到 Releases 页面查看。'
+        UpdBtnOk = '知道了'
+        UpdFoundTitle = '发现新版本 v{0}'
+        UpdFoundBody = '您当前的版本是 v{1}。下面是更新说明。下载只会把整包解压到独立暂存文件夹并校验 SHA256，绝不覆盖正在运行的文件；下载结束后立即断开网络。'
+        UpdNoPkgHint = '提示：该 Release 中未找到匹配的整包 WinTrash-CN-<版本>.zip（可能是早期散装 Release），可点击下方「打开 Releases 页」下载。'
+        UpdBtnDownload = '联网下载更新包'
+        UpdBtnLater = '暂不更新'
+        UpdFailTitle = '未能完成更新检查'
+        UpdFailBody = '本次网络请求已结束，连接已关闭。可能是当前网络无法访问 GitHub、GitHub 接口限流或尚未发布正式版。错误详情：{0}'
+        UpdDlFailTitle = '更新包未能就绪'
+        UpdDlFailBody = '未改动任何本地程序文件，网络连接已经关闭。原因：{0}'
+        UpdDlDoneTitle = '更新包已就绪（SHA256 校验通过）'
+        UpdDlDoneBody = 'SHA256 校验通过，已解压到暂存目录。软件未覆盖任何现有文件。请关闭本软件后，把暂存目录里解压出的 3 个文件（WinTrash.exe、WinTrash.Cli.exe、WinTrash.ps1）复制到「当前程序目录」替换，再重新打开即可。暂存位置：'
+        UpdBtnOpenStage = '打开暂存文件夹'
+        UpdBtnOpenCurDir = '打开当前程序目录'
+        UpdBtnClose = '关闭'
+        StarTitle = '去 GitHub 给作者点 Star'
+        StarBody = '下一步将用默认浏览器打开 https://github.com/YukoZ1227/WinTrash-CN 。这一步 PowerShell 自身不发送任何网络请求，联网由你的浏览器完成。登录 GitHub 后，在页面右上角点击 Star 即可支持作者。'
+        StarBtnOpen = '打开浏览器'
+        RepoOpenedToast = '已交给默认浏览器打开 GitHub 页面'
+        UpdErrNoZip = '该 Release 没有匹配的整包 zip'
+        UpdErrNoSha = '缺少可用的 SHA256 校验值（API digest 与 SHA256SUMS.txt 均无）'
+        UpdErrHash = 'SHA256 校验不一致，已丢弃下载文件'
+        AboutStatusFound = '当前版本 v{0} · 发现新版本 v{1}（可再次点击检查更新查看）'
+        UpdCurDirMissing = '找不到当前程序所在目录'
         ScanBusyTitle = '正在扫描…'
         ScanBusyPrep = '准备扫描模块…'
         ScanBusyModule = '[{0}/{1}] {2} …'
@@ -10408,7 +10715,7 @@ $script:GuiText = @{
         NavSettings = 'Settings'
         SideFoot = "Read-only scanning
 Forced backup before deletion
-Single file · no install · no network"
+Single file · no install · offline by default"
         ElevateBtn = 'Restart as administrator →'
         ScanTitle = 'Scan results'
         ScanStats = '{0} items · ~{1} MB · scan took {2:N1} s'
@@ -10573,9 +10880,49 @@ Forced backup before deletion"
         LangLabel = 'Interface language'
         LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (the window reopens after applying)'
         ApplyLang = 'Apply & reopen'
-        AboutLabel = 'Self-update'
-        AboutDesc = 'The upstream self-update channel is disabled in this fork'
+        AboutLabel = 'Version & updates'
+        AboutDesc = 'Current version v{0} · Offline by default; checks once only when you confirm, then disconnects immediately'
         Disabled = 'Disabled'
+        NavStar = '⭐ Star us on GitHub'
+        BtnOpenRepo = 'Open repository'
+        BtnCheckUpdate = 'Check for updates'
+        UpdateChecking = 'Current v{0} · Checking GitHub Releases once (disconnects immediately after)…'
+        UpdateDownloading = 'Current v{0} · Downloading package and verifying SHA256 (disconnects when done)…'
+        UpdateCheckingToast = 'Checking latest release once; network closes right after…'
+        UpdateDownloadingToast = 'Downloading to staging folder; network closes right after…'
+        UpdCheckTitle = 'Check for updates'
+        UpdCheckBody = 'Only with your consent, WinTrash sends exactly 1 read-only HTTPS request to api.github.com to look up the latest version (no personal data is sent). The connection closes immediately afterwards and the app returns to being offline. You can also skip querying and open the Releases page in your browser instead.'
+        UpdBtnConsent = 'Allow online check'
+        UpdBtnOpenRel = 'Open Releases page'
+        UpdBtnCancel = 'Cancel'
+        UpdUpToDateTitle = 'You are up to date'
+        UpdUpToDateBody = 'Current version v{0}; latest GitHub release is v{1}. No update needed. The connection has been closed.'
+        UpdNoRelTitle = 'No comparable release found'
+        UpdNoRelBody = 'The repository returned an unrecognized version tag. The connection is closed; you can view Releases in your browser.'
+        UpdBtnOk = 'Got it'
+        UpdFoundTitle = 'New version v{0} available'
+        UpdFoundBody = 'Your current version is v{1}. Notes are below. Downloading only unpacks to a separate staging folder after SHA256 verification and never overwrites running files; the connection closes as soon as downloading finishes.'
+        UpdNoPkgHint = 'Note: no matching full package WinTrash-CN-<version>.zip was found on this Release (older releases shipped loose files). Use Open Releases page to download manually.'
+        UpdBtnDownload = 'Download package'
+        UpdBtnLater = 'Not now'
+        UpdFailTitle = 'Update check did not finish'
+        UpdFailBody = 'The request ended and the connection is closed. GitHub may be unreachable from your network, rate-limited, or no formal release exists yet. Details: {0}'
+        UpdDlFailTitle = 'Update package not ready'
+        UpdDlFailBody = 'No local program files were changed and the connection is closed. Reason: {0}'
+        UpdDlDoneTitle = 'Update package ready (SHA256 verified)'
+        UpdDlDoneBody = 'SHA256 verified and unpacked into a staging folder. No existing files were overwritten. Close this app, copy the 3 unpacked files (WinTrash.exe, WinTrash.Cli.exe, WinTrash.ps1) into the current program folder, then reopen. Staging folder:'
+        UpdBtnOpenStage = 'Open staging folder'
+        UpdBtnOpenCurDir = 'Open current program folder'
+        UpdBtnClose = 'Close'
+        StarTitle = 'Star WinTrash-CN on GitHub'
+        StarBody = 'This opens https://github.com/YukoZ1227/WinTrash-CN in your default browser. PowerShell itself sends no network traffic; only your browser connects. After signing in to GitHub, click Star at the top right of the page to support the author.'
+        StarBtnOpen = 'Open in browser'
+        RepoOpenedToast = 'Opened GitHub page in your default browser'
+        UpdErrNoZip = 'This Release has no matching full zip package'
+        UpdErrNoSha = 'No SHA256 value available (neither API digest nor SHA256SUMS.txt)'
+        UpdErrHash = 'SHA256 mismatch; downloaded file was discarded'
+        AboutStatusFound = 'Current v{0} · New version v{1} found (click Check to view again)'
+        UpdCurDirMissing = 'Cannot find the current program folder'
         ScanBusyTitle = 'Scanning…'
         ScanBusyPrep = 'Preparing scan modules…'
         ScanBusyModule = '[{0}/{1}] {2} …'
@@ -10734,7 +11081,7 @@ $script:GuiText['ja'] = @{
     NavSettings = '設定'
     SideFoot = "読み取り専用スキャン
 削除前に必ずバックアップ
-単一ファイル · インストール不要 · ネットワーク不要"
+単一ファイル · インストール不要 · 既定オフライン"
     ElevateBtn = '管理者として再起動 →'
     ScanTitle = 'スキャン結果'
     ScanStats = '項目 {0} 件 · 約 {1} MB · スキャンに {2:N1} 秒'
@@ -10899,9 +11246,49 @@ $script:GuiText['ja'] = @{
     LangLabel = '表示言語'
     LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（適用後にウィンドウが再起動します）'
     ApplyLang = '適用して開き直す'
-    AboutLabel = '自動更新'
-    AboutDesc = 'このフォークでは上流の自動更新チャネルは無効です'
+    AboutLabel = 'バージョンと更新'
+    AboutDesc = '現在のバージョン v{0} · 既定はオフライン。確認時のみ 1 回照会し即切断'
     Disabled = '無効'
+    NavStar = '⭐ GitHub でスターを付ける'
+    BtnOpenRepo = 'リポジトリを開く'
+    BtnCheckUpdate = '更新を確認'
+    UpdateChecking = '現在 v{0} · GitHub Releases を 1 回照会中（完了後すぐ切断）…'
+    UpdateDownloading = '現在 v{0} · 更新パッケージをダウンロードして SHA256 を検証中…'
+    UpdateCheckingToast = '最新版を 1 回照会中。完了後すぐネットワークを切断します…'
+    UpdateDownloadingToast = 'ステージング先へダウンロード中。完了後すぐ切断します…'
+    UpdCheckTitle = '更新を確認'
+    UpdCheckBody = '同意いただいた場合のみ、api.github.com へ読み取り専用の HTTPS リクエストを 1 回だけ送信し最新バージョンを調べます（個人情報は送信しません）。完了後すぐ接続を切断してオフラインに戻ります。ネット照会せずブラウザで Releases ページを開くこともできます。'
+    UpdBtnConsent = 'オンライン確認を許可'
+    UpdBtnOpenRel = 'Releases ページを開く'
+    UpdBtnCancel = 'キャンセル'
+    UpdUpToDateTitle = '最新バージョンです'
+    UpdUpToDateBody = '現在のバージョン v{0}、GitHub の最新正式版 v{1}。更新は不要です。接続はすでに切断されています。'
+    UpdNoRelTitle = '比較可能な正式版が見つかりません'
+    UpdNoRelBody = 'リポジトリのバージョン情報を認識できませんでした。接続は切断済みです。ブラウザで Releases をご確認ください。'
+    UpdBtnOk = 'OK'
+    UpdFoundTitle = '新しいバージョン v{0} があります'
+    UpdFoundBody = '現在のバージョンは v{1} です。更新内容は以下の通りです。ダウンロードは SHA256 検証後に独立した一時フォルダへ展開するだけで、実行中のファイルを上書きしません。完了後すぐ接続を切断します。'
+    UpdNoPkgHint = '注意：この Release に一致する整包 WinTrash-CN-<バージョン>.zip が見つかりません（旧形式の可能性）。「Releases ページを開く」から入手してください。'
+    UpdBtnDownload = '更新パッケージをダウンロード'
+    UpdBtnLater = '後で'
+    UpdFailTitle = '更新確認を完了できませんでした'
+    UpdFailBody = 'リクエストは終了し接続は切断されました。GitHub への接続不可、API 制限、正式版未公開などの可能性があります。詳細：{0}'
+    UpdDlFailTitle = '更新パッケージを用意できませんでした'
+    UpdDlFailBody = 'ローカルのプログラムファイルは変更されておらず、接続も切断されています。理由：{0}'
+    UpdDlDoneTitle = '更新パッケージの準備完了（SHA256 検証済み）'
+    UpdDlDoneBody = 'SHA256 検証に合格し、一時フォルダへ展開しました。既存ファイルは一切上書きしていません。本ソフトを閉じ、展開された 3 つのファイル（WinTrash.exe、WinTrash.Cli.exe、WinTrash.ps1）を現在のプログラムフォルダへコピーしてから再起動してください。展開先：'
+    UpdBtnOpenStage = '展開フォルダを開く'
+    UpdBtnOpenCurDir = '現在のプログラムフォルダを開く'
+    UpdBtnClose = '閉じる'
+    StarTitle = 'GitHub でスターを付けて応援'
+    StarBody = '既定のブラウザで https://github.com/YukoZ1227/WinTrash-CN を開きます。この操作では PowerShell 自身はネット通信を行わず、通信はブラウザだけが行います。GitHub にログインし、ページ右上の Star をクリックすると作者を応援できます。'
+    StarBtnOpen = 'ブラウザで開く'
+    RepoOpenedToast = 'ブラウザで GitHub ページを開きました'
+    UpdErrNoZip = '一致する整包 zip がありません'
+    UpdErrNoSha = '利用可能な SHA256 値がありません'
+    UpdErrHash = 'SHA256 が一致しないためダウンロードを破棄しました'
+    AboutStatusFound = '現在 v{0} · 新バージョン v{1} を検出（「更新を確認」で再表示）'
+    UpdCurDirMissing = '現在のプログラムフォルダが見つかりません'
     ScanBusyTitle = 'スキャン中…'
     ScanBusyPrep = 'スキャンモジュールを準備中…'
     ScanBusyModule = '[{0}/{1}] {2} …'
@@ -11058,7 +11445,7 @@ $script:GuiText['ko'] = @{
     NavSettings = '설정'
     SideFoot = "검사 단계는 읽기 전용
 삭제 전에 강제 백업
-단일 파일 · 설치 불필요 · 네트워크 불필요"
+단일 파일 · 설치 불필요 · 기본 오프라인"
     ElevateBtn = '관리자로 다시 시작 →'
     ScanTitle = '검사 결과'
     ScanStats = '{0} 개 항목 · 약 {1} MB · 검사 {2:N1} 초'
@@ -11223,9 +11610,49 @@ $script:GuiText['ko'] = @{
     LangLabel = '인터페이스 언어'
     LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (적용 후 창이 다시 열립니다)'
     ApplyLang = '적용 후 다시 열기'
-    AboutLabel = '자동 업데이트'
-    AboutDesc = '이 포크에서는 상류 자동 업데이트 채널이 비활성화되어 있습니다'
+    AboutLabel = '버전 및 업데이트'
+    AboutDesc = '현재 버전 v{0} · 기본 오프라인, 확인 시에만 1회 조회 후 즉시 연결 해제'
     Disabled = '비활성화'
+    NavStar = '⭐ GitHub에 스타 남기기'
+    BtnOpenRepo = '저장소 열기'
+    BtnCheckUpdate = '업데이트 확인'
+    UpdateChecking = '현재 v{0} · GitHub Releases 1회 조회 중(완료 즉시 연결 해제)…'
+    UpdateDownloading = '현재 v{0} · 업데이트 패키지 다운로드 및 SHA256 검증 중…'
+    UpdateCheckingToast = '최신 버전을 1회 조회 중입니다. 끝나면 즉시 연결을 끊습니다…'
+    UpdateDownloadingToast = '임시 폴더로 다운로드 중입니다. 끝나면 즉시 연결을 끊습니다…'
+    UpdCheckTitle = '업데이트 확인'
+    UpdCheckBody = '동의하신 경우에만 api.github.com으로 읽기 전용 HTTPS 요청을 정확히 1회 HTTPS 요청으로 최신 버전을 조회합니다(개인정보 전송 없음). 조회가 끝나면 즉시 연결을 끊고 오프라인 상태로 돌아갑니다. 네트워크 조회 없이 브라우저에서 Releases 페이지를 열 수도 있습니다.'
+    UpdBtnConsent = '온라인 확인 허용'
+    UpdBtnOpenRel = 'Releases 페이지 열기'
+    UpdBtnCancel = '취소'
+    UpdUpToDateTitle = '최신 버전입니다'
+    UpdUpToDateBody = '현재 버전 v{0}, GitHub 최신 정식 버전 v{1}. 업데이트가 필요하지 않습니다. 연결은 이미 해제되었습니다.'
+    UpdNoRelTitle = '비교할 정식 버전을 찾지 못했습니다'
+    UpdNoRelBody = '저장소의 버전 정보를 인식할 수 없습니다. 연결은 해제되었으며 브라우저에서 Releases를 확인할 수 있습니다.'
+    UpdBtnOk = '확인'
+    UpdFoundTitle = '새 버전 v{0} 사용 가능'
+    UpdFoundBody = '현재 버전은 v{1}입니다. 업데이트 내용은 아래와 같습니다. 다운로드는 SHA256 검증 후 별도 임시 폴더에만 풀리며 실행 중인 파일을 덮어쓰지 않습니다. 완료 즉시 연결을 끊습니다.'
+    UpdNoPkgHint = '참고: 이 Release에서 일치하는 통합 패키지 WinTrash-CN-<버전>.zip을 찾지 못했습니다(이전 개별 파일 형식일 수 있음). 아래 Releases 페이지 열기를 이용하세요.'
+    UpdBtnDownload = '업데이트 패키지 다운로드'
+    UpdBtnLater = '나중에'
+    UpdFailTitle = '업데이트 확인을 완료하지 못했습니다'
+    UpdFailBody = '요청이 종료되고 연결이 해제되었습니다. 네트워크에서 GitHub 접속 불가, API 제한 또는 정식 릴리스 미존재일 수 있습니다. 상세: {0}'
+    UpdDlFailTitle = '업데이트 패키지를 준비하지 못했습니다'
+    UpdDlFailBody = '로컬 프로그램 파일은 변경되지 않았고 연결도 해제되었습니다. 원인: {0}'
+    UpdDlDoneTitle = '업데이트 패키지 준비 완료(SHA256 통과)'
+    UpdDlDoneBody = 'SHA256 검증을 통과해 임시 폴더에 풀었습니다. 기존 파일을 덮어쓰지 않았습니다. 프로그램을 종료한 후 압축 해제된 3개 파일(WinTrash.exe, WinTrash.Cli.exe, WinTrash.ps1)을 현재 프로그램 폴더에 복사해 바꾼 뒤 다시 실행하세요. 위치:'
+    UpdBtnOpenStage = '임시 폴더 열기'
+    UpdBtnOpenCurDir = '현재 프로그램 폴더 열기'
+    UpdBtnClose = '닫기'
+    StarTitle = 'GitHub에 스타 남기기'
+    StarBody = '기본 브라우저에서 https://github.com/YukoZ1227/WinTrash-CN 을 엽니다. 이 단계에서 PowerShell은 네트워크 요청을 보내지 않으며 브라우저만 연결합니다. GitHub에 로그인한 후 페이지 오른쪽 위의 Star를 눌러 주시면 큰 힘이 됩니다.'
+    StarBtnOpen = '브라우저로 열기'
+    RepoOpenedToast = '기본 브라우저에서 GitHub 페이지를 열었습니다'
+    UpdErrNoZip = '일치하는 통합 zip 패키지가 없습니다'
+    UpdErrNoSha = '사용 가능한 SHA256 값이 없습니다'
+    UpdErrHash = 'SHA256 불일치로 다운로드한 파일을 삭제했습니다'
+    AboutStatusFound = '현재 v{0} · 새 버전 v{1} 발견(업데이트 확인 클릭 시 다시 표시)'
+    UpdCurDirMissing = '현재 프로그램 폴더를 찾을 수 없습니다'
     ScanBusyTitle = '검사 중…'
     ScanBusyPrep = '검사 모듈 준비 중…'
     ScanBusyModule = '[{0}/{1}] {2} …'
@@ -11382,7 +11809,7 @@ $script:GuiText['zh-TW'] = @{
     NavSettings = '設定'
     SideFoot = "掃描階段唯讀
 刪除前強制備份
-單一檔案 · 免安裝 · 免連網"
+單一檔案 · 免安裝 · 預設不連網"
     ElevateBtn = '以系統管理員身分重新啟動 →'
     ScanTitle = '掃描結果'
     ScanStats = '共 {0} 項 · 約 {1} MB · 掃描耗時 {2:N1} 秒'
@@ -11547,9 +11974,49 @@ $script:GuiText['zh-TW'] = @{
     LangLabel = '介面語言'
     LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文（套用後會重新開啟視窗）'
     ApplyLang = '套用並重新開啟'
-    AboutLabel = '自動更新'
-    AboutDesc = '此分支已停用上游的自動更新管道'
+    AboutLabel = '版本與更新'
+    AboutDesc = '目前版本 v{0} · 預設不連網，僅在您確認後查詢一次，用完立即中斷連線'
     Disabled = '已停用'
+    NavStar = '⭐ 到 GitHub 點 Star'
+    BtnOpenRepo = '開啟本倉庫'
+    BtnCheckUpdate = '檢查更新'
+    UpdateChecking = '目前版本 v{0} · 正在連網查詢新版本（僅本次查詢，完成立即中斷連線）…'
+    UpdateDownloading = '目前版本 v{0} · 正在下載更新包並校驗 SHA256（完成立即中斷連線）…'
+    UpdateCheckingToast = '正在連網查詢最新版本，查詢結束立即中斷網路…'
+    UpdateDownloadingToast = '正在下載更新包到暫存目錄，完成後立即中斷網路…'
+    UpdCheckTitle = '檢查更新'
+    UpdCheckBody = '本次查詢僅在您同意後連網一次：向 api.github.com 發送 1 次唯讀請求取得最新版本（不攜帶任何個人資訊），查詢結束立即中斷連線並恢復離線。您也可以選擇不連網查詢、直接用瀏覽器開啟 Releases 頁面。'
+    UpdBtnConsent = '同意連網檢查'
+    UpdBtnOpenRel = '開啟 Releases 頁'
+    UpdBtnCancel = '取消'
+    UpdUpToDateTitle = '已是最新版本'
+    UpdUpToDateBody = '目前版本 v{0}，GitHub 最新正式版為 v{1}，無需更新。本次查詢的連線已經關閉。'
+    UpdNoRelTitle = '暫未查到可比較的正式版'
+    UpdNoRelBody = '倉庫回傳的版本資訊無法辨識。本次查詢的連線已經關閉，可點擊按鈕到 Releases 頁面查看。'
+    UpdBtnOk = '知道了'
+    UpdFoundTitle = '發現新版本 v{0}'
+    UpdFoundBody = '您目前的版本是 v{1}。下面是更新說明。下載只會把整包解壓到獨立暫存資料夾並校驗 SHA256，絕不覆寫正在執行的檔案；下載結束後立即中斷網路。'
+    UpdNoPkgHint = '提示：該 Release 中未找到符合的整包 WinTrash-CN-<版本>.zip（可能是早期散裝 Release），可點下方「開啟 Releases 頁」下載。'
+    UpdBtnDownload = '連網下載更新包'
+    UpdBtnLater = '暫不更新'
+    UpdFailTitle = '未能完成更新檢查'
+    UpdFailBody = '本次網路請求已結束，連線已關閉。可能是目前網路無法存取 GitHub、GitHub 介面限流或尚未發布正式版。錯誤詳情：{0}'
+    UpdDlFailTitle = '更新包未能就緒'
+    UpdDlFailBody = '未改動任何本機程式檔案，網路連線已經關閉。原因：{0}'
+    UpdDlDoneTitle = '更新包已就緒（SHA256 校驗通過）'
+    UpdDlDoneBody = 'SHA256 校驗通過，已解壓到暫存目錄。軟體未覆寫任何現有檔案。請關閉本軟體後，把暫存目錄裡解壓出的 3 個檔案（WinTrash.exe、WinTrash.Cli.exe、WinTrash.ps1）複製到「目前程式目錄」取代，再重新開啟即可。暫存位置：'
+    UpdBtnOpenStage = '開啟暫存資料夾'
+    UpdBtnOpenCurDir = '開啟目前程式目錄'
+    UpdBtnClose = '關閉'
+    StarTitle = '到 GitHub 給作者點 Star'
+    StarBody = '下一步將用預設瀏覽器開啟 https://github.com/YukoZ1227/WinTrash-CN 。這一步 PowerShell 自身不傳送任何網路請求，連網由您的瀏覽器完成。登入 GitHub 後，在頁面右上角點擊 Star 即可支持作者。'
+    StarBtnOpen = '開啟瀏覽器'
+    RepoOpenedToast = '已交給預設瀏覽器開啟 GitHub 頁面'
+    UpdErrNoZip = '該 Release 沒有符合的整包 zip'
+    UpdErrNoSha = '缺少可用的 SHA256 校驗值（API digest 與 SHA256SUMS.txt 均無）'
+    UpdErrHash = 'SHA256 校驗不一致，已捨棄下載檔案'
+    AboutStatusFound = '目前版本 v{0} · 發現新版本 v{1}（可再次點擊檢查更新檢視）'
+    UpdCurDirMissing = '找不到目前程式所在目錄'
     ScanBusyTitle = '正在掃描…'
     ScanBusyPrep = '準備掃描模組…'
     ScanBusyModule = '[{0}/{1}] {2} …'
@@ -11838,7 +12305,7 @@ $script:GuiText['vi'] = @{
     NavSettings = 'Cài đặt'
     SideFoot = "Quét chỉ đọc
         Sao lưu bắt buộc trước khi xóa
-        Tệp đơn · không cài đặt · không mạng"
+        Tệp đơn · không cài đặt · mặc định không mạng"
     ElevateBtn = 'Khởi động lại với quyền Administrator →'
     ScanTitle = 'Kết quả quét'
     ScanStats = '{0} mục · khoảng {1} MB · quét mất {2:N1} giây'
@@ -12003,9 +12470,49 @@ Sao lưu trước khi xóa"
     LangLabel = 'Ngôn ngữ giao diện'
     LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (cửa sổ sẽ mở lại sau khi áp dụng)'
     ApplyLang = 'Áp dụng và mở lại'
-    AboutLabel = 'Tự cập nhật'
-    AboutDesc = 'Kênh tự cập nhật của bản gốc đã bị tắt trong bản fork này'
+    AboutLabel = 'Phiên bản & cập nhật'
+    AboutDesc = 'Bản hiện tại v{0} · Mặc định không mạng; chỉ truy vấn 1 lần khi bạn đồng ý rồi ngắt ngay'
     Disabled = 'Đã tắt'
+    NavStar = '⭐ Tặng sao trên GitHub'
+    BtnOpenRepo = 'Mở kho GitHub'
+    BtnCheckUpdate = 'Kiểm tra cập nhật'
+    UpdateChecking = 'Bản v{0} · Đang truy vấn GitHub Releases 1 lần (ngắt ngay sau khi xong)…'
+    UpdateDownloading = 'Bản v{0} · Đang tải gói và kiểm tra SHA256 (ngắt mạng khi xong)…'
+    UpdateCheckingToast = 'Đang truy vấn bản mới nhất một lần; sẽ ngắt mạng ngay khi xong…'
+    UpdateDownloadingToast = 'Đang tải vào thư mục tạm; sẽ ngắt mạng ngay sau khi hoàn tất…'
+    UpdCheckTitle = 'Kiểm tra cập nhật'
+    UpdCheckBody = 'Chỉ khi bạn đồng ý, WinTrash mới gửi đúng 1 yêu cầu HTTPS chỉ-đọc tới api.github.com để tra phiên bản mới nhất (không gửi thông tin cá nhân). Kết nối được ngắt ngay sau khi tra và ứng dụng trở lại trạng thái ngoại tuyến. Bạn cũng có thể không truy vấn mà mở trang Releases bằng trình duyệt.'
+    UpdBtnConsent = 'Cho phép kiểm tra online'
+    UpdBtnOpenRel = 'Mở trang Releases'
+    UpdBtnCancel = 'Hủy'
+    UpdUpToDateTitle = 'Bạn đang dùng bản mới nhất'
+    UpdUpToDateBody = 'Bản hiện tại v{0}; bản chính thức mới nhất trên GitHub là v{1}. Không cần cập nhật. Kết nối đã được ngắt.'
+    UpdNoRelTitle = 'Không tìm thấy bản chính thức để so sánh'
+    UpdNoRelBody = 'Thẻ phiên bản trả về không nhận dạng được. Kết nối đã đóng; bạn có thể xem trang Releases qua trình duyệt.'
+    UpdBtnOk = 'Đã hiểu'
+    UpdFoundTitle = 'Có phiên bản mới v{0}'
+    UpdFoundBody = 'Bản bạn đang dùng là v{1}. Nội dung cập nhật bên dưới. Tải xuống chỉ giải nén vào thư mục tạm riêng sau khi kiểm tra SHA256, tuyệt đối không ghi đè tệp đang chạy; mạng được ngắt ngay khi tải xong.'
+    UpdNoPkgHint = 'Lưu ý: Không tìm thấy gói zip đầy đủ WinTrash-CN-<phiên bản>.zip trong Release này (có thể là bản cũ tải lẻ). Hãy dùng nút Mở trang Releases.'
+    UpdBtnDownload = 'Tải gói cập nhật'
+    UpdBtnLater = 'Để sau'
+    UpdFailTitle = 'Không thể hoàn tất kiểm tra cập nhật'
+    UpdFailBody = 'Yêu cầu đã kết thúc và kết nối đã đóng. Có thể mạng không truy cập được GitHub, bị giới hạn API hoặc chưa có bản chính thức. Chi tiết: {0}'
+    UpdDlFailTitle = 'Gói cập nhật chưa sẵn sàng'
+    UpdDlFailBody = 'Không tệp chương trình nào bị thay đổi và kết nối đã đóng. Nguyên nhân: {0}'
+    UpdDlDoneTitle = 'Gói cập nhật đã sẵn sàng (đạt SHA256)'
+    UpdDlDoneBody = 'Đã qua kiểm tra SHA256 và giải nén vào thư mục tạm. Không tệp hiện có nào bị ghi đè. Hãy đóng phần mềm, chép 3 tệp giải nén (WinTrash.exe, WinTrash.Cli.exe, WinTrash.ps1) vào thư mục chương trình hiện tại để thay thế rồi mở lại. Vị trí:'
+    UpdBtnOpenStage = 'Mở thư mục tạm'
+    UpdBtnOpenCurDir = 'Mở thư mục chương trình hiện tại'
+    UpdBtnClose = 'Đóng'
+    StarTitle = 'Tặng sao cho WinTrash-CN trên GitHub'
+    StarBody = 'Bước tiếp theo sẽ mở https://github.com/YukoZ1227/WinTrash-CN bằng trình duyệt mặc định. PowerShell không tự gửi yêu cầu mạng nào; chỉ có trình duyệt kết nối. Sau khi đăng nhập GitHub, nhấn Star ở góc trên bên phải trang để ủng hộ tác giả.'
+    StarBtnOpen = 'Mở bằng trình duyệt'
+    RepoOpenedToast = 'Đã mở trang GitHub bằng trình duyệt mặc định'
+    UpdErrNoZip = 'Release này không có gói zip đầy đủ tương ứng'
+    UpdErrNoSha = 'Thiếu giá trị SHA256 hợp lệ'
+    UpdErrHash = 'SHA256 không khớp; tệp tải về đã bị hủy'
+    AboutStatusFound = 'Bản v{0} · Có bản mới v{1} (nhấn Kiểm tra để xem lại)'
+    UpdCurDirMissing = 'Không tìm thấy thư mục chương trình hiện tại'
     ScanBusyTitle = 'Đang quét…'
     ScanBusyPrep = 'Đang chuẩn bị các mô-đun quét…'
     ScanBusyModule = '[{0}/{1}] {2} …'
@@ -12186,7 +12693,7 @@ $script:GuiText['ru'] = @{
     NavSettings = 'Настройки'
     SideFoot = "Сканирование только для чтения
         Обязательный бэкап перед удалением
-        Один файл · без установки · без сети"
+        Один файл · без установки · офлайн по умолчанию"
     ElevateBtn = 'Перезапустить от имени администратора →'
     ScanTitle = 'Результаты сканирования'
     ScanStats = 'пунктов: {0} · ~{1} MB · сканирование заняло {2:N1} с'
@@ -12351,9 +12858,49 @@ $script:GuiText['ru'] = @{
     LangLabel = 'Язык интерфейса'
     LangDesc = '中文 / English / Tiếng Việt / Русский / 日本語 / 한국어 / 繁體中文 (окно переоткроется после применения)'
     ApplyLang = 'Применить и переоткрыть'
-    AboutLabel = 'Автообновление'
-    AboutDesc = 'Канал автообновлений исходного проекта отключён в этом форке'
+    AboutLabel = 'Версия и обновления'
+    AboutDesc = 'Текущая версия v{0} · По умолчанию без сети; 1 запрос только с согласия, затем отключение'
     Disabled = 'Отключено'
+    NavStar = '⭐ Поставить Star на GitHub'
+    BtnOpenRepo = 'Открыть репозиторий'
+    BtnCheckUpdate = 'Проверить обновления'
+    UpdateChecking = 'Текущая v{0} · Запрос GitHub Releases (1 раз, затем сразу отключение)…'
+    UpdateDownloading = 'Текущая v{0} · Загрузка пакета и проверка SHA256 (сеть отключится после)…'
+    UpdateCheckingToast = 'Одноразовый запрос последней версии; сеть закроется сразу после…'
+    UpdateDownloadingToast = 'Загрузка во временную папку; сеть закроется сразу после…'
+    UpdCheckTitle = 'Проверка обновлений'
+    UpdCheckBody = 'Только с вашего согласия WinTrash отправит ровно 1 запрос HTTPS только для чтения на api.github.com для проверки последней версии (без личных данных). Соединение закрывается сразу после запроса, программа снова полностью офлайн. Можно также не запрашивать сеть, а просто открыть страницу Releases в браузере.'
+    UpdBtnConsent = 'Разрешить проверку'
+    UpdBtnOpenRel = 'Открыть страницу Releases'
+    UpdBtnCancel = 'Отмена'
+    UpdUpToDateTitle = 'Установлена последняя версия'
+    UpdUpToDateBody = 'Текущая версия v{0}; последняя стабильная версия на GitHub — v{1}. Обновление не требуется. Соединение закрыто.'
+    UpdNoRelTitle = 'Стабильный релиз не найден'
+    UpdNoRelBody = 'Тег версии репозитория не распознан. Соединение закрыто; можно открыть страницу Releases в браузере.'
+    UpdBtnOk = 'Понятно'
+    UpdFoundTitle = 'Доступна новая версия v{0}'
+    UpdFoundBody = 'Ваша текущая версия — v{1}. Описание ниже. Загрузка лишь проверяет SHA256 и распаковывает пакет в отдельную временную папку и не перезаписывает запущенные файлы; сразу после загрузки сеть отключается.'
+    UpdNoPkgHint = 'Примечание: в этом Release не найден архив WinTrash-CN-<версия>.zip (возможно, старый релиз с отдельными файлами). Скачайте вручную через страницу Releases.'
+    UpdBtnDownload = 'Скачать пакет обновления'
+    UpdBtnLater = 'Позже'
+    UpdFailTitle = 'Не удалось проверить обновления'
+    UpdFailBody = 'Запрос завершён, соединение закрыто. Возможно, GitHub недоступен в вашей сети, превышен лимит API или ещё нет стабильного релиза. Подробности: {0}'
+    UpdDlFailTitle = 'Пакет обновления не готов'
+    UpdDlFailBody = 'Никакие локальные файлы программы не изменены, сетевое соединение закрыто. Причина: {0}'
+    UpdDlDoneTitle = 'Пакет обновления готов (SHA256 совпал)'
+    UpdDlDoneBody = 'SHA256 проверен, архив распакован во временную папку. Существующие файлы не перезаписаны. Закройте программу, скопируйте 3 файла (WinTrash.exe, WinTrash.Cli.exe, WinTrash.ps1) в текущую папку программы с заменой и снова откройте её. Папка:'
+    UpdBtnOpenStage = 'Открыть временную папку'
+    UpdBtnOpenCurDir = 'Открыть текущую папку программы'
+    UpdBtnClose = 'Закрыть'
+    StarTitle = 'Поставить Star проекту на GitHub'
+    StarBody = 'В браузере по умолчанию откроется https://github.com/YukoZ1227/WinTrash-CN . PowerShell сам не отправляет сетевых запросов — соединение делает только браузер. Войдите в GitHub и нажмите Star в правом верхнем углу страницы, чтобы поддержать автора.'
+    StarBtnOpen = 'Открыть в браузере'
+    RepoOpenedToast = 'Страница GitHub открыта в браузере по умолчанию'
+    UpdErrNoZip = 'В Release нет подходящего полного zip-архива'
+    UpdErrNoSha = 'Нет доступного значения SHA256'
+    UpdErrHash = 'SHA256 не совпал; скачанный файл удалён'
+    AboutStatusFound = 'Текущая v{0} · Найдена v{1} (нажмите Проверить, чтобы открыть снова)'
+    UpdCurDirMissing = 'Не удалось найти текущую папку программы'
     ScanBusyTitle = 'Сканирование…'
     ScanBusyPrep = 'Подготовка модулей сканирования…'
     ScanBusyModule = '[{0}/{1}] {2} …'
@@ -12810,6 +13357,28 @@ try {
 }
 '@
 
+$script:GuiUpdateCheckRunspaceScript = @'
+param($ScriptPath, $Queue)
+try {
+    . $ScriptPath
+    $r = Get-WtLatestReleaseInfo -TimeoutSec 8
+    $Queue.Enqueue(@{ Type = 'update-check-done'; Ok = [bool]$r.Ok; Release = $r.Release; Error = [string]$r.Error })
+} catch {
+    $Queue.Enqueue(@{ Type = 'update-check-done'; Ok = $false; Release = $null; Error = [string]$_.Exception.Message })
+}
+'@
+
+$script:GuiUpdateDownloadRunspaceScript = @'
+param($ScriptPath, $Queue, $ReleaseInfo, $DestBase)
+try {
+    . $ScriptPath
+    $r = Save-WtReleaseZipUpdate -Release $ReleaseInfo -DestBase $DestBase -TimeoutSec 90
+    $Queue.Enqueue(@{ Type = 'update-dl-done'; Ok = [bool]$r.Ok; Code = [string]$r.Code; Dir = [string]$r.Dir; ZipName = [string]$r.ZipName; Error = [string]$r.Error })
+} catch {
+    $Queue.Enqueue(@{ Type = 'update-dl-done'; Ok = $false; Code = 'Error'; Dir = ''; ZipName = ''; Error = [string]$_.Exception.Message })
+}
+'@
+
 $script:GuiXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13036,7 +13605,10 @@ $script:GuiXaml = @'
       </Grid.ColumnDefinitions>
       <Border Grid.Column="0" Background="#EEF1F4" BorderBrush="#E3E7EC" BorderThickness="0,0,1,0">
         <DockPanel LastChildFill="True">
-          <TextBlock x:Name="TxtSideFoot" DockPanel.Dock="Bottom" Foreground="#69727D" FontSize="11" Margin="12,0,10,12" TextWrapping="Wrap"/>
+          <StackPanel DockPanel.Dock="Bottom" Margin="8,4,8,10">
+            <Button x:Name="BtnStarRepo" Style="{StaticResource BtnStyle}" Padding="8,6" Margin="0,0,0,8" Cursor="Hand"/>
+            <TextBlock x:Name="TxtSideFoot" Foreground="#69727D" FontSize="11" Margin="4,0,2,0" TextWrapping="Wrap"/>
+          </StackPanel>
           <StackPanel Margin="8,12,8,8">
             <Button x:Name="NavScan" Tag="scan" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
             <Button x:Name="NavTasks" Tag="tasks" Style="{StaticResource NavBtnStyle}" Margin="0,0,0,3"/>
@@ -13507,9 +14079,10 @@ $script:GuiXaml = @'
                   <TextBlock x:Name="TxtAboutLabel" FontSize="14" FontWeight="SemiBold"/>
                   <TextBlock x:Name="TxtAboutDesc" Foreground="#69727D" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
-                <Border Grid.Column="1" Background="#EEF1F4" CornerRadius="6" Padding="9,3" VerticalAlignment="Center">
-                  <TextBlock x:Name="TxtDisabled" Foreground="#69727D" FontSize="12"/>
-                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                  <Button x:Name="BtnOpenRepo" Style="{StaticResource BtnStyle}" Padding="10,5" Margin="0,0,8,0" Cursor="Hand"/>
+                  <Button x:Name="BtnCheckUpdate" Style="{StaticResource BtnPrimaryStyle}" Padding="12,5" Cursor="Hand"/>
+                </StackPanel>
               </Grid>
             </Border>
           </StackPanel>
@@ -13575,6 +14148,24 @@ $script:GuiXaml = @'
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="BtnCancelClean" Style="{StaticResource BtnStyle}" Margin="0,0,8,0"/>
             <Button x:Name="BtnConfirmClean" Style="{StaticResource BtnPrimaryStyle}"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid x:Name="UpdateOverlay" Grid.RowSpan="3" Background="#6B161E26" Visibility="Collapsed">
+      <Border Width="560" Background="#FFFFFF" CornerRadius="11" Padding="22,20" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <StackPanel>
+          <TextBlock x:Name="TxtUpdDlgTitle" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock x:Name="TxtUpdDlgBody" Margin="0,8,0,0" Foreground="#4B5763" FontSize="12.5" TextWrapping="Wrap"/>
+          <Border x:Name="UpdNotesBox" Background="#F5F9FA" BorderBrush="#DCEEEE" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
+            <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+              <TextBlock x:Name="TxtUpdDlgNotes" TextWrapping="Wrap" FontSize="12.5" Foreground="#2E3A45"/>
+            </ScrollViewer>
+          </Border>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="BtnUpdDlgCancel" Style="{StaticResource BtnStyle}" Padding="12,6" Margin="0,0,8,0"/>
+            <Button x:Name="BtnUpdDlgAlt" Style="{StaticResource BtnStyle}" Padding="12,6" Margin="0,0,8,0"/>
+            <Button x:Name="BtnUpdDlgMain" Style="{StaticResource BtnPrimaryStyle}" Padding="12,6"/>
           </StackPanel>
         </StackPanel>
       </Border>
@@ -16175,6 +16766,203 @@ function Show-GuiToast {
     }
 }
 
+$script:GuiUpdateJob = $null
+$script:GuiPendingUpdate = $null
+$script:GuiUpdateStatusText = ''
+$script:GuiUpdDlgActions = @{}
+$script:GuiStageDir = ''
+
+function Update-GuiSettingsAbout {
+    $refs = $script:GuiRefs
+    if ($null -eq $refs -or $null -eq $refs['TxtAboutDesc']) { return }
+    $T = $script:GuiTextCur
+    $refs['TxtAboutLabel'].Text = [string]$T.AboutLabel
+    if ([string]$script:GuiUpdateStatusText -ne '') {
+        $refs['TxtAboutDesc'].Text = [string]$script:GuiUpdateStatusText
+    } else {
+        $refs['TxtAboutDesc'].Text = ([string]$T.AboutDesc -f [string]$script:WinTrashVersion)
+    }
+    $refs['BtnCheckUpdate'].Content = [string]$T.BtnCheckUpdate
+    $refs['BtnOpenRepo'].Content = [string]$T.BtnOpenRepo
+    $refs['BtnCheckUpdate'].IsEnabled = ($null -eq $script:GuiUpdateJob)
+}
+
+function Show-GuiUpdateDialog {
+    param(
+        [string]$Title, [string]$Body, [string]$Notes = '',
+        [string]$MainText = '', [string]$AltText = '', [string]$CancelText = '',
+        [bool]$ShowMain = $false, [bool]$ShowAlt = $false,
+        [hashtable]$Actions = @{}
+    )
+    $refs = $script:GuiRefs
+    if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
+    $script:GuiUpdDlgActions = $Actions
+    $refs['TxtUpdDlgTitle'].Text = $Title
+    $refs['TxtUpdDlgBody'].Text = $Body
+    $refs['TxtUpdDlgNotes'].Text = $Notes
+    $refs['UpdNotesBox'].Visibility = if ([string]::IsNullOrWhiteSpace($Notes)) { [System.Windows.Visibility]::Collapsed } else { [System.Windows.Visibility]::Visible }
+    $refs['BtnUpdDlgMain'].Content = $MainText
+    $refs['BtnUpdDlgMain'].Visibility = if ($ShowMain -and $MainText) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+    $refs['BtnUpdDlgAlt'].Content = $AltText
+    $refs['BtnUpdDlgAlt'].Visibility = if ($ShowAlt -and $AltText) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+    $refs['BtnUpdDlgCancel'].Content = if ($CancelText) { $CancelText } else { [string]$T.UpdBtnCancel }
+    $refs['UpdateOverlay'].Visibility = [System.Windows.Visibility]::Visible
+}
+
+function Close-GuiUpdateDialog {
+    if ($script:GuiRefs -and $script:GuiRefs['UpdateOverlay']) {
+        $script:GuiRefs['UpdateOverlay'].Visibility = [System.Windows.Visibility]::Collapsed
+    }
+    $script:GuiUpdDlgActions = @{}
+}
+
+function Show-GuiStarConfirm {
+    $T = $script:GuiTextCur
+    Show-GuiUpdateDialog -Title ([string]$T.StarTitle) -Body ([string]$T.StarBody) `
+        -MainText ([string]$T.StarBtnOpen) -CancelText ([string]$T.UpdBtnCancel) `
+        -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-star'; Cancel = 'close' }
+}
+
+function Show-GuiOpenRepoConfirm {
+    $T = $script:GuiTextCur
+    Show-GuiUpdateDialog -Title ([string]$T.BtnOpenRepo) -Body ([string]$T.StarBody) `
+        -MainText ([string]$T.StarBtnOpen) -CancelText ([string]$T.UpdBtnCancel) `
+        -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-star'; Cancel = 'close' }
+}
+
+function Show-GuiUpdateCheckConfirm {
+    if ($null -ne $script:GuiUpdateJob) { Show-GuiToast ([string]$script:GuiTextCur.UpdateCheckingToast) 3; return }
+    $T = $script:GuiTextCur
+    Show-GuiUpdateDialog -Title ([string]$T.UpdCheckTitle) -Body ([string]$T.UpdCheckBody) `
+        -MainText ([string]$T.UpdBtnConsent) -AltText ([string]$T.UpdBtnOpenRel) -CancelText ([string]$T.UpdBtnCancel) `
+        -ShowMain $true -ShowAlt $true -Actions @{ Main = 'start-check'; Alt = 'open-releases'; Cancel = 'close' }
+}
+
+function Invoke-GuiOpenExternalUrl {
+    param([string]$Url)
+    $T = $script:GuiTextCur
+    if (Open-WtRepoInBrowser -Url $Url) {
+        Show-GuiToast ([string]$T.RepoOpenedToast) 3
+    }
+}
+
+function Invoke-GuiUpdateDialogButton {
+    param([string]$Slot)
+    $act = ''
+    if ($null -ne $script:GuiUpdDlgActions -and $script:GuiUpdDlgActions.ContainsKey($Slot)) {
+        $act = [string]$script:GuiUpdDlgActions[$Slot]
+    }
+    Close-GuiUpdateDialog
+    switch ($act) {
+        'close' { return }
+        'start-check' { Start-GuiUpdateCheckJob; return }
+        'open-releases' { Invoke-GuiOpenExternalUrl -Url $script:WtReleaseLatestUrl; return }
+        'open-release-tag' {
+            $u = $script:WtReleaseLatestUrl
+            if ($null -ne $script:GuiPendingUpdate -and [string]$script:GuiPendingUpdate.HtmlUrl) { $u = [string]$script:GuiPendingUpdate.HtmlUrl }
+            Invoke-GuiOpenExternalUrl -Url $u
+            return
+        }
+        'open-star' { Invoke-GuiOpenExternalUrl -Url $script:WtRepoUrl; return }
+        'start-download' { Start-GuiUpdateDownloadJob; return }
+        'open-stage' {
+            $d = [string]$script:GuiStageDir
+            if ($d -and (Test-Path -LiteralPath $d)) { Start-Process -FilePath 'explorer.exe' -ArgumentList @($d) | Out-Null }
+            return
+        }
+        'open-current-dir' {
+            $T = $script:GuiTextCur
+            $cur = Split-Path -Parent $script:GuiSelfPath
+            if ($cur -and (Test-Path -LiteralPath $cur)) { Start-Process -FilePath 'explorer.exe' -ArgumentList @($cur) | Out-Null }
+            else { Show-GuiToast ([string]$T.UpdCurDirMissing) 3 }
+            return
+        }
+    }
+}
+
+function Start-GuiUpdateCheckJob {
+    if ($null -ne $script:GuiUpdateJob) { return }
+    $T = $script:GuiTextCur
+    $script:GuiUpdateStatusText = ([string]$T.UpdateChecking -f [string]$script:WinTrashVersion)
+    Update-GuiSettingsAbout
+    Show-GuiToast ([string]$T.UpdateCheckingToast) 3
+    $job = Start-GuiBackground -ScriptText $script:GuiUpdateCheckRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiQueue)
+    $job.Type = 'update-check'
+    $script:GuiUpdateJob = $job
+}
+
+function Complete-GuiUpdateCheck {
+    param($EventData)
+    $T = $script:GuiTextCur
+    if (-not [bool]$EventData.Ok -or $null -eq $EventData.Release) {
+        Show-GuiUpdateDialog -Title ([string]$T.UpdFailTitle) -Body ([string]$T.UpdFailBody -f [string]$EventData.Error) `
+            -MainText ([string]$T.UpdBtnOpenRel) -CancelText ([string]$T.UpdBtnClose) `
+            -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-releases'; Cancel = 'close' }
+        return
+    }
+    $rel = $EventData.Release
+    $script:GuiPendingUpdate = $rel
+    $cmp = Get-WtUpdateComparison -Current $script:WinTrashVersion -Release $rel
+    if ($cmp -eq 'UpdateAvailable') {
+        $script:GuiUpdateStatusText = ([string]$T.AboutStatusFound -f [string]$script:WinTrashVersion, [string]$rel.Version)
+        Update-GuiSettingsAbout
+        $notes = Format-WtReleaseNotes -Body ([string]$rel.Notes) -MaxLines 8 -MaxChars 420
+        $zip = Select-WtUpdateZipAsset -Release $rel
+        $body = ([string]$T.UpdFoundBody -f [string]$rel.Version, [string]$script:WinTrashVersion)
+        if ($null -ne $zip) {
+            Show-GuiUpdateDialog -Title ([string]$T.UpdFoundTitle -f [string]$rel.Version) -Body $body -Notes $notes `
+                -MainText ([string]$T.UpdBtnDownload) -AltText ([string]$T.UpdBtnOpenRel) -CancelText ([string]$T.UpdBtnLater) `
+                -ShowMain $true -ShowAlt $true -Actions @{ Main = 'start-download'; Alt = 'open-release-tag'; Cancel = 'close' }
+        } else {
+            $body = $body + ([Environment]::NewLine) + [string]$T.UpdNoPkgHint
+            Show-GuiUpdateDialog -Title ([string]$T.UpdFoundTitle -f [string]$rel.Version) -Body $body -Notes $notes `
+                -MainText '' -AltText ([string]$T.UpdBtnOpenRel) -CancelText ([string]$T.UpdBtnLater) `
+                -ShowMain $false -ShowAlt $true -Actions @{ Alt = 'open-release-tag'; Cancel = 'close' }
+        }
+    } elseif ($cmp -eq 'UpToDate') {
+        Show-GuiUpdateDialog -Title ([string]$T.UpdUpToDateTitle) `
+            -Body ([string]$T.UpdUpToDateBody -f [string]$script:WinTrashVersion, [string]$rel.Version) `
+            -CancelText ([string]$T.UpdBtnOk) -ShowMain $false -ShowAlt $false -Actions @{ Cancel = 'close' }
+    } else {
+        Show-GuiUpdateDialog -Title ([string]$T.UpdNoRelTitle) -Body ([string]$T.UpdNoRelBody) `
+            -AltText ([string]$T.UpdBtnOpenRel) -CancelText ([string]$T.UpdBtnOk) `
+            -ShowMain $false -ShowAlt $true -Actions @{ Alt = 'open-release-tag'; Cancel = 'close' }
+    }
+}
+
+function Start-GuiUpdateDownloadJob {
+    if ($null -ne $script:GuiUpdateJob -or $null -eq $script:GuiPendingUpdate) { return }
+    $T = $script:GuiTextCur
+    $script:GuiUpdateStatusText = ([string]$T.UpdateDownloading -f [string]$script:WinTrashVersion)
+    Update-GuiSettingsAbout
+    Show-GuiToast ([string]$T.UpdateDownloadingToast) 3
+    $job = Start-GuiBackground -ScriptText $script:GuiUpdateDownloadRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiQueue, $script:GuiPendingUpdate, (Get-WtDataDir))
+    $job.Type = 'update-dl'
+    $script:GuiUpdateJob = $job
+}
+
+function Complete-GuiUpdateDownload {
+    param($EventData)
+    $T = $script:GuiTextCur
+    if ([bool]$EventData.Ok) {
+        $script:GuiStageDir = [string]$EventData.Dir
+        $body = [string]$T.UpdDlDoneBody + ([Environment]::NewLine) + [string]$EventData.Dir
+        Show-GuiUpdateDialog -Title ([string]$T.UpdDlDoneTitle) -Body $body `
+            -MainText ([string]$T.UpdBtnOpenStage) -AltText ([string]$T.UpdBtnOpenCurDir) -CancelText ([string]$T.UpdBtnClose) `
+            -ShowMain $true -ShowAlt $true -Actions @{ Main = 'open-stage'; Alt = 'open-current-dir'; Cancel = 'close' }
+        return
+    }
+    $code = [string]$EventData.Code
+    $reason = [string]$EventData.Error
+    if ($code -eq 'NoZip') { $reason = [string]$T.UpdErrNoZip }
+    elseif ($code -eq 'NoSha256') { $reason = [string]$T.UpdErrNoSha }
+    elseif ($code -eq 'HashMismatch') { $reason = [string]$T.UpdErrHash }
+    Show-GuiUpdateDialog -Title ([string]$T.UpdDlFailTitle) -Body ([string]$T.UpdDlFailBody -f $reason) `
+        -MainText ([string]$T.UpdBtnOpenRel) -CancelText ([string]$T.UpdBtnClose) `
+        -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-releases'; Cancel = 'close' }
+}
+
 function Set-GuiBusy {
     param([bool]$Visible, [string]$Title = '', [string]$Log = '')
     $refs = $script:GuiRefs
@@ -16760,7 +17548,7 @@ function Show-GuiWindowOnce {
         'TxtRuleFieldFolders', 'TxtRuleFolders', 'TxtRuleFieldRegKeys', 'TxtRuleRegKeys', 'BtnRuleNewVendor', 'BtnRuleCloneVendor', 'BtnRuleDeleteVendor',
         'BtnRuleToggleVendor', 'BtnRuleRestore', 'BtnRuleAddRow', 'BtnRuleDelRow', 'RuleGrid', 'TxtRuleTestOut',
         'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson', 'TxtExportDiagCard', 'TxtExportDiagDesc', 'BtnExportDiag',
-        'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'TxtDisabled',
+        'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'BtnOpenRepo', 'BtnCheckUpdate', 'BtnStarRepo', 'UpdateOverlay', 'TxtUpdDlgTitle', 'TxtUpdDlgBody', 'UpdNotesBox', 'TxtUpdDlgNotes', 'BtnUpdDlgCancel', 'BtnUpdDlgAlt', 'BtnUpdDlgMain',
         'ImpactPanel', 'ImpactCol', 'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
         'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
         'ConfirmOverlay', 'TxtConfirmTitle', 'TxtConfirmSummary', 'TxtConfirmList', 'TxtConfirmBackupLabel', 'TxtConfirmBackupPath', 'TxtConfirmNote', 'ChkRestorePoint', 'BtnCancelClean', 'BtnConfirmClean',
@@ -16833,9 +17621,8 @@ function Show-GuiWindowOnce {
     $refs['TxtLangLabel'].Text = $T.LangLabel
     $refs['TxtLangDesc'].Text = $T.LangDesc
     $refs['BtnApplyLang'].Content = $T.ApplyLang
-    $refs['TxtAboutLabel'].Text = $T.AboutLabel
-    $refs['TxtAboutDesc'].Text = $T.AboutDesc
-    $refs['TxtDisabled'].Text = $T.Disabled
+    Update-GuiSettingsAbout
+    $refs['BtnStarRepo'].Content = $T.NavStar
     # [B3] GUI: 自动扫描计划（tác vụ = 计划任务）
     $refs['TxtTasksTitle'].Text = $T.TasksTitle
     $refs['TxtTasksTag'].Text = $T.G_Tasks
@@ -16994,6 +17781,12 @@ function Show-GuiWindowOnce {
         $script:GuiView = 'schedule'
         Update-GuiView
     })
+    $refs['BtnStarRepo'].Add_Click({ Show-GuiStarConfirm })
+    $refs['BtnOpenRepo'].Add_Click({ Show-GuiOpenRepoConfirm })
+    $refs['BtnCheckUpdate'].Add_Click({ Show-GuiUpdateCheckConfirm })
+    $refs['BtnUpdDlgCancel'].Add_Click({ Invoke-GuiUpdateDialogButton -Slot 'Cancel' })
+    $refs['BtnUpdDlgAlt'].Add_Click({ Invoke-GuiUpdateDialogButton -Slot 'Alt' })
+    $refs['BtnUpdDlgMain'].Add_Click({ Invoke-GuiUpdateDialogButton -Slot 'Main' })
     $refs['BtnHealthRun'].Add_Click({ Invoke-GuiHealthRun })
     $refs['BtnHealthRescan'].Add_Click({ Invoke-GuiHealthRescan })
     $refs['BtnHealthAudit'].Add_Click({ Start-GuiAuditJob })
@@ -17168,6 +17961,11 @@ function Show-GuiWindowOnce {
             $script:GuiAppxJob = $null
             Stop-GuiJob -Job $pj
         }
+        if ($script:GuiUpdateJob) {
+            $uj = $script:GuiUpdateJob
+            $script:GuiUpdateJob = $null
+            Stop-GuiJob -Job $uj
+        }
     })
 
     Update-GuiView
@@ -17315,6 +18113,16 @@ function Update-GuiQueue {
             if ($script:GuiAssocJob) { Stop-GuiJob -Job $script:GuiAssocJob; $script:GuiAssocJob = $null }
             Show-GuiToast ($T.ErrorToast -f [string]$ev.Message) 5
             Update-GuiAssocPanel
+        } elseif ($type -eq 'update-check-done') {
+            if ($script:GuiUpdateJob) { Stop-GuiJob -Job $script:GuiUpdateJob; $script:GuiUpdateJob = $null }
+            $script:GuiUpdateStatusText = ''
+            Update-GuiSettingsAbout
+            Complete-GuiUpdateCheck -EventData $ev
+        } elseif ($type -eq 'update-dl-done') {
+            if ($script:GuiUpdateJob) { Stop-GuiJob -Job $script:GuiUpdateJob; $script:GuiUpdateJob = $null }
+            $script:GuiUpdateStatusText = ''
+            Update-GuiSettingsAbout
+            Complete-GuiUpdateDownload -EventData $ev
         } elseif ($type -eq 'backup-op-progress') {
             $refs['TxtBusyLog'].Text = [string]$ev.Text
         } elseif ($type -eq 'backup-op-done') {
