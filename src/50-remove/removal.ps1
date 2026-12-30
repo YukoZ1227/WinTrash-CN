@@ -1,7 +1,24 @@
 # ════════════════════════ REMOVAL ENGINE ════════════════════════
 
+function Test-WtCleanCancelled {
+    # 取消令牌由 GUI 主线程调用 Cancel()，后台清理循环在每项开始前检查
+    param($CancelToken)
+    if ($null -eq $CancelToken) { return $false }
+    if ($CancelToken -is [System.Threading.CancellationTokenSource]) { return $CancelToken.IsCancellationRequested }
+    if ($CancelToken -is [System.Threading.WaitHandle]) { return $CancelToken.WaitOne(0) }
+    return $false
+}
+
+function Add-WtCleanLogLine {
+    # 逐项追加落盘：强杀 / 停止时仍可准确知道做到第几项
+    param([string]$LogPath, [string]$Line)
+    try {
+        [System.IO.File]::AppendAllText($LogPath, ($Line + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
 function Remove-SelectedFindings {
-    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
+    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint, $CancelToken = $null)
     # 防御：PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组会返回单个 Object[]，
     # 若调用方未展开就传进来，整批项会被当成 1 个 finding 处理并触发空 Path 错误。
     $flatSelected = New-Object 'System.Collections.Generic.List[object]'
@@ -33,15 +50,37 @@ function Remove-SelectedFindings {
             if ($null -ne $Progress) { & $Progress @{ Type = 'rp-failed'; Message = [string]$rp.Message } }
         }
     }
-    $log = [System.Collections.Generic.List[string]]::new()
+    # 逐项追加落盘（初始化空文件，确保强杀时日志文件也存在）
+    $logPath = Join-Path $backupDir 'cleanup.log'
+    try { [System.IO.File]::WriteAllText($logPath, '', (New-Object System.Text.UTF8Encoding($false))) } catch { }
     $ok = 0; $fail = 0
+    $cancelled = $false
     $isAdmin = Test-IsAdmin
     $pathChanges = @{}   # gom các PathEntry theo scope để xử lý 1 lần
     # [M6] 结构化备份清单：服务配置 / 防火墙规则 / PATH 之外环境变量
+    # 每项处理时同时追加 .jsonl，收尾汇总成 .json；回滚兼容读未汇总的 .jsonl
     $backupExtras = @{
         Services = [System.Collections.Generic.List[object]]::new()
         Firewall = [System.Collections.Generic.List[object]]::new()
         EnvVars  = [System.Collections.Generic.List[object]]::new()
+    }
+    $manifestNames = @{
+        Services = 'services_manifest.json'
+        Firewall = 'firewall_rules.json'
+        EnvVars  = 'env_manifest.json'
+    }
+    # [PERF] Firewall 批量查询缓存：一次取回全部规则与三类 Filter，删除仍逐条执行
+    # 以保住「当前项做完即停」的取消检查点与逐项记账
+    $fwRuleBy = @{}; $fwAppBy = @{}; $fwPortBy = @{}; $fwAddrBy = @{}
+    $fwBatchReady = $false
+    if (@($Selected | Where-Object { $_.RemoveKind -eq 'Firewall' }).Count -gt 0) {
+        try {
+            foreach ($r in @(Get-NetFirewallRule -ErrorAction Stop)) { $fwRuleBy[[string]$r.Name] = $r; $fwRuleBy[[string]$r.InstanceID] = $r }
+            foreach ($a in @(Get-NetFirewallApplicationFilter -ErrorAction Stop)) { $fwAppBy[[string]$a.InstanceID] = $a }
+            foreach ($p in @(Get-NetFirewallPortFilter -ErrorAction SilentlyContinue)) { $fwPortBy[[string]$p.InstanceID] = $p }
+            foreach ($a in @(Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue)) { $fwAddrBy[[string]$a.InstanceID] = $a }
+            $fwBatchReady = $true
+        } catch { $fwBatchReady = $false }
     }
 
     $idx = 0
@@ -51,6 +90,11 @@ function Remove-SelectedFindings {
     $removalSpinner = if ($null -ne $Progress) { $null } else { Start-ScanSpinner -Text $L.Cleaning }
     try {
     foreach ($f in $Selected) {
+        # 安全边界：仅在当前项开始前检查取消，绝不在单项中途强杀
+        if (Test-WtCleanCancelled -CancelToken $CancelToken) {
+            $cancelled = $true
+            break
+        }
         $idx++
         if ($removalSpinner) { $removalSpinner.Hash.Text = ('[{0}/{1}] {2}: {3}' -f $idx, $total, $f.Category, $f.Name) }
         $deferOrSkip = $false
@@ -126,10 +170,12 @@ function Remove-SelectedFindings {
                             $hive = if ([string]$f.RemoveData.PSPath -like 'HKLM:\*') { 'HKLM' } else { 'HKCU' }
                             $scope = if ($hive -eq 'HKLM') { 'Machine' } else { 'User' }
                             $rawVal = Get-RawRegValue -Hive $hive -SubKey ($f.RemoveData.PSPath -replace '^HK(LM|CU):\\', '') -ValueName ([string]$f.RemoveData.Value)
-                            [void]$backupExtras.EnvVars.Add(@{
+                            $envRec = @{
                                 Scope = $scope; Name = [string]$f.RemoveData.Value
                                 Value = [string]$rawVal; Kind = 'ExpandString'
-                            })
+                            }
+                            [void]$backupExtras.EnvVars.Add($envRec)
+                            [void](Add-WtBackupManifestLine -Dir $backupDir -Name 'env_manifest.jsonl' -Item $envRec)
                         }
                         $regExe = ConvertTo-RegExePath -PSPath $f.RemoveData.PSPath
                         $safe = ($f.Name -replace '[^\w\.-]', '_')
@@ -195,7 +241,7 @@ function Remove-SelectedFindings {
                     try {
                         $svcInfo = Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f (([string]$f.RemoveData.Name) -replace "'", "''")) -ErrorAction Stop
                         if ($svcInfo) {
-                            [void]$backupExtras.Services.Add(@{
+                            $svcRec = @{
                                 Name = [string]$svcInfo.Name
                                 DisplayName = [string]$svcInfo.DisplayName
                                 Description = [string]$svcInfo.Description
@@ -203,7 +249,9 @@ function Remove-SelectedFindings {
                                 PathName = [string]$svcInfo.PathName
                                 StartName = [string]$svcInfo.StartName
                                 Dependencies = @($svcInfo.Dependencies)
-                            })
+                            }
+                            [void]$backupExtras.Services.Add($svcRec)
+                            [void](Add-WtBackupManifestLine -Dir $backupDir -Name 'services_manifest.jsonl' -Item $svcRec)
                         }
                     } catch { }
                     Stop-Service -Name $f.RemoveData.Name -Force -ErrorAction SilentlyContinue
@@ -224,14 +272,24 @@ function Remove-SelectedFindings {
                 }
                 'Firewall' {
                     $ruleName = [string]$f.RemoveData.RuleName
-                    $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop
-                    $rule | Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
-                    # [M6] 结构化导出全部回建所需字段，供 New-NetFirewallRule 还原
-                    try {
+                    $rule = $null; $appFilter = $null; $portFilter = $null; $addrFilter = $null
+                    if ($fwBatchReady -and $fwRuleBy.ContainsKey($ruleName)) {
+                        # 批量查询命中：直接取内存缓存，省去每条规则 4 次 WMI/CIM 查询
+                        $rule = $fwRuleBy[$ruleName]
+                        if ($fwAppBy.ContainsKey($ruleName)) { $appFilter = $fwAppBy[$ruleName] }
+                        if ($fwPortBy.ContainsKey($ruleName)) { $portFilter = $fwPortBy[$ruleName] }
+                        if ($fwAddrBy.ContainsKey($ruleName)) { $addrFilter = $fwAddrBy[$ruleName] }
+                    } else {
+                        # 批量缓存不可用或未命中时保留原有逐条查询
+                        $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop
                         $appFilter = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
                         $portFilter = $rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
                         $addrFilter = $rule | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue
-                        [void]$backupExtras.Firewall.Add(@{
+                    }
+                    $rule | Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
+                    # [M6] 结构化导出全部回建所需字段，供 New-NetFirewallRule 还原；逐条落盘 .jsonl
+                    try {
+                        $fwRec = @{
                             Name = [string]$rule.Name
                             DisplayName = [string]$rule.DisplayName
                             Description = [string]$rule.Description
@@ -249,7 +307,9 @@ function Remove-SelectedFindings {
                             ServiceName = [string]$rule.ServiceName
                             InterfaceType = [string]$rule.InterfaceType
                             EdgeTraversalPolicy = [string]$rule.EdgeTraversalPolicy
-                        })
+                        }
+                        [void]$backupExtras.Firewall.Add($fwRec)
+                        [void](Add-WtBackupManifestLine -Dir $backupDir -Name 'firewall_rules.jsonl' -Item $fwRec)
                     } catch { }
                     Remove-NetFirewallRule -Name $ruleName -ErrorAction Stop
                 }
@@ -271,7 +331,7 @@ function Remove-SelectedFindings {
             Invoke-WithSpinnerPaused -Handle $removalSpinner -Body {
                 Write-StatusLine ("  √ [{0}/{1}] [{2}] {3}" -f $idx, $total, $f.Category, $f.Name) -Color Green -Persist
             }
-            $log.Add("OK   [$($f.Category)] $($f.Name) -> $($f.Target)")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("OK   [$($f.Category)] $($f.Name) -> $($f.Target)")
             $ok++
             if ($null -ne $Progress) { & $Progress @{ Type = 'clean-ok'; Index = $idx; Total = $total; Category = [string]$f.Category; Name = [string]$f.Name } }
         }
@@ -280,14 +340,16 @@ function Remove-SelectedFindings {
             Invoke-WithSpinnerPaused -Handle $removalSpinner -Body {
                 Write-StatusLine ("  × [{0}/{1}] [{2}] {3} - {4}" -f $idx, $total, $f.Category, $f.Name, $errMsg) -Color Red -Persist
             }
-            $log.Add("FAIL [$($f.Category)] $($f.Name) - $errMsg")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("FAIL [$($f.Category)] $($f.Name) - $errMsg")
             $fail++
             if ($null -ne $Progress) { & $Progress @{ Type = 'clean-fail'; Index = $idx; Total = $total; Category = [string]$f.Category; Name = [string]$f.Name; Message = [string]$errMsg } }
         }
     }
     } finally { Stop-ScanSpinner -Handle $removalSpinner }
 
+    # 已请求停止：不再执行任何延迟写入（含 PATH 改写），避免停止后仍改动系统
     # Xử lý gộp các mục PATH (mỗi scope ghi lại 1 lần, backup raw trước)
+    if (-not $cancelled) {
     foreach ($scope in $pathChanges.Keys) {
         try {
             $subKey = if ($scope -eq 'Machine') { 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'Environment' }
@@ -305,33 +367,37 @@ function Remove-SelectedFindings {
             $key = $root.OpenSubKey($subKey, $true)
             try { $key.SetValue('Path', ($keep -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
             Write-Host ("  √ [Path] {0}: 已删除 {1} 项" -f $scope, $pathChanges[$scope].Count) -ForegroundColor Green
-            $log.Add("OK   [Path] $scope - removed $($pathChanges[$scope].Count) entries")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("OK   [Path] $scope - removed $($pathChanges[$scope].Count) entries")
             $ok += $pathChanges[$scope].Count
         } catch {
             Write-Host ("  × [Path] {0} - {1}" -f $scope, $_.Exception.Message) -ForegroundColor Red
-            $log.Add("FAIL [Path] $scope - $($_.Exception.Message)")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("FAIL [Path] $scope - $($_.Exception.Message)")
             $fail += $pathChanges[$scope].Count
         }
     }
+    }
 
-    # [M6] 写结构化备份清单（仅当本批次确有对应类型改动）
-    foreach ($extra in @(
-        @{ Name = 'services_manifest.json'; Items = $backupExtras.Services.ToArray() },
-        @{ Name = 'firewall_rules.json';     Items = $backupExtras.Firewall.ToArray() },
-        @{ Name = 'env_manifest.json';       Items = $backupExtras.EnvVars.ToArray() }
-    )) {
-        if ($extra.Items.Count -gt 0) {
-            [void](Write-WtBackupManifest -Dir $backupDir -Name $extra.Name -Items $extra.Items)
+    # 终态汇总结构化清单（.jsonl 已逐条落盘，这里汇总为既有 .json 供原回滚读取）
+    foreach ($key in @('Services', 'Firewall', 'EnvVars')) {
+        if ($backupExtras[$key].Count -gt 0) {
+            [void](Write-WtBackupManifest -Dir $backupDir -Name $manifestNames[$key] -Items $backupExtras[$key].ToArray())
         }
     }
-    Set-Content -LiteralPath (Join-Path $backupDir 'cleanup.log') -Value $log -Encoding UTF8
-    # [C4] Ghi snapshot 'sau khi don' de doi chieu
+    if ($cancelled) { Add-WtCleanLogLine -LogPath $logPath -Line ("STOPPED by user - ok=$ok fail=$fail remaining=$($total - $ok - $fail)") }
+    # [C4] 终态写 post-clean 快照（正常完成或安全停止均写）
     try {
         [void](Save-SnapshotState -Root $snapRoot -Label 'post-clean' -Items @($Selected) -Note $timestamp)
     } catch { }
+    $remaining = [math]::Max(0, $total - $ok - $fail)
     Write-Host ''
-    Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
-    if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }
-    if ($null -ne $Progress) { & $Progress @{ Type = 'clean-done'; Ok = $ok; Fail = $fail; BackupDir = $backupDir } }
+    if ($cancelled) {
+        Write-Host ("清理已停止：成功 {0} 项，失败 {1} 项，未完成 {2} 项。备份目录：{3}" -f $ok, $fail, $remaining, $backupDir) -ForegroundColor Yellow
+    } else {
+        Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
+        if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }
+    }
+    if ($null -ne $Progress) {
+        & $Progress @{ Type = 'clean-done'; Ok = $ok; Fail = $fail; Remaining = $remaining; Cancelled = $cancelled; BackupDir = $backupDir }
+    }
 }
 

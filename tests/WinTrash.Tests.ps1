@@ -1827,7 +1827,7 @@ Describe 'v1.9.1: phien ban va GuiText' {
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 355
+        @($script:GuiText['zh'].Keys).Count | Should -Be 362
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -3044,5 +3044,104 @@ Describe 'v1.9.4.1: health step review flow and admin elevation notice' {
         $confirm | Should -Match 'Show-GuiElevateNotice'
         $confirm | Should -Match 'foreach \(\$it in \$sel\) \{ \$ids \+= \[string\]\$it\.Id \}'
         $confirm | Should -Not -Match 'foreach \(\$it in \$adminSel\) \{ \$ids \+='
+    }
+}
+
+Describe 'v1.9.4.1: cancellable clean + incremental logging + firewall batch query' {
+    It 'Test-WtCleanCancelled respects CancellationTokenSource and null' {
+        Test-WtCleanCancelled -CancelToken $null | Should -BeFalse
+        $tok = New-Object System.Threading.CancellationTokenSource
+        try {
+            Test-WtCleanCancelled -CancelToken $tok | Should -BeFalse
+            $tok.Cancel()
+            Test-WtCleanCancelled -CancelToken $tok | Should -BeTrue
+        } finally { $tok.Dispose() }
+    }
+    It 'Remove-SelectedFindings stops at item boundary, appends cleanup.log and reports remaining' {
+        $tmp = Join-Path $env:TEMP ('wt-cancel-' + [guid]::NewGuid().ToString('N'))
+        $targets = Join-Path $tmp 'targets'
+        [void](New-Item -ItemType Directory -Path $targets -Force)
+        $oldDataDir = $script:DataDir
+        try {
+            $script:DataDir = $tmp
+            $files = @(1..3 | ForEach-Object {
+                $p = Join-Path $targets "f$_.txt"
+                [System.IO.File]::WriteAllText($p, 'test', [System.Text.Encoding]::UTF8)
+                $p
+            })
+            $items = @(1..3 | ForEach-Object {
+                [pscustomobject]@{
+                    Category = 'Folders'; Name = "item-$_"; Target = $files[$_ - 1]
+                    RemoveKind = 'RecycleFile'; RemoveData = @{ Path = $files[$_ - 1] }
+                }
+            })
+            $tok = New-Object System.Threading.CancellationTokenSource
+            $events = New-Object 'System.Collections.Generic.List[object]'
+            $progress = { param($ev) [void]$events.Add($ev); if ($ev.Type -eq 'clean-ok') { $tok.Cancel() } }
+            try {
+                Remove-SelectedFindings -Selected $items -L (Get-LangTable -Code 'zh') -Progress $progress -CancelToken $tok
+            } finally { $tok.Dispose() }
+            $done = @($events | Where-Object { $_.Type -eq 'clean-done' })[0]
+            [bool]$done.Cancelled | Should -BeTrue
+            [int]$done.Ok | Should -Be 1
+            [int]$done.Fail | Should -Be 0
+            [int]$done.Remaining | Should -Be 2
+            $log = @(Get-ChildItem -Path (Join-Path $tmp 'WinTrashBackups') -Filter 'cleanup.log' -Recurse)[0]
+            $log | Should -Not -BeNullOrEmpty
+            $txt = [System.IO.File]::ReadAllText($log.FullName, [System.Text.Encoding]::UTF8)
+            @([regex]::Matches($txt, '(?m)^OK\s')).Count | Should -Be 1
+            $txt | Should -Match 'STOPPED by user'
+            (Test-Path -LiteralPath $files[1]) | Should -BeTrue
+            (Test-Path -LiteralPath $files[2]) | Should -BeTrue
+            @(Get-ChildItem -Path (Join-Path $tmp 'WinTrashSnapshots') -Filter 'snap_*.json').Count | Should -Be 2
+        } finally {
+            $script:DataDir = $oldDataDir
+            if (Test-Path -LiteralPath $tmp) { [System.IO.Directory]::Delete($tmp, $true) }
+        }
+    }
+    It 'Add-WtBackupManifestLine and Get-WtBackupManifest fall back to .jsonl when summary is missing' {
+        $tmp = Join-Path $env:TEMP ('wt-jsonl-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $tmp -Force)
+        try {
+            [void](Add-WtBackupManifestLine -Dir $tmp -Name 'firewall_rules.jsonl' -Item @{ Name = 'Rule-A'; Protocol = 'TCP' })
+            [void](Add-WtBackupManifestLine -Dir $tmp -Name 'firewall_rules.jsonl' -Item @{ Name = 'Rule-B'; Protocol = 'UDP' })
+            $items = @(Get-WtBackupManifest -Dir $tmp -Name 'firewall_rules.json')
+            @($items).Count | Should -Be 2
+            [string]$items[0].Name | Should -Be 'Rule-A'
+            [string]$items[1].Name | Should -Be 'Rule-B'
+        } finally {
+            if (Test-Path -LiteralPath $tmp) { [System.IO.Directory]::Delete($tmp, $true) }
+        }
+    }
+    It 'Firewall uses bulk rule/filter queries but keeps per-rule deletion and cancel checkpoints' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $src = [System.IO.File]::ReadAllText((Join-Path $root 'src/50-remove/removal.ps1'), [System.Text.Encoding]::UTF8)
+        $src | Should -Match 'Get-NetFirewallRule -ErrorAction Stop'
+        $src | Should -Match 'Get-NetFirewallApplicationFilter -ErrorAction Stop'
+        $src | Should -Match 'Remove-NetFirewallRule -Name \$ruleName -ErrorAction Stop'
+        $src | Should -Match 'if \(Test-WtCleanCancelled -CancelToken \$CancelToken\)'
+        $src | Should -Match 'if \(-not \$cancelled\) \{\s*\n\s*foreach \(\$scope in \$pathChanges\.Keys\)'
+        $src | Should -Match 'Cancelled = \$cancelled'
+        $src | Should -Match 'Remaining = \$remaining'
+    }
+    It 'GUI exposes stop button, safe-stop feedback and independent stopped dialog in all languages' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $gui = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/gui.ps1'), [System.Text.Encoding]::UTF8)
+        $gui | Should -Match 'x:Name="BtnBusyCancel"'
+        $gui | Should -Match "'BtnBusyCancel'"
+        $gui | Should -Match 'function Request-GuiCleanStop'
+        $gui | Should -Match 'ShowCancel \$true'
+        $gui | Should -Match 'CancellationTokenSource'
+        $gui | Should -Match 'CleanStopMsg -f \$ok, \$rem, \$bdir'
+        $gui | Should -Match 'CleanStopTitle'
+        foreach ($lang in @('zh', 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru')) {
+            $script:GuiText[$lang].CleanStopBtn | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].CleanStopping | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].CleanStopTitle | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].CleanStopMsg | Should -Match '\{0\}.*\{1\}.*\{2\}'
+            $script:GuiText[$lang].ConfirmNote | Should -Not -BeNullOrEmpty
+        }
+        $script:GuiText['zh'].ConfirmNote | Should -Match '清空回收站后无法从快照或一键恢复取回'
+        $script:GuiText['zh'].ConfirmNote | Should -Match '超过 4 GB'
     }
 }

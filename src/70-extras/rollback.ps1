@@ -3,7 +3,21 @@
 #   services_manifest.json  服务启动类型 / 可执行路径 / 依赖（回滚不自动拉起服务）
 #   firewall_rules.json     防火墙规则完整字段（回滚用 New-NetFirewallRule 回建）
 #   env_manifest.json       PATH 之外的环境变量条目（回滚按条目写回）
+# 清理逐项进行时另写同名 .jsonl 增量文件（一行一条 JSON），收尾再汇总成上述 .json；
+# 若中途强杀或停止导致汇总未完成，Get-WtBackupManifest 会自动回退读取 .jsonl，
+# 保证强杀前已处理项的服务 / 防火墙 / 环境变量回滚数据不丢。
 # 旧备份目录没有这些清单时，仍按原逻辑回滚（.reg / 计划任务 / PATH），完全兼容。
+
+function Add-WtBackupManifestLine {
+    # 逐条追加增量清单：不缓存到内存，强杀也不丢已写入的回滚数据
+    param([string]$Dir, [string]$Name, [object]$Item)
+    if ([string]::IsNullOrWhiteSpace($Dir) -or [string]::IsNullOrWhiteSpace($Name) -or $null -eq $Item) { return $false }
+    try {
+        $json = ConvertTo-Json -InputObject $Item -Depth 5 -Compress
+        [System.IO.File]::AppendAllText((Join-Path $Dir $Name), ($json + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+        return $true
+    } catch { return $false }
+}
 
 function Write-WtBackupManifest {
     param([string]$Dir, [string]$Name, [object[]]$Items)
@@ -19,7 +33,22 @@ function Write-WtBackupManifest {
 function Get-WtBackupManifest {
     param([string]$Dir, [string]$Name)
     $path = Join-Path $Dir $Name
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    $jsonlPath = [System.IO.Path]::ChangeExtension($path, '.jsonl')
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        # 汇总 .json 不存在（中途停止 / 强杀）时，回退读逐条落盘的 .jsonl
+        if (-not (Test-Path -LiteralPath $jsonlPath -PathType Leaf)) { return @() }
+        try {
+            $items = New-Object 'System.Collections.Generic.List[object]'
+            foreach ($line in [System.IO.File]::ReadAllLines($jsonlPath, [System.Text.Encoding]::UTF8)) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                try {
+                    $obj = ConvertFrom-Json -InputObject $line
+                    if ($null -ne $obj) { [void]$items.Add($obj) }
+                } catch { }
+            }
+            return @($items.ToArray())
+        } catch { return @() }
+    }
     try {
         $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($null -eq $raw) { return @() }

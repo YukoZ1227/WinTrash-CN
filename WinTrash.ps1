@@ -5473,8 +5473,25 @@ function Test-FindingNeedsAdmin {
 
 # ════════════════════════ REMOVAL ENGINE ════════════════════════
 
+function Test-WtCleanCancelled {
+    # 取消令牌由 GUI 主线程调用 Cancel()，后台清理循环在每项开始前检查
+    param($CancelToken)
+    if ($null -eq $CancelToken) { return $false }
+    if ($CancelToken -is [System.Threading.CancellationTokenSource]) { return $CancelToken.IsCancellationRequested }
+    if ($CancelToken -is [System.Threading.WaitHandle]) { return $CancelToken.WaitOne(0) }
+    return $false
+}
+
+function Add-WtCleanLogLine {
+    # 逐项追加落盘：强杀 / 停止时仍可准确知道做到第几项
+    param([string]$LogPath, [string]$Line)
+    try {
+        [System.IO.File]::AppendAllText($LogPath, ($Line + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
 function Remove-SelectedFindings {
-    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
+    param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint, $CancelToken = $null)
     # 防御：PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组会返回单个 Object[]，
     # 若调用方未展开就传进来，整批项会被当成 1 个 finding 处理并触发空 Path 错误。
     $flatSelected = New-Object 'System.Collections.Generic.List[object]'
@@ -5506,15 +5523,37 @@ function Remove-SelectedFindings {
             if ($null -ne $Progress) { & $Progress @{ Type = 'rp-failed'; Message = [string]$rp.Message } }
         }
     }
-    $log = [System.Collections.Generic.List[string]]::new()
+    # 逐项追加落盘（初始化空文件，确保强杀时日志文件也存在）
+    $logPath = Join-Path $backupDir 'cleanup.log'
+    try { [System.IO.File]::WriteAllText($logPath, '', (New-Object System.Text.UTF8Encoding($false))) } catch { }
     $ok = 0; $fail = 0
+    $cancelled = $false
     $isAdmin = Test-IsAdmin
     $pathChanges = @{}   # gom các PathEntry theo scope để xử lý 1 lần
     # [M6] 结构化备份清单：服务配置 / 防火墙规则 / PATH 之外环境变量
+    # 每项处理时同时追加 .jsonl，收尾汇总成 .json；回滚兼容读未汇总的 .jsonl
     $backupExtras = @{
         Services = [System.Collections.Generic.List[object]]::new()
         Firewall = [System.Collections.Generic.List[object]]::new()
         EnvVars  = [System.Collections.Generic.List[object]]::new()
+    }
+    $manifestNames = @{
+        Services = 'services_manifest.json'
+        Firewall = 'firewall_rules.json'
+        EnvVars  = 'env_manifest.json'
+    }
+    # [PERF] Firewall 批量查询缓存：一次取回全部规则与三类 Filter，删除仍逐条执行
+    # 以保住「当前项做完即停」的取消检查点与逐项记账
+    $fwRuleBy = @{}; $fwAppBy = @{}; $fwPortBy = @{}; $fwAddrBy = @{}
+    $fwBatchReady = $false
+    if (@($Selected | Where-Object { $_.RemoveKind -eq 'Firewall' }).Count -gt 0) {
+        try {
+            foreach ($r in @(Get-NetFirewallRule -ErrorAction Stop)) { $fwRuleBy[[string]$r.Name] = $r; $fwRuleBy[[string]$r.InstanceID] = $r }
+            foreach ($a in @(Get-NetFirewallApplicationFilter -ErrorAction Stop)) { $fwAppBy[[string]$a.InstanceID] = $a }
+            foreach ($p in @(Get-NetFirewallPortFilter -ErrorAction SilentlyContinue)) { $fwPortBy[[string]$p.InstanceID] = $p }
+            foreach ($a in @(Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue)) { $fwAddrBy[[string]$a.InstanceID] = $a }
+            $fwBatchReady = $true
+        } catch { $fwBatchReady = $false }
     }
 
     $idx = 0
@@ -5524,6 +5563,11 @@ function Remove-SelectedFindings {
     $removalSpinner = if ($null -ne $Progress) { $null } else { Start-ScanSpinner -Text $L.Cleaning }
     try {
     foreach ($f in $Selected) {
+        # 安全边界：仅在当前项开始前检查取消，绝不在单项中途强杀
+        if (Test-WtCleanCancelled -CancelToken $CancelToken) {
+            $cancelled = $true
+            break
+        }
         $idx++
         if ($removalSpinner) { $removalSpinner.Hash.Text = ('[{0}/{1}] {2}: {3}' -f $idx, $total, $f.Category, $f.Name) }
         $deferOrSkip = $false
@@ -5599,10 +5643,12 @@ function Remove-SelectedFindings {
                             $hive = if ([string]$f.RemoveData.PSPath -like 'HKLM:\*') { 'HKLM' } else { 'HKCU' }
                             $scope = if ($hive -eq 'HKLM') { 'Machine' } else { 'User' }
                             $rawVal = Get-RawRegValue -Hive $hive -SubKey ($f.RemoveData.PSPath -replace '^HK(LM|CU):\\', '') -ValueName ([string]$f.RemoveData.Value)
-                            [void]$backupExtras.EnvVars.Add(@{
+                            $envRec = @{
                                 Scope = $scope; Name = [string]$f.RemoveData.Value
                                 Value = [string]$rawVal; Kind = 'ExpandString'
-                            })
+                            }
+                            [void]$backupExtras.EnvVars.Add($envRec)
+                            [void](Add-WtBackupManifestLine -Dir $backupDir -Name 'env_manifest.jsonl' -Item $envRec)
                         }
                         $regExe = ConvertTo-RegExePath -PSPath $f.RemoveData.PSPath
                         $safe = ($f.Name -replace '[^\w\.-]', '_')
@@ -5668,7 +5714,7 @@ function Remove-SelectedFindings {
                     try {
                         $svcInfo = Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f (([string]$f.RemoveData.Name) -replace "'", "''")) -ErrorAction Stop
                         if ($svcInfo) {
-                            [void]$backupExtras.Services.Add(@{
+                            $svcRec = @{
                                 Name = [string]$svcInfo.Name
                                 DisplayName = [string]$svcInfo.DisplayName
                                 Description = [string]$svcInfo.Description
@@ -5676,7 +5722,9 @@ function Remove-SelectedFindings {
                                 PathName = [string]$svcInfo.PathName
                                 StartName = [string]$svcInfo.StartName
                                 Dependencies = @($svcInfo.Dependencies)
-                            })
+                            }
+                            [void]$backupExtras.Services.Add($svcRec)
+                            [void](Add-WtBackupManifestLine -Dir $backupDir -Name 'services_manifest.jsonl' -Item $svcRec)
                         }
                     } catch { }
                     Stop-Service -Name $f.RemoveData.Name -Force -ErrorAction SilentlyContinue
@@ -5697,14 +5745,24 @@ function Remove-SelectedFindings {
                 }
                 'Firewall' {
                     $ruleName = [string]$f.RemoveData.RuleName
-                    $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop
-                    $rule | Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
-                    # [M6] 结构化导出全部回建所需字段，供 New-NetFirewallRule 还原
-                    try {
+                    $rule = $null; $appFilter = $null; $portFilter = $null; $addrFilter = $null
+                    if ($fwBatchReady -and $fwRuleBy.ContainsKey($ruleName)) {
+                        # 批量查询命中：直接取内存缓存，省去每条规则 4 次 WMI/CIM 查询
+                        $rule = $fwRuleBy[$ruleName]
+                        if ($fwAppBy.ContainsKey($ruleName)) { $appFilter = $fwAppBy[$ruleName] }
+                        if ($fwPortBy.ContainsKey($ruleName)) { $portFilter = $fwPortBy[$ruleName] }
+                        if ($fwAddrBy.ContainsKey($ruleName)) { $addrFilter = $fwAddrBy[$ruleName] }
+                    } else {
+                        # 批量缓存不可用或未命中时保留原有逐条查询
+                        $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction Stop
                         $appFilter = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
                         $portFilter = $rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
                         $addrFilter = $rule | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue
-                        [void]$backupExtras.Firewall.Add(@{
+                    }
+                    $rule | Out-String | Add-Content -LiteralPath (Join-Path $backupDir 'firewall_rules_info.txt')
+                    # [M6] 结构化导出全部回建所需字段，供 New-NetFirewallRule 还原；逐条落盘 .jsonl
+                    try {
+                        $fwRec = @{
                             Name = [string]$rule.Name
                             DisplayName = [string]$rule.DisplayName
                             Description = [string]$rule.Description
@@ -5722,7 +5780,9 @@ function Remove-SelectedFindings {
                             ServiceName = [string]$rule.ServiceName
                             InterfaceType = [string]$rule.InterfaceType
                             EdgeTraversalPolicy = [string]$rule.EdgeTraversalPolicy
-                        })
+                        }
+                        [void]$backupExtras.Firewall.Add($fwRec)
+                        [void](Add-WtBackupManifestLine -Dir $backupDir -Name 'firewall_rules.jsonl' -Item $fwRec)
                     } catch { }
                     Remove-NetFirewallRule -Name $ruleName -ErrorAction Stop
                 }
@@ -5744,7 +5804,7 @@ function Remove-SelectedFindings {
             Invoke-WithSpinnerPaused -Handle $removalSpinner -Body {
                 Write-StatusLine ("  √ [{0}/{1}] [{2}] {3}" -f $idx, $total, $f.Category, $f.Name) -Color Green -Persist
             }
-            $log.Add("OK   [$($f.Category)] $($f.Name) -> $($f.Target)")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("OK   [$($f.Category)] $($f.Name) -> $($f.Target)")
             $ok++
             if ($null -ne $Progress) { & $Progress @{ Type = 'clean-ok'; Index = $idx; Total = $total; Category = [string]$f.Category; Name = [string]$f.Name } }
         }
@@ -5753,14 +5813,16 @@ function Remove-SelectedFindings {
             Invoke-WithSpinnerPaused -Handle $removalSpinner -Body {
                 Write-StatusLine ("  × [{0}/{1}] [{2}] {3} - {4}" -f $idx, $total, $f.Category, $f.Name, $errMsg) -Color Red -Persist
             }
-            $log.Add("FAIL [$($f.Category)] $($f.Name) - $errMsg")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("FAIL [$($f.Category)] $($f.Name) - $errMsg")
             $fail++
             if ($null -ne $Progress) { & $Progress @{ Type = 'clean-fail'; Index = $idx; Total = $total; Category = [string]$f.Category; Name = [string]$f.Name; Message = [string]$errMsg } }
         }
     }
     } finally { Stop-ScanSpinner -Handle $removalSpinner }
 
+    # 已请求停止：不再执行任何延迟写入（含 PATH 改写），避免停止后仍改动系统
     # Xử lý gộp các mục PATH (mỗi scope ghi lại 1 lần, backup raw trước)
+    if (-not $cancelled) {
     foreach ($scope in $pathChanges.Keys) {
         try {
             $subKey = if ($scope -eq 'Machine') { 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'Environment' }
@@ -5778,34 +5840,38 @@ function Remove-SelectedFindings {
             $key = $root.OpenSubKey($subKey, $true)
             try { $key.SetValue('Path', ($keep -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString) } finally { $key.Close() }
             Write-Host ("  √ [Path] {0}: 已删除 {1} 项" -f $scope, $pathChanges[$scope].Count) -ForegroundColor Green
-            $log.Add("OK   [Path] $scope - removed $($pathChanges[$scope].Count) entries")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("OK   [Path] $scope - removed $($pathChanges[$scope].Count) entries")
             $ok += $pathChanges[$scope].Count
         } catch {
             Write-Host ("  × [Path] {0} - {1}" -f $scope, $_.Exception.Message) -ForegroundColor Red
-            $log.Add("FAIL [Path] $scope - $($_.Exception.Message)")
+            Add-WtCleanLogLine -LogPath $logPath -Line ("FAIL [Path] $scope - $($_.Exception.Message)")
             $fail += $pathChanges[$scope].Count
         }
     }
+    }
 
-    # [M6] 写结构化备份清单（仅当本批次确有对应类型改动）
-    foreach ($extra in @(
-        @{ Name = 'services_manifest.json'; Items = $backupExtras.Services.ToArray() },
-        @{ Name = 'firewall_rules.json';     Items = $backupExtras.Firewall.ToArray() },
-        @{ Name = 'env_manifest.json';       Items = $backupExtras.EnvVars.ToArray() }
-    )) {
-        if ($extra.Items.Count -gt 0) {
-            [void](Write-WtBackupManifest -Dir $backupDir -Name $extra.Name -Items $extra.Items)
+    # 终态汇总结构化清单（.jsonl 已逐条落盘，这里汇总为既有 .json 供原回滚读取）
+    foreach ($key in @('Services', 'Firewall', 'EnvVars')) {
+        if ($backupExtras[$key].Count -gt 0) {
+            [void](Write-WtBackupManifest -Dir $backupDir -Name $manifestNames[$key] -Items $backupExtras[$key].ToArray())
         }
     }
-    Set-Content -LiteralPath (Join-Path $backupDir 'cleanup.log') -Value $log -Encoding UTF8
-    # [C4] Ghi snapshot 'sau khi don' de doi chieu
+    if ($cancelled) { Add-WtCleanLogLine -LogPath $logPath -Line ("STOPPED by user - ok=$ok fail=$fail remaining=$($total - $ok - $fail)") }
+    # [C4] 终态写 post-clean 快照（正常完成或安全停止均写）
     try {
         [void](Save-SnapshotState -Root $snapRoot -Label 'post-clean' -Items @($Selected) -Note $timestamp)
     } catch { }
+    $remaining = [math]::Max(0, $total - $ok - $fail)
     Write-Host ''
-    Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
-    if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }
-    if ($null -ne $Progress) { & $Progress @{ Type = 'clean-done'; Ok = $ok; Fail = $fail; BackupDir = $backupDir } }
+    if ($cancelled) {
+        Write-Host ("清理已停止：成功 {0} 项，失败 {1} 项，未完成 {2} 项。备份目录：{3}" -f $ok, $fail, $remaining, $backupDir) -ForegroundColor Yellow
+    } else {
+        Write-Host ($L.CleanDone -f $ok, $fail, $backupDir) -ForegroundColor $(if ($fail) { 'Yellow' } else { 'Green' })
+        if ($fail -gt 0) { Write-Host $L.NeedAdmin -ForegroundColor DarkGray }
+    }
+    if ($null -ne $Progress) {
+        & $Progress @{ Type = 'clean-done'; Ok = $ok; Fail = $fail; Remaining = $remaining; Cancelled = $cancelled; BackupDir = $backupDir }
+    }
 }
 
 # ════════════════════════ FLOWS ════════════════════════
@@ -6011,7 +6077,21 @@ function Invoke-BatchRollback {
 #   services_manifest.json  服务启动类型 / 可执行路径 / 依赖（回滚不自动拉起服务）
 #   firewall_rules.json     防火墙规则完整字段（回滚用 New-NetFirewallRule 回建）
 #   env_manifest.json       PATH 之外的环境变量条目（回滚按条目写回）
+# 清理逐项进行时另写同名 .jsonl 增量文件（一行一条 JSON），收尾再汇总成上述 .json；
+# 若中途强杀或停止导致汇总未完成，Get-WtBackupManifest 会自动回退读取 .jsonl，
+# 保证强杀前已处理项的服务 / 防火墙 / 环境变量回滚数据不丢。
 # 旧备份目录没有这些清单时，仍按原逻辑回滚（.reg / 计划任务 / PATH），完全兼容。
+
+function Add-WtBackupManifestLine {
+    # 逐条追加增量清单：不缓存到内存，强杀也不丢已写入的回滚数据
+    param([string]$Dir, [string]$Name, [object]$Item)
+    if ([string]::IsNullOrWhiteSpace($Dir) -or [string]::IsNullOrWhiteSpace($Name) -or $null -eq $Item) { return $false }
+    try {
+        $json = ConvertTo-Json -InputObject $Item -Depth 5 -Compress
+        [System.IO.File]::AppendAllText((Join-Path $Dir $Name), ($json + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+        return $true
+    } catch { return $false }
+}
 
 function Write-WtBackupManifest {
     param([string]$Dir, [string]$Name, [object[]]$Items)
@@ -6027,7 +6107,22 @@ function Write-WtBackupManifest {
 function Get-WtBackupManifest {
     param([string]$Dir, [string]$Name)
     $path = Join-Path $Dir $Name
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    $jsonlPath = [System.IO.Path]::ChangeExtension($path, '.jsonl')
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        # 汇总 .json 不存在（中途停止 / 强杀）时，回退读逐条落盘的 .jsonl
+        if (-not (Test-Path -LiteralPath $jsonlPath -PathType Leaf)) { return @() }
+        try {
+            $items = New-Object 'System.Collections.Generic.List[object]'
+            foreach ($line in [System.IO.File]::ReadAllLines($jsonlPath, [System.Text.Encoding]::UTF8)) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                try {
+                    $obj = ConvertFrom-Json -InputObject $line
+                    if ($null -ne $obj) { [void]$items.Add($obj) }
+                } catch { }
+            }
+            return @($items.ToArray())
+        } catch { return @() }
+    }
     try {
         $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($null -eq $raw) { return @() }
@@ -10406,7 +10501,7 @@ $script:GuiText = @{
         ConfirmSummary = '将清理 {0} 项 | 约 {1} MB。请确认列表无误后再继续。'
         ConfirmMore = '… 还有 {0} 项'
         ConfirmBackup = '备份位置：'
-        ConfirmNote = '清理前会自动备份；目录与文件进入回收站，超过 4 GB 的目录进入备份目录而非回收站。可随时用「备份与恢复」撤销。'
+        ConfirmNote = '文件与目录默认送入回收站，清空回收站后无法从快照或一键恢复取回；超过 4 GB 的目录及回收站不可用时的兜底副本保存在本次备份目录。注册表、计划任务、PATH、服务与防火墙规则另有导出备份，可整批回滚。'
         ScanBusyModuleElapsed = '[{0}/{1}] {2} · 已用 {3:N0}s'
         ScanAdminSupplement = '正在补充管理员权限扫描（Defender / IFEO）…'
         ConfirmRestorePoint = '清理前创建系统还原点（需管理员，约 10–30 秒）'
@@ -10577,6 +10672,13 @@ $script:GuiText = @{
         CleanBusyItem = '[{0}/{1}] {2}: {3}'
         CleanDoneToast = '清理完成：成功 {0} 项，失败 {1} 项 · 备份：{2}'
         CleanDoneMsg = '清理完成：成功 {0} 项，失败 {1} 项。备份目录：{2}（详见 cleanup.log）'
+        CleanStopBtn = '停止清理'
+        CleanStopping = '正在安全停止…'
+        CleanStoppingTitle = '正在安全停止…'
+        CleanStoppingLog = '等待当前项完成，随后落盘并收尾…'
+        CleanStopTitle = '清理已停止'
+        CleanStopToast = '清理已停止：成功 {0} 项，未完成 {1} 项 · 备份：{2}'
+        CleanStopMsg = '清理已停止：成功 {0} 项，未完成 {1} 项。备份目录：{2}（详见 cleanup.log）；未完成项未自动续跑，下次重新扫描复查即可。'
         ErrorToast = '操作出错：{0}'
         ElevateNoticeTitle = '即将进入管理员模式'
         ElevateAsk = '部分清理需要管理员权限（{0} 项），即将进入管理员模式，会弹出 Windows 权限确认'
@@ -10769,7 +10871,7 @@ the impact will be summarized here."
         ConfirmSummary = 'Will clean {0} items | ~{1} MB. Review the list before continuing.'
         ConfirmMore = '… {0} more'
         ConfirmBackup = 'Backup location:'
-        ConfirmNote = 'Backup is automatic before cleaning; folders/files go to the Recycle Bin, folders over 4 GB go to the backup dir instead. Undo anytime from Backup & restore.'
+        ConfirmNote = 'Files and folders go to the Recycle Bin by default; emptying the Recycle Bin makes them unrecoverable from snapshots or one-click rollback. Folders over 4 GB and fallback copies (when the Recycle Bin is unavailable) are saved in this backup folder. Registry, scheduled tasks, PATH, services and firewall rules have separate exported backups and can be rolled back as a batch.'
         ScanBusyModuleElapsed = '[{0}/{1}] {2} · {3:N0}s elapsed'
         ScanAdminSupplement = 'Supplementing admin-only scan (Defender / IFEO)…'
         ConfirmRestorePoint = 'Create a System Restore point before cleaning (admin, ~10–30 s)'
@@ -10940,6 +11042,13 @@ Forced backup before deletion"
         CleanBusyItem = '[{0}/{1}] {2}: {3}'
         CleanDoneToast = 'Clean finished: {0} ok, {1} failed · backup: {2}'
         CleanDoneMsg = 'Clean finished: {0} ok, {1} failed. Backup folder: {2} (see cleanup.log)'
+        CleanStopBtn = 'Stop cleaning'
+        CleanStopping = 'Stopping safely…'
+        CleanStoppingTitle = 'Stopping safely…'
+        CleanStoppingLog = 'Finishing the current item, then saving progress…'
+        CleanStopTitle = 'Cleaning stopped'
+        CleanStopToast = 'Cleaning stopped: {0} done, {1} not done · backup: {2}'
+        CleanStopMsg = 'Cleaning stopped: {0} done, {1} not done. Backup folder: {2} (see cleanup.log). Unfinished items are not resumed automatically; rescan and review them next time.'
         ErrorToast = 'Operation failed: {0}'
         ElevateNoticeTitle = 'Switching to Administrator mode'
         ElevateAsk = 'Some items ({0}) require administrator rights. Switching to Administrator mode now; Windows will ask for permission.'
@@ -11135,7 +11244,7 @@ $script:GuiText['ja'] = @{
     ConfirmSummary = '{0} 件をクリーン | 約 {1} MB。続行前にリストをご確認ください。'
     ConfirmMore = '… 他 {0} 件'
     ConfirmBackup = 'バックアップ先:'
-    ConfirmNote = 'クリーン前に自動でバックアップします。フォルダ/ファイルはゴミ箱へ、4 GB を超えるフォルダは代わりにバックアップ先へ移動します。「バックアップと復元」からいつでも元に戻せます。'
+    ConfirmNote = 'ファイルとフォルダーは既定でゴミ箱へ送られ、ゴミ箱を空にするとスナップショットやワンクリック復元では取り戻せません。4 GB 超のフォルダーおよびゴミ箱が使えない場合の退避コピーは今回のバックアップ先に保存されます。レジストリ、タスク、PATH、サービス、ファイアウォール規則は別途エクスポートされ、一括ロールバックできます。'
     ScanBusyModuleElapsed = '[{0}/{1}] {2} · 経過 {3:N0}s'
     ScanAdminSupplement = '管理者権限が必要な項目を追加スキャン中 (Defender / IFEO)…'
     ConfirmRestorePoint = 'クリーン前にシステムの復元ポイントを作成（管理者権限、約 10〜30 秒）'
@@ -11306,6 +11415,13 @@ $script:GuiText['ja'] = @{
     CleanBusyItem = '[{0}/{1}] {2}: {3}'
     CleanDoneToast = 'クリーン完了: 成功 {0} 件、失敗 {1} 件 · バックアップ: {2}'
     CleanDoneMsg = 'クリーン完了: 成功 {0} 件、失敗 {1} 件。バックアップフォルダー: {2}（cleanup.log 参照）'
+    CleanStopBtn = 'クリーンを停止'
+    CleanStopping = '安全に停止中…'
+    CleanStoppingTitle = '安全に停止中…'
+    CleanStoppingLog = '現在の項目を完了してから進捗を保存します…'
+    CleanStopTitle = 'クリーンを停止しました'
+    CleanStopToast = 'クリーン停止: 成功 {0} 件、未処理 {1} 件 · バックアップ: {2}'
+    CleanStopMsg = 'クリーンを停止しました: 成功 {0} 件、未処理 {1} 件。バックアップフォルダー: {2}（cleanup.log 参照）。未処理項目は自動再開されません。次回スキャンで再確認してください。'
     ErrorToast = '操作に失敗しました: {0}'
     ElevateNoticeTitle = '管理者モードに切り替えます'
     ElevateAsk = '一部の項目（{0} 件）に管理者権限が必要です。これから管理者モードに切り替わります（Windows の権限確認が表示されます）。'
@@ -11499,7 +11615,7 @@ $script:GuiText['ko'] = @{
     ConfirmSummary = '{0} 개 항목 정리 | 약 {1} MB. 계속하기 전에 목록을 확인하세요.'
     ConfirmMore = '… 나머지 {0} 개'
     ConfirmBackup = '백업 위치:'
-    ConfirmNote = '정리 전에 자동으로 백업합니다. 폴더/파일은 휴지통으로, 4 GB 를 넘는 폴더는 대신 백업 폴더로 이동합니다. "백업 및 복원"에서 언제든지 되돌릴 수 있습니다.'
+    ConfirmNote = '파일과 폴더는 기본으로 휴지통으로 이동하며, 휴지통을 비우면 스냅샷이나 원클릭 복원으로 되찾을 수 없습니다. 4 GB 초과 폴더와 휴지통을 사용할 수 없을 때의 대체 사본은 이번 백업 폴더에 저장됩니다. 레지스트리, 작업 스케줄러, PATH, 서비스, 방화벽 규칙은 별도로 내보내어 일괄 복원할 수 있습니다.'
     ScanBusyModuleElapsed = '[{0}/{1}] {2} · 경과 {3:N0}초'
     ScanAdminSupplement = '관리자 권한 항목 추가 스캔 중 (Defender / IFEO)…'
     ConfirmRestorePoint = '정리 전에 시스템 복원 지점 만들기 (관리자 권한, 약 10–30초)'
@@ -11670,6 +11786,13 @@ $script:GuiText['ko'] = @{
     CleanBusyItem = '[{0}/{1}] {2}: {3}'
     CleanDoneToast = '정리 완료: 성공 {0} 개, 실패 {1} 개 · 백업: {2}'
     CleanDoneMsg = '정리 완료: 성공 {0} 개, 실패 {1} 개. 백업 폴더: {2} (cleanup.log 참고)'
+    CleanStopBtn = '정리 중지'
+    CleanStopping = '안전하게 중지 중…'
+    CleanStoppingTitle = '안전하게 중지 중…'
+    CleanStoppingLog = '현재 항목을 마친 뒤 진행 상황을 저장합니다…'
+    CleanStopTitle = '정리가 중지되었습니다'
+    CleanStopToast = '정리 중지: 완료 {0}개, 미처리 {1}개 · 백업: {2}'
+    CleanStopMsg = '정리가 중지되었습니다: 완료 {0}개, 미처리 {1}개. 백업 폴더: {2}(cleanup.log 참고). 미처리 항목은 자동으로 재개되지 않으며 다음 검사에서 다시 확인하세요.'
     ErrorToast = '작업 실패: {0}'
     ElevateNoticeTitle = '관리자 모드로 전환합니다'
     ElevateAsk = '일부 항목({0}개)에 관리자 권한이 필요합니다. 곧 관리자 모드로 전환됩니다(Windows 권한 확인 창이 표시됩니다).'
@@ -11863,7 +11986,7 @@ $script:GuiText['zh-TW'] = @{
     ConfirmSummary = '將清理 {0} 項 | 約 {1} MB。請確認清單無誤後再繼續。'
     ConfirmMore = '… 還有 {0} 項'
     ConfirmBackup = '備份位置：'
-    ConfirmNote = '清理前會自動備份；目錄與檔案進入資源回收筒，超過 4 GB 的目錄改進入備份目錄。可隨時從「備份與還原」復原。'
+    ConfirmNote = '檔案與目錄預設送入資源回收筒，清空回收筒後無法從快照或一鍵還原取回；超過 4 GB 的目錄及回收筒不可用時的兜底副本保存在本次備份目錄。登錄檔、排程工作、PATH、服務與防火牆規則另有匯出備份，可整批復原。'
     ScanBusyModuleElapsed = '[{0}/{1}] {2} · 已用 {3:N0}s'
     ScanAdminSupplement = '正在補充系統管理員權限掃描（Defender / IFEO）…'
     ConfirmRestorePoint = '清理前建立系統還原點（需管理員，約 10–30 秒）'
@@ -12034,6 +12157,13 @@ $script:GuiText['zh-TW'] = @{
     CleanBusyItem = '[{0}/{1}] {2}: {3}'
     CleanDoneToast = '清理完成：成功 {0} 項，失敗 {1} 項 · 備份：{2}'
     CleanDoneMsg = '清理完成：成功 {0} 項，失敗 {1} 項。備份目錄：{2}（詳見 cleanup.log）'
+    CleanStopBtn = '停止清理'
+    CleanStopping = '正在安全停止…'
+    CleanStoppingTitle = '正在安全停止…'
+    CleanStoppingLog = '等待目前項目完成，隨後落盤並收尾…'
+    CleanStopTitle = '清理已停止'
+    CleanStopToast = '清理已停止：成功 {0} 項，未完成 {1} 項 · 備份：{2}'
+    CleanStopMsg = '清理已停止：成功 {0} 項，未完成 {1} 項。備份目錄：{2}（詳見 cleanup.log）；未完成項不會自動續跑，下次重新掃描複查即可。'
     ErrorToast = '操作失敗：{0}'
     ElevateNoticeTitle = '即將進入系統管理員模式'
     ElevateAsk = '部分清理需要系統管理員權限（{0} 項），即將進入系統管理員模式，會彈出 Windows 權限確認'
@@ -12359,7 +12489,7 @@ $script:GuiText['vi'] = @{
     ConfirmSummary = 'Sẽ dọn {0} mục | khoảng {1} MB. Hãy xem lại danh sách trước khi tiếp tục.'
     ConfirmMore = '… còn {0} mục nữa'
     ConfirmBackup = 'Vị trí backup:'
-    ConfirmNote = 'Backup tự động trước khi dọn; thư mục/tệp vào Recycle Bin, thư mục trên 4 GB chuyển vào thư mục backup thay thế. Hoàn tác bất cứ lúc nào trong mục Backup và khôi phục.'
+    ConfirmNote = 'Tệp và thư mục mặc định vào Recycle Bin; khi xóa Recycle Bin sẽ không thể khôi phục từ snapshot hoặc rollback một chạm. Thư mục trên 4 GB và bản sao dự phòng (khi Recycle Bin không khả dụng) được lưu trong thư mục backup này. Registry, tác vụ đã lên lịch, PATH, dịch vụ và luật tường lửa có bản xuất riêng và có thể rollback theo lô.'
     ScanBusyModuleElapsed = '[{0}/{1}] {2} · đã chạy {3:N0}s'
     ScanAdminSupplement = 'Đang quét bổ sung các mục cần quyền Administrator (Defender / IFEO)…'
     ConfirmRestorePoint = 'Tạo điểm khôi phục hệ thống trước khi dọn (cần quyền admin, ~10–30 giây)'
@@ -12530,6 +12660,13 @@ Sao lưu trước khi xóa"
     CleanBusyItem = '[{0}/{1}] {2}: {3}'
     CleanDoneToast = 'Dọn xong: {0} thành công, {1} lỗi · backup: {2}'
     CleanDoneMsg = 'Dọn xong: {0} thành công, {1} lỗi. Thư mục backup: {2} (xem cleanup.log)'
+    CleanStopBtn = 'Dừng dọn'
+    CleanStopping = 'Đang dừng an toàn…'
+    CleanStoppingTitle = 'Đang dừng an toàn…'
+    CleanStoppingLog = 'Chờ mục hiện tại xong rồi lưu tiến độ…'
+    CleanStopTitle = 'Đã dừng dọn'
+    CleanStopToast = 'Đã dừng dọn: {0} xong, {1} chưa xử lý · backup: {2}'
+    CleanStopMsg = 'Đã dừng dọn: {0} xong, {1} chưa xử lý. Thư mục backup: {2} (xem cleanup.log). Các mục chưa xử lý không tự chạy tiếp; hãy quét lại và kiểm tra ở lần sau.'
     ErrorToast = 'Thao tác thất bại: {0}'
     ElevateNoticeTitle = 'Đang chuyển sang chế độ Administrator'
     ElevateAsk = 'Một số mục ({0}) cần quyền Administrator. Đang chuyển sang chế độ Administrator; Windows sẽ hỏi xác nhận quyền.'
@@ -12747,7 +12884,7 @@ $script:GuiText['ru'] = @{
     ConfirmSummary = 'Будет очищено {0} пунктов | ~{1} MB. Проверьте список перед продолжением.'
     ConfirmMore = '… ещё {0}'
     ConfirmBackup = 'Расположение бэкапа:'
-    ConfirmNote = 'Бэкап выполняется автоматически перед очисткой; папки и файлы отправляются в корзину, папки больше 4 ГБ — в каталог бэкапа. Отменить можно в любой момент в разделе «Бэкап и восстановление».'
+    ConfirmNote = 'Файлы и папки по умолчанию отправляются в корзину; после её очистки снимки и откат в один клик не помогут. Папки больше 4 ГБ и резервные копии (если корзина недоступна) сохраняются в этом каталоге бэкапа. Реестр, планировщик, PATH, службы и правила брандмауэра экспортируются отдельно и могут быть откачены целиком.'
     ScanBusyModuleElapsed = '[{0}/{1}] {2} · прошло {3:N0}с'
     ScanAdminSupplement = 'Дополнительное сканирование с правами администратора (Defender / IFEO)…'
     ConfirmRestorePoint = 'Создать точку восстановления системы перед очисткой (нужны права администратора, ~10–30 с)'
@@ -12918,6 +13055,13 @@ $script:GuiText['ru'] = @{
     CleanBusyItem = '[{0}/{1}] {2}: {3}'
     CleanDoneToast = 'Очистка завершена: успешно {0}, ошибок {1} · бэкап: {2}'
     CleanDoneMsg = 'Очистка завершена: успешно {0}, ошибок {1}. Каталог бэкапа: {2} (см. cleanup.log)'
+    CleanStopBtn = 'Остановить очистку'
+    CleanStopping = 'Безопасная остановка…'
+    CleanStoppingTitle = 'Безопасная остановка…'
+    CleanStoppingLog = 'Завершаем текущий пункт и сохраняем прогресс…'
+    CleanStopTitle = 'Очистка остановлена'
+    CleanStopToast = 'Очистка остановлена: выполнено {0}, не обработано {1} · бэкап: {2}'
+    CleanStopMsg = 'Очистка остановлена: выполнено {0}, не обработано {1}. Каталог бэкапа: {2} (см. cleanup.log). Необработанные пункты не возобновляются автоматически — повторите сканирование и проверьте их.'
     ErrorToast = 'Операция не удалась: {0}'
     ElevateNoticeTitle = 'Переключение в режим администратора'
     ElevateAsk = 'Для некоторых пунктов ({0}) нужны права администратора. Сейчас окно переключится в режим администратора (Windows запросит подтверждение).'
@@ -13122,7 +13266,7 @@ try {
 '@
 
 $script:GuiCleanRunspaceScript = @'
-param($ScriptPath, $Lang, $Queue, $FindingsJson, $RestorePoint)
+param($ScriptPath, $Lang, $Queue, $FindingsJson, $RestorePoint, $CancelToken)
 try {
     . $ScriptPath
     $items = @()
@@ -13136,7 +13280,7 @@ try {
         param($ev)
         $Queue.Enqueue($ev)
     }
-    Remove-SelectedFindings -Selected $items -L $tbl -Progress $Progress -RestorePoint:([bool]$RestorePoint)
+    Remove-SelectedFindings -Selected $items -L $tbl -Progress $Progress -RestorePoint:([bool]$RestorePoint) -CancelToken $CancelToken
 } catch {
     $Queue.Enqueue(@{ Type = 'error'; Message = [string]$_.Exception.Message })
 }
@@ -14137,6 +14281,7 @@ $script:GuiXaml = @'
           <TextBlock x:Name="TxtBusyTitle" FontSize="15" FontWeight="SemiBold"/>
           <ProgressBar x:Name="BusyProgress" Style="{StaticResource BarStyle}" Margin="0,12,0,8"/>
           <TextBlock x:Name="TxtBusyLog" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="#69727D" TextTrimming="CharacterEllipsis"/>
+          <Button x:Name="BtnBusyCancel" Style="{StaticResource BtnStyle}" HorizontalAlignment="Right" Padding="14,6" Margin="0,14,0,0" Visibility="Collapsed" Cursor="Hand"/>
         </StackPanel>
       </Border>
     </Grid>
@@ -16988,17 +17133,40 @@ function Complete-GuiUpdateDownload {
         -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-releases'; Cancel = 'close' }
 }
 
+$script:GuiCleanCancel = $null
+
+function Request-GuiCleanStop {
+    # 仅置取消令牌，后台清理循环在当前项开始前检查并安全停下
+    if ($null -eq $script:GuiCleanCancel -or $null -eq $script:GuiJob -or [string]$script:GuiJob.Type -ne 'clean') { return }
+    if ($script:GuiCleanCancel.IsCancellationRequested) { return }
+    $T = $script:GuiTextCur
+    $script:GuiCleanCancel.Cancel()
+    $refs = $script:GuiRefs
+    if ($null -ne $refs) {
+        $refs['BtnBusyCancel'].IsEnabled = $false
+        $refs['BtnBusyCancel'].Content = $T.CleanStopping
+        $refs['TxtBusyTitle'].Text = $T.CleanStoppingTitle
+        $refs['TxtBusyLog'].Text = $T.CleanStoppingLog
+    }
+}
+
 function Set-GuiBusy {
-    param([bool]$Visible, [string]$Title = '', [string]$Log = '')
+    param([bool]$Visible, [string]$Title = '', [string]$Log = '', [bool]$ShowCancel = $false)
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
+    $T = $script:GuiTextCur
     if ($Title) { $refs['TxtBusyTitle'].Text = $Title }
     if ($Log) { $refs['TxtBusyLog'].Text = $Log }
     if ($Visible) {
         $refs['BusyProgress'].Value = 0
+        $btn = $refs['BtnBusyCancel']
+        $btn.Content = $T.CleanStopBtn
+        $btn.IsEnabled = $true
+        $btn.Visibility = $(if ($ShowCancel) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed })
         $refs['BusyOverlay'].Visibility = [System.Windows.Visibility]::Visible
     } else {
         $refs['BusyOverlay'].Visibility = [System.Windows.Visibility]::Collapsed
+        $refs['BtnBusyCancel'].Visibility = [System.Windows.Visibility]::Collapsed
     }
 }
 
@@ -17047,8 +17215,10 @@ function Start-GuiCleanJob {
         Show-GuiToast ($T.ErrorToast -f $_.Exception.Message) 5
         return
     }
-    Set-GuiBusy -Visible $true -Title $T.CleanBusyTitle -Log $T.CleanBusyPrep
-    $job = Start-GuiBackground -ScriptText $script:GuiCleanRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue, $json, [bool]$RestorePoint)
+    if ($null -ne $script:GuiCleanCancel) { try { $script:GuiCleanCancel.Dispose() } catch { } }
+    $script:GuiCleanCancel = New-Object System.Threading.CancellationTokenSource
+    Set-GuiBusy -Visible $true -Title $T.CleanBusyTitle -Log $T.CleanBusyPrep -ShowCancel $true
+    $job = Start-GuiBackground -ScriptText $script:GuiCleanRunspaceScript -Arguments @($script:GuiSelfPath, $script:GuiLang, $script:GuiQueue, $json, [bool]$RestorePoint, $script:GuiCleanCancel)
     $job.Type = 'clean'
     $script:GuiJob = $job
 }
@@ -17626,7 +17796,7 @@ function Show-GuiWindowOnce {
         'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson', 'TxtExportDiagCard', 'TxtExportDiagDesc', 'BtnExportDiag',
         'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'BtnCheckUpdate', 'BtnStarRepo', 'UpdateOverlay', 'TxtUpdDlgTitle', 'TxtUpdDlgBody', 'UpdNotesBox', 'TxtUpdDlgNotes', 'BtnUpdDlgCancel', 'BtnUpdDlgAlt', 'BtnUpdDlgMain',
         'ImpactPanel', 'ImpactCol', 'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
-        'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
+        'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog', 'BtnBusyCancel',
         'ConfirmOverlay', 'TxtConfirmTitle', 'TxtConfirmSummary', 'TxtConfirmList', 'TxtConfirmBackupLabel', 'TxtConfirmBackupPath', 'TxtConfirmNote', 'ChkRestorePoint', 'BtnCancelClean', 'BtnConfirmClean',
         'ElevateOverlay', 'TxtElevateTitle', 'TxtElevateBody',
         'Toast', 'TxtToast')
@@ -17783,6 +17953,7 @@ function Show-GuiWindowOnce {
     $refs['BtnSettingsSched'].Content = $T.SettingsSchedBtn
     $refs['TxtConfirmBackupLabel'].Text = $T.ConfirmBackup
     $refs['TxtConfirmNote'].Text = $T.ConfirmNote
+    $refs['BtnBusyCancel'].Content = $T.CleanStopBtn
     $refs['BtnCancelClean'].Content = $T.Cancel
     $refs['BtnConfirmClean'].Content = $T.ConfirmClean
 
@@ -17847,6 +18018,7 @@ function Show-GuiWindowOnce {
         $script:GuiRefs['ConfirmOverlay'].Visibility = [System.Windows.Visibility]::Collapsed
     })
     $refs['BtnConfirmClean'].Add_Click({ Confirm-GuiClean })
+    $refs['BtnBusyCancel'].Add_Click({ Request-GuiCleanStop })
     $refs['BtnIgnoreClear'].Add_Click({ Clear-GuiIgnore })
     $refs['BtnApplyLang'].Add_Click({ Apply-GuiLanguage })
     $refs['BtnElevate'].Add_Click({ Start-GuiElevate })
@@ -18018,6 +18190,7 @@ function Show-GuiWindowOnce {
         if ($script:GuiTimer) { $script:GuiTimer.Stop() }
         if ($script:GuiToastTimer) { $script:GuiToastTimer.Stop() }
         if ($script:GuiElevateTimer) { $script:GuiElevateTimer.Stop() }
+        if ($null -ne $script:GuiCleanCancel) { try { $script:GuiCleanCancel.Cancel(); $script:GuiCleanCancel.Dispose() } catch { }; $script:GuiCleanCancel = $null }
         if ($null -ne $script:GuiElevatePending) {
             if ($script:GuiElevatePending.CacheFile) {
                 try { Remove-Item -LiteralPath $script:GuiElevatePending.CacheFile -Force -ErrorAction SilentlyContinue } catch { }
@@ -18141,10 +18314,19 @@ function Update-GuiQueue {
             $ok = [int]$ev.Ok
             $fail = [int]$ev.Fail
             $bdir = [string]$ev.BackupDir
+            $rem = if ($null -ne $ev.Remaining) { [int]$ev.Remaining } else { 0 }
+            $isCancelled = ($null -ne $ev.Cancelled -and [bool]$ev.Cancelled)
             if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
+            if ($null -ne $script:GuiCleanCancel) { try { $script:GuiCleanCancel.Dispose() } catch { }; $script:GuiCleanCancel = $null }
             Set-GuiBusy -Visible $false
-            Show-GuiToast ($T.CleanDoneToast -f $ok, $fail, $bdir) 4.5
-            [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.CleanDoneMsg -f $ok, $fail, $bdir), $T.CleanBusyTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+            if ($isCancelled) {
+                # 独立「清理已停止」窗口，不沿用「清理完成」文案；不写 pending-clean.json，不自动续跑
+                Show-GuiToast ($T.CleanStopToast -f $ok, $rem, $bdir) 4.5
+                [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.CleanStopMsg -f $ok, $rem, $bdir), $T.CleanStopTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+            } else {
+                Show-GuiToast ($T.CleanDoneToast -f $ok, $fail, $bdir) 4.5
+                [System.Windows.MessageBox]::Show($script:GuiWindow, ($T.CleanDoneMsg -f $ok, $fail, $bdir), $T.CleanBusyTitle, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+            }
             foreach ($it in $script:GuiItems) { $it.IsSelected = $false }
             Update-GuiSelection
             if ($script:GuiView -eq 'space') { Start-GuiSpaceJob }
@@ -18229,6 +18411,7 @@ function Update-GuiQueue {
             $msg = [string]$ev.Message
             $script:GuiScanProg = $null
             if ($script:GuiJob) { Stop-GuiJob -Job $script:GuiJob; $script:GuiJob = $null }
+            if ($null -ne $script:GuiCleanCancel) { try { $script:GuiCleanCancel.Dispose() } catch { }; $script:GuiCleanCancel = $null }
             Set-GuiBusy -Visible $false
             Show-GuiToast ($T.ErrorToast -f $msg) 5
             Update-GuiSelection
