@@ -380,7 +380,7 @@ function Invoke-FlowCleanResume {
     param([hashtable]$L)
     $pendingFile = Join-Path (Get-WtDataDir) 'WinTrashBackups\pending-clean.json'
     if (-not (Test-Path -LiteralPath $pendingFile)) { Write-Host $L.ResumeNothing -ForegroundColor Yellow; return }
-    $ids = @(Get-Content -LiteralPath $pendingFile -Raw | ConvertFrom-Json)
+    $ids = @(Get-Content -LiteralPath $pendingFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
     Remove-Item -LiteralPath $pendingFile -Force -ErrorAction SilentlyContinue
     Request-MultiUserScan -L $L -Auto   # bao phủ cả mục của user khác trong danh sách đã chọn
     Invoke-AllScans -L $L

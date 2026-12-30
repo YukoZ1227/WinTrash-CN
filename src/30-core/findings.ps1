@@ -97,13 +97,12 @@ function Get-FindingId {
 
 $script:ignoreFile = Join-Path (Get-WtDataDir) 'wintrash.ignore.json'
 function Get-IgnoreList {
-    # [FIX] Không dùng `return @(...pipeline...)`: PowerShell 5.1 trả về mảng lồng nhau
-    # (1 phần tử kiểu System.Object[]) khiến @(Get-IgnoreList) chỉ có 1 phần tử.
-    # Gán kết quả vào biến trước, rồi return @($biến) để giữ đúng mảng phẳng.
+    # [FIX] PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组时返回单个 Object[]；
+    # 必须在管道里加 ForEach-Object { $_ } 展开，否则 @(Get-IgnoreList) 只有 1 个嵌套数组元素。
     if (-not (Test-Path -LiteralPath $script:ignoreFile)) { return @() }
     try {
         $raw = Get-Content -LiteralPath $script:ignoreFile -Raw | ConvertFrom-Json
-        return @($raw)
+        return @($raw | ForEach-Object { $_ })
     } catch {
         return @()
     }

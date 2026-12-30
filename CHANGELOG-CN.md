@@ -24,13 +24,22 @@
 - 版本号升至 `1.9.4.1`（`VERSION`、`src/00-header.ps1`）。
 - CLI 保持零联网：删除旧 `Test-UpdatePrompt` 每次启动打印的「fork 版暂无更新通道」提示，改为静默返回 `$false`；同时移除不再使用的覆盖式 `Invoke-SelfUpdate` / `Get-RemoteVersion` / `Get-RemoteChangelog`（`Get-ChangelogForUpdate` 保留）。
 - 设置页「版本与更新」卡片按用户反馈只保留「检查更新」（移除「打开本仓库」按钮，仓库入口保留侧栏 Star）；更新弹窗各处的「打开 Releases 页」按钮统一更名为「手动跳转更新」，弹窗文案与 7 种语言同步。
+- **一键体检「清理本步」改为先复查再清理**：点击后不再直接弹出「确认清理」面板，而是自动勾选本步全部可清理项并跳转到「扫描结果」视图，由用户复查、手动取消不需要的项目后再点「清理选中项…」执行；7 语言提示文案同步更新。
+- **自动提权进入管理员模式前补全纯提示**：普通用户确认清理且所选项目含需管理员权限项时，先显示居中提示「即将进入管理员模式 / 部分清理需要管理员权限（N 项），即将进入管理员模式，会弹出 Windows 权限确认」，约 2.2 秒后自动触发 UAC，无需用户再确认；同时把用户复查后的完整勾选集写入 `pending-clean.json`，管理员窗口沿用同一批选择，避免丢掉非管理员项。7 语言新增 `ElevateNoticeTitle` 并更新 `ElevateAsk`。
 - 文案口径从「不联网」精确化为「默认不联网 / 扫描与清理全程不联网」：README 徽章改为「零安装·默认不联网」（顺手修掉旧徽章「安装不装」怪措辞），30 秒上手、「它不做的事」、运行环境、隐私承诺表（新增「联网先问你」一行）与 FAQ Q4 同步；README 中 6 处误指 `YukoZ1227/WinTrash` 的旧链接全部改为 `YukoZ1227/WinTrash-CN`（上游 `hasoftware/WinTrash` 声明保留不动），README 第 1、3 行一字未动。
-- 7 语言 `GuiText` 键数 `315 → 354`（每语言新增 39 个更新 / Star / 弹窗 / 错误提示键，i18n 不变）。
-- 测试新增 13 条 v1.9.4.1 回归（版本解析比较、URL 白名单、Release JSON 解析、zip 选择与 SHA256 提取、暂存路径、无 zip / 无哈希离线拒绝且不建目录、Zip Slip 防护、HTTP 单次断开源码断言、7 语言新键齐全与打包脚本 AST）；更新 3 处版本断言与 `GuiText` 键数断言。
+- 7 语言 `GuiText` 键数 `315 → 355`（每语言新增 40 个更新 / Star / 弹窗 / 错误 / 提权提示键，i18n 不变）。
+- 测试新增 15 条 v1.9.4.1 回归（版本解析比较、URL 白名单、Release JSON 解析、zip 选择与 SHA256 提取、暂存路径、无 zip / 无哈希离线拒绝且不建目录、Zip Slip 防护、HTTP 单次断开源码断言、7 语言新键齐全、打包脚本 AST、体检清理复查流程与提权提示）；更新 3 处版本断言、`GuiText` 键数断言与 1 条旧体检行为断言。
+
+### 修复
+
+- **GUI 基础清理整批失败（PowerShell 5.1 `ConvertFrom-Json` 顶层数组嵌套）**：`Start-GuiCleanJob` 把待清理项序列化为 JSON 数组传给后台 runspace，PS 5.1 的 `ConvertFrom-Json -InputObject` 会把顶层数组包成**单个 `System.Object[]`**，原写法 `@(ConvertFrom-Json -InputObject $FindingsJson)` 因此只得到 1 个元素（内含全部 866 项）；`Remove-SelectedFindings` 把整批当成一个 finding，`Category` / `Name` 插值成超长拼接串，`RemoveData.PSPath` 含空值触发 `无法将参数绑定到参数“Path”，因为该参数是空值。`，最终弹窗显示「成功 0 项，失败 1 项」、`cleanup.log` 只有 1 行超长 `FAIL`。
+  - 修复 `src/70-extras/gui.ps1` 的 `GuiCleanRunspaceScript`，改用 `ConvertFrom-Json -InputObject $FindingsJson | ForEach-Object { $_ }` 展开管道；同步修复同类的 `pending-clean.json` 提权续跑读取（`gui.ps1`、`src/60-flows/flows.ps1`）与 `Get-IgnoreList`（`src/30-core/findings.ps1`）。
+  - `Remove-SelectedFindings`（`src/50-remove/removal.ps1`）入口增加防御性扁平化：遇到嵌套数组先展开再逐项清理，避免任何调用方未展开时整批失败。
+  - 新增 3 条回归测试覆盖 JSON 数组往返展开、嵌套数组传入 `Remove-SelectedFindings` 的逐项处理，以及所有数组读取点使用 `ForEach-Object` 展开的静态断言。
 
 ### 验证
 
-- 单测：minipester `total=275 passed=275 failed=0`；合并产物 `WinTrash.ps1` AST 0 错误；`GuiText` 7 语言均 355 键；XAML XML 合法。
+- 单测：minipester `total=280 passed=280 failed=0`；合并产物 `WinTrash.ps1` AST 0 错误；`GuiText` 7 语言均 355 键；XAML XML 合法，213 个控件名与 209 个 `$refNames` 引用全部匹配。
 - 联网与断网实测：本机真实调用 `Get-WtLatestReleaseInfo` 查到远端 `v1.9.4`（3 个散装资产、自带 `digest`），请求结束 500ms 后本进程到 443 端口的 `Established` TCP 连接数为 **0**；非白名单 `http://127.0.0.1:1/...` 在选包阶段即拒绝、零联网；本地 `HttpListener` 验证流式下载 + SHA256 比对 + 安全解压通过。
 - GUI 冒烟：真实 WPF 运行并用 UI Automation `invoke()` 触发设置页按钮，三选一弹窗、Star 轻确认、打开仓库轻确认均按预期打开/取消关闭（冒烟时点「取消」，未点「打开浏览器」、未发联网请求；「打开本仓库」按钮与其轻确认在冒烟后按用户反馈移除）。
 - 打包验证：`build/package-release.ps1` 全流程跑通，产出 `dist\WinTrash-CN-1.9.4.1.zip`（3 个平铺条目）与 `dist\SHA256SUMS.txt`。

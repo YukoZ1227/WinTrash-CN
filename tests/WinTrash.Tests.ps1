@@ -1827,7 +1827,7 @@ Describe 'v1.9.1: phien ban va GuiText' {
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 354
+        @($script:GuiText['zh'].Keys).Count | Should -Be 355
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -2426,14 +2426,14 @@ Describe 'v1.9.2 交互修正: 影响面随视图与卡片选择联动' {
         $cancel = [regex]::Match($src, "\['BtnCancelClean'\]\.Add_Click\(\{[\s\S]*?\}\)").Value
         $cancel | Should -Match '\$script:GuiConfirmItems = \$null'
     }
-    It 'Invoke-GuiHealthClean khong ghi de IsSelected / khong nhay view' {
+    It 'Invoke-GuiHealthClean (v1.9.4.1) gan IsSelected va nhay view scan, khong mo hop thoai xac nhan' {
         $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
         $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
         $block = [regex]::Match($src, 'function Invoke-GuiHealthClean \{[\s\S]*?\r?\n\}').Value
         $block.Length | Should -BeGreaterThan 0
-        $block | Should -Match 'Show-GuiConfirm -Items @\(\$targets\.ToArray\(\)\)'
-        $block | Should -Not -Match 'IsSelected'
-        $block | Should -Not -Match '\$script:GuiView = ''scan'''
+        $block | Should -Not -Match 'Show-GuiConfirm'
+        $block | Should -Match 'IsSelected'
+        $block | Should -Match '\$script:GuiView = ''scan'''
     }
     It 'Invoke-GuiSpaceClean doc lua chon card, khong doc checkbox' {
         $p = Join-Path (Split-Path -Parent $PSScriptRoot) 'WinTrash.ps1'
@@ -2944,5 +2944,105 @@ Describe 'v1.9.4.1 E4: safe zip extraction & network guard structure' {
         $txt = [System.IO.File]::ReadAllText($pkg, [System.Text.Encoding]::UTF8)
         $txt | Should -Match 'WinTrash-CN-'
         $txt | Should -Match 'SHA256SUMS\.txt'
+    }
+}
+
+Describe 'GUI cleanup JSON array round-trip (PS 5.1 ConvertFrom-Json)' {
+    It 'ConvertFrom-Json | ForEach-Object unpacks top-level JSON arrays into individual items' {
+        $items = @(1..3 | ForEach-Object { [pscustomobject]@{ Category = 'Folders'; Name = "n$_"; RemoveKind = 'None' } })
+        $json = ConvertTo-Json -InputObject @($items) -Depth 8 -Compress
+        $unpacked = @(ConvertFrom-Json -InputObject $json | ForEach-Object { $_ })
+        @($unpacked).Count | Should -Be 3
+        $unpacked[0].GetType().FullName | Should -Be 'System.Management.Automation.PSCustomObject'
+        $unpacked[0].Name | Should -Be 'n1'
+        $unpacked[2].Name | Should -Be 'n3'
+
+        $one = ConvertTo-Json -InputObject @($items[0]) -Depth 8 -Compress
+        $oneUnpacked = @(ConvertFrom-Json -InputObject $one | ForEach-Object { $_ })
+        @($oneUnpacked).Count | Should -Be 1
+        $oneUnpacked[0].GetType().FullName | Should -Be 'System.Management.Automation.PSCustomObject'
+
+        $idsJson = ConvertTo-Json -InputObject @('a', 'b', 'c') -Compress
+        $ids = @(ConvertFrom-Json -InputObject $idsJson | ForEach-Object { $_ })
+        @($ids).Count | Should -Be 3
+        $ids -join ',' | Should -Be 'a,b,c'
+    }
+    It 'Remove-SelectedFindings flattens nested arrays instead of treating all items as one finding' {
+        $tmp = Join-Path $env:TEMP ('wt-flatten-' + [guid]::NewGuid().ToString('N'))
+        $oldDataDir = $script:DataDir
+        try {
+            $script:DataDir = $tmp
+            $items = @(1..3 | ForEach-Object {
+                [pscustomobject]@{
+                    Category = 'Folders'; Name = "nonexistent-item-$_"
+                    RemoveKind = 'RegValue'
+                    RemoveData = @{ PSPath = 'HKCU:\Software\WinTrashTest\NoSuchKey'; Value = 'NoSuchValue' }
+                }
+            })
+            # 模拟未展开的 PS 5.1 ConvertFrom-Json 结果：1 个包含 3 项的 Object[]
+            $events = New-Object 'System.Collections.Generic.List[object]'
+            $progress = { param($ev) [void]$events.Add($ev) }
+            Remove-SelectedFindings -Selected @(,$items) -L (Get-LangTable -Code 'zh') -Progress $progress
+            $okEvents = @($events | Where-Object { $_.Type -eq 'clean-ok' })
+            @($okEvents).Count | Should -Be 3
+            $done = @($events | Where-Object { $_.Type -eq 'clean-done' })[0]
+            [int]$done.Ok | Should -Be 3
+            [int]$done.Fail | Should -Be 0
+            @($okEvents | ForEach-Object { $_.Name }) -join ',' | Should -Be 'nonexistent-item-1,nonexistent-item-2,nonexistent-item-3'
+        } finally {
+            $script:DataDir = $oldDataDir
+            if (Test-Path -LiteralPath $tmp) { [System.IO.Directory]::Delete($tmp, $true) }
+        }
+    }
+    It 'all JSON array readers unpack via ForEach-Object' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $gui = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/gui.ps1'), [System.Text.Encoding]::UTF8)
+        $gui | Should -Match 'ConvertFrom-Json -InputObject \$FindingsJson \| ForEach-Object \{ \$_ \}'
+        $gui | Should -Match 'Get-Content -LiteralPath \$pending -Raw \| ConvertFrom-Json \| ForEach-Object \{ \$_ \}'
+        $flows = [System.IO.File]::ReadAllText((Join-Path $root 'src/60-flows/flows.ps1'), [System.Text.Encoding]::UTF8)
+        $flows | Should -Match 'Get-Content -LiteralPath \$pendingFile -Raw \| ConvertFrom-Json \| ForEach-Object \{ \$_ \}'
+        $findings = [System.IO.File]::ReadAllText((Join-Path $root 'src/30-core/findings.ps1'), [System.Text.Encoding]::UTF8)
+        $findings | Should -Match 'return @\(\$raw \| ForEach-Object \{ \$_ \}\)'
+        $removal = [System.IO.File]::ReadAllText((Join-Path $root 'src/50-remove/removal.ps1'), [System.Text.Encoding]::UTF8)
+        $removal | Should -Match 'defensive|防御|flatSelected'
+    }
+}
+
+Describe 'v1.9.4.1: health step review flow and admin elevation notice' {
+    It 'Invoke-GuiHealthClean selects step items and jumps to scan view without confirm dialog' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $gui = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/gui.ps1'), [System.Text.Encoding]::UTF8)
+        $fn = [regex]::Match($gui, '(?s)function Invoke-GuiHealthClean\s*\{.*?\n\}').Value
+        $fn | Should -Not -BeNullOrEmpty
+        $fn | Should -Not -Match 'Show-GuiConfirm'
+        $fn | Should -Match "\`$script:GuiView = 'scan'"
+        $fn | Should -Match 'Update-GuiSelection'
+        $fn | Should -Match '\$it\.IsSelected = \$true'
+        $fn | Should -Match '\$it\.IsSelected = \$false'
+        foreach ($lang in @('zh', 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru')) {
+            $script:GuiText[$lang].HealthCleanSelected | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].ElevateNoticeTitle | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].ElevateAsk | Should -Match '\{0\}'
+        }
+        $script:GuiText['zh'].HealthCleanSelected | Should -Match '复查筛选'
+        $script:GuiText['zh'].ElevateNoticeTitle | Should -Match '即将进入管理员模式'
+        $script:GuiText['zh'].ElevateAsk | Should -Match '部分清理需要管理员权限'
+    }
+    It 'Admin elevation shows notice-only overlay before launching and keeps full reviewed selection' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $gui = [System.IO.File]::ReadAllText((Join-Path $root 'src/70-extras/gui.ps1'), [System.Text.Encoding]::UTF8)
+        $gui | Should -Match 'x:Name="ElevateOverlay"'
+        $gui | Should -Match 'x:Name="TxtElevateTitle"'
+        $gui | Should -Match 'x:Name="TxtElevateBody"'
+        $gui | Should -Match "'ElevateOverlay', 'TxtElevateTitle', 'TxtElevateBody'"
+        $gui | Should -Match 'function Show-GuiElevateNotice'
+        $gui | Should -Match 'function Invoke-GuiElevateLaunch'
+        $show = [regex]::Match($gui, '(?s)function Show-GuiElevateNotice\s*\{.*?\n\}').Value
+        $show | Should -Not -Match 'MessageBox|Btn|Cancel'
+        $show | Should -Match 'DispatcherTimer'
+        $confirm = [regex]::Match($gui, '(?s)function Confirm-GuiClean\s*\{.*?\n\}').Value
+        $confirm | Should -Match 'Show-GuiElevateNotice'
+        $confirm | Should -Match 'foreach \(\$it in \$sel\) \{ \$ids \+= \[string\]\$it\.Id \}'
+        $confirm | Should -Not -Match 'foreach \(\$it in \$adminSel\) \{ \$ids \+='
     }
 }

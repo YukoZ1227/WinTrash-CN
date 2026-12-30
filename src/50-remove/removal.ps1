@@ -2,6 +2,17 @@
 
 function Remove-SelectedFindings {
     param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
+    # 防御：PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组会返回单个 Object[]，
+    # 若调用方未展开就传进来，整批项会被当成 1 个 finding 处理并触发空 Path 错误。
+    $flatSelected = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($entry in @($Selected)) {
+        if ($entry -is [array]) {
+            foreach ($one in @($entry)) { if ($null -ne $one) { [void]$flatSelected.Add($one) } }
+        } elseif ($null -ne $entry) {
+            [void]$flatSelected.Add($entry)
+        }
+    }
+    $Selected = $flatSelected.ToArray()
     Add-Type -AssemblyName Microsoft.VisualBasic
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backupDir = Join-Path (Get-WtDataDir) "WinTrashBackups\$timestamp"

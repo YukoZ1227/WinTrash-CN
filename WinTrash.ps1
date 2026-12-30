@@ -3213,13 +3213,12 @@ function Get-FindingId {
 
 $script:ignoreFile = Join-Path (Get-WtDataDir) 'wintrash.ignore.json'
 function Get-IgnoreList {
-    # [FIX] Không dùng `return @(...pipeline...)`: PowerShell 5.1 trả về mảng lồng nhau
-    # (1 phần tử kiểu System.Object[]) khiến @(Get-IgnoreList) chỉ có 1 phần tử.
-    # Gán kết quả vào biến trước, rồi return @($biến) để giữ đúng mảng phẳng.
+    # [FIX] PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组时返回单个 Object[]；
+    # 必须在管道里加 ForEach-Object { $_ } 展开，否则 @(Get-IgnoreList) 只有 1 个嵌套数组元素。
     if (-not (Test-Path -LiteralPath $script:ignoreFile)) { return @() }
     try {
         $raw = Get-Content -LiteralPath $script:ignoreFile -Raw | ConvertFrom-Json
-        return @($raw)
+        return @($raw | ForEach-Object { $_ })
     } catch {
         return @()
     }
@@ -5476,6 +5475,17 @@ function Test-FindingNeedsAdmin {
 
 function Remove-SelectedFindings {
     param([object[]]$Selected, [hashtable]$L, [scriptblock]$Progress = $null, [switch]$RestorePoint)
+    # 防御：PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组会返回单个 Object[]，
+    # 若调用方未展开就传进来，整批项会被当成 1 个 finding 处理并触发空 Path 错误。
+    $flatSelected = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($entry in @($Selected)) {
+        if ($entry -is [array]) {
+            foreach ($one in @($entry)) { if ($null -ne $one) { [void]$flatSelected.Add($one) } }
+        } elseif ($null -ne $entry) {
+            [void]$flatSelected.Add($entry)
+        }
+    }
+    $Selected = $flatSelected.ToArray()
     Add-Type -AssemblyName Microsoft.VisualBasic
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $backupDir = Join-Path (Get-WtDataDir) "WinTrashBackups\$timestamp"
@@ -8581,7 +8591,7 @@ function Invoke-FlowCleanResume {
     param([hashtable]$L)
     $pendingFile = Join-Path (Get-WtDataDir) 'WinTrashBackups\pending-clean.json'
     if (-not (Test-Path -LiteralPath $pendingFile)) { Write-Host $L.ResumeNothing -ForegroundColor Yellow; return }
-    $ids = @(Get-Content -LiteralPath $pendingFile -Raw | ConvertFrom-Json)
+    $ids = @(Get-Content -LiteralPath $pendingFile -Raw | ConvertFrom-Json | ForEach-Object { $_ })
     Remove-Item -LiteralPath $pendingFile -Force -ErrorAction SilentlyContinue
     Request-MultiUserScan -L $L -Auto   # bao phủ cả mục của user khác trong danh sách đã chọn
     Invoke-AllScans -L $L
@@ -10493,7 +10503,7 @@ $script:GuiText = @{
         HealthBasicDesc = '低风险：空目录、失效的防火墙规则 / 启动项 / 快捷方式、App Paths 残留。'
         HealthDeepDesc = '中风险：卸载残留、厂商注册表、浏览器扩展残留、无效 PATH / 环境变量、Docker / WSL 残留。'
         HealthAuditDesc = '高风险：映像劫持、Defender 排除项、原生消息、URL 协议、计划任务、服务、根证书。只审计，不自动清理。'
-        HealthCleanSelected = '已选中 {0} 项待清理，请在确认面板里确认后再执行'
+        HealthCleanSelected = '已为你勾选本步 {0} 项并跳转到扫描结果，请复查筛选后再点击「清理选中项…」'
         HealthNothing = '这一步没有可清理的项目。'
         NavSnapshots = '快照回滚'
         G_Snapshots = '[C4]'
@@ -10568,7 +10578,8 @@ $script:GuiText = @{
         CleanDoneToast = '清理完成：成功 {0} 项，失败 {1} 项 · 备份：{2}'
         CleanDoneMsg = '清理完成：成功 {0} 项，失败 {1} 项。备份目录：{2}（详见 cleanup.log）'
         ErrorToast = '操作出错：{0}'
-        ElevateAsk = '其中 {0} 项需要管理员权限，将以管理员身份重新打开并继续。'
+        ElevateNoticeTitle = '即将进入管理员模式'
+        ElevateAsk = '部分清理需要管理员权限（{0} 项），即将进入管理员模式，会弹出 Windows 权限确认'
         ElevateFail = '无法以管理员身份启动：{0}'
         ScanDoneToast = '扫描完成：{0} 项 · {1:N1} s'
         NotRemovableTip = '仅报告，不可清理'
@@ -10855,7 +10866,7 @@ Forced backup before deletion"
         HealthBasicDesc = 'Low risk: empty folders, broken firewall rules / startup items / shortcuts, App Paths leftovers.'
         HealthDeepDesc = 'Medium risk: uninstall leftovers, vendor registry, browser extension leftovers, invalid PATH / env vars, Docker / WSL leftovers.'
         HealthAuditDesc = 'High risk: IFEO, Defender exclusions, native messages, URL protocols, scheduled tasks, services, root certificates. Audit only — never auto-cleaned.'
-        HealthCleanSelected = '{0} items selected — confirm in the dialog before running'
+        HealthCleanSelected = '{0} items from this step are checked in scan results — review them, then click "Clean selected…"'
         HealthNothing = 'Nothing to clean in this step.'
         NavSnapshots = 'Snapshots'
         G_Snapshots = '[C4]'
@@ -10930,7 +10941,8 @@ Forced backup before deletion"
         CleanDoneToast = 'Clean finished: {0} ok, {1} failed · backup: {2}'
         CleanDoneMsg = 'Clean finished: {0} ok, {1} failed. Backup folder: {2} (see cleanup.log)'
         ErrorToast = 'Operation failed: {0}'
-        ElevateAsk = '{0} items need administrator rights; reopening as administrator to continue.'
+        ElevateNoticeTitle = 'Switching to Administrator mode'
+        ElevateAsk = 'Some items ({0}) require administrator rights. Switching to Administrator mode now; Windows will ask for permission.'
         ElevateFail = 'Cannot start as administrator: {0}'
         ScanDoneToast = 'Scan finished: {0} items · {1:N1} s'
         NotRemovableTip = 'Report only, cannot be cleaned'
@@ -11220,7 +11232,7 @@ $script:GuiText['ja'] = @{
         HealthBasicDesc = '低リスク: 空のフォルダ、無効なファイアウォール規則 / スタートアップ / ショートカット、App Paths の残留。'
         HealthDeepDesc = '中リスク: アンインストール残留、ベンダーのレジストリ、ブラウザ拡張の残留、不正な PATH / 環境変数、Docker / WSL の残留。'
         HealthAuditDesc = '高リスク: IFEO、Defender の除外項目、ネイティブメッセージ、URL プロトコル、タスクスケジューラ、サービス、ルート証明書。監査のみ（自動削除なし）。'
-        HealthCleanSelected = '{0} 件を選択しました。実行前にダイアログで確認してください'
+        HealthCleanSelected = 'このステップの {0} 件をチェックしてスキャン結果へ移動しました。内容を確認してから「選択項目をクリーン…」を押してください'
         HealthNothing = 'このステップに削除できる項目はありません。'
         NavSnapshots = 'スナップショット'
         G_Snapshots = '[C4]'
@@ -11295,7 +11307,8 @@ $script:GuiText['ja'] = @{
     CleanDoneToast = 'クリーン完了: 成功 {0} 件、失敗 {1} 件 · バックアップ: {2}'
     CleanDoneMsg = 'クリーン完了: 成功 {0} 件、失敗 {1} 件。バックアップフォルダー: {2}（cleanup.log 参照）'
     ErrorToast = '操作に失敗しました: {0}'
-    ElevateAsk = '{0} 件は管理者権限が必要です。管理者として開き直して続行します。'
+    ElevateNoticeTitle = '管理者モードに切り替えます'
+    ElevateAsk = '一部の項目（{0} 件）に管理者権限が必要です。これから管理者モードに切り替わります（Windows の権限確認が表示されます）。'
     ElevateFail = '管理者として起動できません: {0}'
     ScanDoneToast = 'スキャン完了: {0} 件 · {1:N1} 秒'
     NotRemovableTip = '報告のみ（クリーンできません）'
@@ -11583,7 +11596,7 @@ $script:GuiText['ko'] = @{
         HealthBasicDesc = '낮은 위험: 빈 폴더, 끊어진 방화벽 규칙 / 시작 항목 / 바로 가기, App Paths 잔여물.'
         HealthDeepDesc = '중간 위험: 삭제 후 잔여물, 벤더 레지스트리, 브라우저 확장 잔여물, 잘못된 PATH / 환경 변수, Docker / WSL 잔여물.'
         HealthAuditDesc = '높은 위험: IFEO, Defender 제외 항목, 네이티브 메시지, URL 프로토콜, 예약 작업, 서비스, 루트 인증서. 감사만 수행(자동 정리 안 함).'
-        HealthCleanSelected = '{0}개를 선택했습니다. 실행 전에 대화상자에서 확인하세요'
+        HealthCleanSelected = '이 단계의 {0}개를 선택하고 스캔 결과로 이동했습니다. 목록을 다시 확인한 뒤 «선택 항목 정리…»를 누르세요'
         HealthNothing = '이 단계에 정리할 항목이 없습니다.'
         NavSnapshots = '스냅샷'
         G_Snapshots = '[C4]'
@@ -11658,7 +11671,8 @@ $script:GuiText['ko'] = @{
     CleanDoneToast = '정리 완료: 성공 {0} 개, 실패 {1} 개 · 백업: {2}'
     CleanDoneMsg = '정리 완료: 성공 {0} 개, 실패 {1} 개. 백업 폴더: {2} (cleanup.log 참고)'
     ErrorToast = '작업 실패: {0}'
-    ElevateAsk = '{0} 개 항목에 관리자 권한이 필요합니다. 관리자로 다시 열어 계속합니다.'
+    ElevateNoticeTitle = '관리자 모드로 전환합니다'
+    ElevateAsk = '일부 항목({0}개)에 관리자 권한이 필요합니다. 곧 관리자 모드로 전환됩니다(Windows 권한 확인 창이 표시됩니다).'
     ElevateFail = '관리자로 시작할 수 없습니다: {0}'
     ScanDoneToast = '검사 완료: {0} 개 항목 · {1:N1} 초'
     NotRemovableTip = '보고만 가능 (정리할 수 없음)'
@@ -11946,7 +11960,7 @@ $script:GuiText['zh-TW'] = @{
         HealthBasicDesc = '低風險：空目錄、無效的防火牆規則 / 開機啟動項 / 捷徑、App Paths 殘留。'
         HealthDeepDesc = '中風險：解除安裝殘留、廠商登錄、瀏覽器擴充功能殘留、無效 PATH / 環境變數、Docker / WSL 殘留。'
         HealthAuditDesc = '高風險：映像劫持、Defender 排除項、原生訊息、URL 通訊協定、排程工作、服務、根憑證。僅稽核，不自動清理。'
-        HealthCleanSelected = '已選取 {0} 項待清理，請在確認面板確認後再執行'
+        HealthCleanSelected = '已為你勾選本步 {0} 項並跳轉至掃描結果，請複查篩選後再點擊「清理所選項目…」'
         HealthNothing = '這一步沒有可清理的項目。'
         NavSnapshots = '快照回滾'
         G_Snapshots = '[C4]'
@@ -12021,7 +12035,8 @@ $script:GuiText['zh-TW'] = @{
     CleanDoneToast = '清理完成：成功 {0} 項，失敗 {1} 項 · 備份：{2}'
     CleanDoneMsg = '清理完成：成功 {0} 項，失敗 {1} 項。備份目錄：{2}（詳見 cleanup.log）'
     ErrorToast = '操作失敗：{0}'
-    ElevateAsk = '其中 {0} 項需要系統管理員權限，將以系統管理員身分重新開啟並繼續。'
+    ElevateNoticeTitle = '即將進入系統管理員模式'
+    ElevateAsk = '部分清理需要系統管理員權限（{0} 項），即將進入系統管理員模式，會彈出 Windows 權限確認'
     ElevateFail = '無法以系統管理員身分啟動：{0}'
     ScanDoneToast = '掃描完成：{0} 項 · {1:N1} 秒'
     NotRemovableTip = '僅報告，不可清理'
@@ -12441,7 +12456,7 @@ Sao lưu trước khi xóa"
         HealthBasicDesc = 'Rủi ro thấp: thư mục rỗng, quy tắc tường lửa / mục tự khởi động / lối tắt hỏng, App Paths còn sót.'
         HealthDeepDesc = 'Rủi ro trung bình: sót lại sau gỡ cài đặt, registry của hãng, tiện ích trình duyệt, PATH / biến môi trường hỏng, sót lại Docker / WSL.'
         HealthAuditDesc = 'Rủi ro cao: IFEO, ngoại lệ Defender, native message, giao thức URL, scheduled task, dịch vụ, chứng thư root. Chỉ kiểm tra, không tự dọn.'
-        HealthCleanSelected = 'Đã chọn {0} mục — xác nhận trong hộp thoại trước khi chạy'
+        HealthCleanSelected = 'Đã chọn {0} mục của bước này trong kết quả quét — hãy kiểm tra lại rồi bấm "Dọn các mục đã chọn…"'
         HealthNothing = 'Không có mục nào để dọn ở bước này.'
         NavSnapshots = 'Ảnh chụp'
         G_Snapshots = '[C4]'
@@ -12516,7 +12531,8 @@ Sao lưu trước khi xóa"
     CleanDoneToast = 'Dọn xong: {0} thành công, {1} lỗi · backup: {2}'
     CleanDoneMsg = 'Dọn xong: {0} thành công, {1} lỗi. Thư mục backup: {2} (xem cleanup.log)'
     ErrorToast = 'Thao tác thất bại: {0}'
-    ElevateAsk = '{0} mục cần quyền Administrator; sẽ mở lại với quyền Administrator để tiếp tục.'
+    ElevateNoticeTitle = 'Đang chuyển sang chế độ Administrator'
+    ElevateAsk = 'Một số mục ({0}) cần quyền Administrator. Đang chuyển sang chế độ Administrator; Windows sẽ hỏi xác nhận quyền.'
     ElevateFail = 'Không thể khởi động với quyền Administrator: {0}'
     ScanDoneToast = 'Quét xong: {0} mục · {1:N1} giây'
     NotRemovableTip = 'Chỉ báo cáo, không thể dọn'
@@ -12828,7 +12844,7 @@ $script:GuiText['ru'] = @{
         HealthBasicDesc = 'Низкий риск: пустые папки, битые правила брандмауэра / автозагрузки / ярлыки, остатки App Paths.'
         HealthDeepDesc = 'Средний риск: остатки после удаления программ, реестр вендоров, расширения браузеров, неверные PATH / переменные среды, остатки Docker / WSL.'
         HealthAuditDesc = 'Высокий риск: IFEO, исключения Defender, native-сообщения, URL-протоколы, задачи планировщика, службы, корневые сертификаты. Только аудит, автоматически не удаляется.'
-        HealthCleanSelected = 'Выбрано {0} элементов — подтвердите в диалоге перед запуском'
+        HealthCleanSelected = 'Выбрано {0} элементов этого шага — проверьте список в результатах сканирования и нажмите «Очистить выбранное…»'
         HealthNothing = 'В этом шаге нечего очищать.'
         NavSnapshots = 'Снимки'
         G_Snapshots = '[C4]'
@@ -12903,7 +12919,8 @@ $script:GuiText['ru'] = @{
     CleanDoneToast = 'Очистка завершена: успешно {0}, ошибок {1} · бэкап: {2}'
     CleanDoneMsg = 'Очистка завершена: успешно {0}, ошибок {1}. Каталог бэкапа: {2} (см. cleanup.log)'
     ErrorToast = 'Операция не удалась: {0}'
-    ElevateAsk = '{0} пунктов требуют прав администратора; окно будет открыто с правами администратора, чтобы продолжить.'
+    ElevateNoticeTitle = 'Переключение в режим администратора'
+    ElevateAsk = 'Для некоторых пунктов ({0}) нужны права администратора. Сейчас окно переключится в режим администратора (Windows запросит подтверждение).'
     ElevateFail = 'Не удалось запустить от имени администратора: {0}'
     ScanDoneToast = 'Сканирование завершено: {0} пунктов · {1:N1} с'
     NotRemovableTip = 'Только отчёт, очистить нельзя'
@@ -13110,7 +13127,9 @@ try {
     . $ScriptPath
     $items = @()
     if ($FindingsJson) {
-        try { $items = @(ConvertFrom-Json -InputObject $FindingsJson) } catch { $items = @() }
+        # PS 5.1 的 ConvertFrom-Json 解析顶层 JSON 数组时会返回单个 Object[]，
+        # 必须用 ForEach-Object 展开管道，否则整批项会被当成 1 个 finding 送进清理引擎
+        try { $items = @(ConvertFrom-Json -InputObject $FindingsJson | ForEach-Object { $_ }) } catch { $items = @() }
     }
     $tbl = Get-LangTable -Code $Lang
     $Progress = {
@@ -14141,6 +14160,14 @@ $script:GuiXaml = @'
             <Button x:Name="BtnCancelClean" Style="{StaticResource BtnStyle}" Margin="0,0,8,0"/>
             <Button x:Name="BtnConfirmClean" Style="{StaticResource BtnPrimaryStyle}"/>
           </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid x:Name="ElevateOverlay" Grid.RowSpan="3" Background="#6B161E26" Visibility="Collapsed">
+      <Border Width="460" Background="#FFFFFF" CornerRadius="11" Padding="22,20" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <StackPanel>
+          <TextBlock x:Name="TxtElevateTitle" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock x:Name="TxtElevateBody" Margin="0,10,0,0" Foreground="#4B5763" FontSize="12.5" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
     </Grid>
@@ -16595,7 +16622,7 @@ function Invoke-GuiHealthRescan {
 }
 
 function Invoke-GuiHealthClean {
-    # [C2] 清理某一步：直接带本步目标弹确认（不改写扫描勾选、不跳转视图）
+    # [C2][v1.9.4.1] 清理某一步：勾选本步目标并跳转到扫描结果，让用户复查筛选后自行点清理按钮
     param([string]$Step)
     if ($null -ne $script:GuiJob) { return }
     $T = $script:GuiTextCur
@@ -16616,8 +16643,22 @@ function Invoke-GuiHealthClean {
         Show-GuiToast ([string]$T.HealthNothing) 4
         return
     }
-    Show-GuiToast (([string]$T.HealthCleanSelected) -f $targets.Count) 4
-    Show-GuiConfirm -Items @($targets.ToArray())
+    $selHash = @{}
+    foreach ($it in $targets) { $selHash[[string]$it.Id] = $true }
+    foreach ($it in $script:GuiItems) {
+        if (-not $it.Ignored -and $it.IsRemovable -and $selHash.ContainsKey([string]$it.Id)) {
+            $it.IsSelected = $true
+        } else {
+            $it.IsSelected = $false
+        }
+    }
+    $script:GuiConfirmItems = $null
+    $script:GuiView = 'scan'
+    Update-GuiView
+    Update-GuiTable
+    Refresh-GuiRowTint
+    Update-GuiSelection
+    Show-GuiToast (([string]$T.HealthCleanSelected) -f $targets.Count) 5
 }
 
 function Update-GuiSnapshots {
@@ -17058,6 +17099,52 @@ function Show-GuiConfirm {
     $refs['ConfirmOverlay'].Visibility = [System.Windows.Visibility]::Visible
 }
 
+$script:GuiElevateTimer = $null
+$script:GuiElevatePending = $null
+
+function Show-GuiElevateNotice {
+    # [v1.9.4.1] 自动切换管理员模式前的纯提示：无确认按钮，短暂展示后自动提权
+    param([int]$AdminCount, [hashtable]$LaunchInfo)
+    $refs = $script:GuiRefs
+    $T = $script:GuiTextCur
+    if ($null -eq $refs -or -not $refs.ContainsKey('ElevateOverlay')) {
+        Invoke-GuiElevateLaunch -LaunchInfo $LaunchInfo
+        return
+    }
+    $refs['TxtElevateTitle'].Text = [string]$T.ElevateNoticeTitle
+    $refs['TxtElevateBody'].Text = ($T.ElevateAsk -f $AdminCount)
+    $refs['ElevateOverlay'].Visibility = [System.Windows.Visibility]::Visible
+    $script:GuiElevatePending = $LaunchInfo
+    if ($null -eq $script:GuiElevateTimer) {
+        $script:GuiElevateTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:GuiElevateTimer.Interval = [TimeSpan]::FromMilliseconds(2200)
+        $script:GuiElevateTimer.Add_Tick({
+            $script:GuiElevateTimer.Stop()
+            $script:GuiElevateTimer = $null
+            if ($null -ne $script:GuiRefs) { $script:GuiRefs['ElevateOverlay'].Visibility = [System.Windows.Visibility]::Collapsed }
+            $info = $script:GuiElevatePending
+            $script:GuiElevatePending = $null
+            Invoke-GuiElevateLaunch -LaunchInfo $info
+        })
+    }
+    $script:GuiElevateTimer.Start()
+}
+
+function Invoke-GuiElevateLaunch {
+    param([hashtable]$LaunchInfo)
+    if ($null -eq $LaunchInfo) { return }
+    try {
+        Start-Process -FilePath $LaunchInfo.Exe -Verb RunAs -ArgumentList $LaunchInfo.ArgList | Out-Null
+        Show-GuiToast ($LaunchInfo.Notice) 4
+        $LaunchInfo.Window.Close()
+    } catch {
+        if ($LaunchInfo.CacheFile) { try { Remove-Item -LiteralPath $LaunchInfo.CacheFile -Force -ErrorAction SilentlyContinue } catch { } }
+        Show-GuiToast ($LaunchInfo.FailFmt -f $_.Exception.Message) 5
+    } finally {
+        [Environment]::SetEnvironmentVariable('WINTRASH_GUI_CACHE', $null)
+    }
+}
+
 function Confirm-GuiClean {
     $refs = $script:GuiRefs
     if ($null -eq $refs) { return }
@@ -17076,8 +17163,9 @@ function Confirm-GuiClean {
         try {
             $dir = Join-Path $script:GuiRoot 'WinTrashBackups'
             if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            # 保留用户复查后的完整勾选集：提权窗口沿用同一批选择，避免丢掉非管理员项
             $ids = @()
-            foreach ($it in $adminSel) { $ids += [string]$it.Id }
+            foreach ($it in $sel) { $ids += [string]$it.Id }
             $file = Join-Path $dir 'pending-clean.json'
             ConvertTo-Json -InputObject @($ids) | Set-Content -LiteralPath $file -Encoding UTF8
             # 已扫完的结果带过去：提权后不再重扫全量，只补扫管理员专属模块
@@ -17088,14 +17176,18 @@ function Confirm-GuiClean {
             $argList += @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script:GuiSelfPath + '"'), '-Action', 'gui', '-Language', $script:GuiLang)
             $argList += @('-DataDir', ('"' + $script:GuiRoot + '"'))
             if ($cacheFile) { $argList += @('-GuiCachePath', ('"' + $cacheFile + '"')) }
-            Start-Process -FilePath $exe -Verb RunAs -ArgumentList $argList | Out-Null
-            Show-GuiToast ($T.ElevateAsk -f $adminSel.Count) 4
-            $script:GuiWindow.Close()
+            $launchInfo = @{
+                Exe = $exe
+                ArgList = $argList
+                CacheFile = $cacheFile
+                Window = $script:GuiWindow
+                Notice = ($T.ElevateAsk -f $adminSel.Count)
+                FailFmt = [string]$T.ElevateFail
+            }
+            Show-GuiElevateNotice -AdminCount $adminSel.Count -LaunchInfo $launchInfo
         } catch {
             if ($cacheFile) { try { Remove-Item -LiteralPath $cacheFile -Force -ErrorAction SilentlyContinue } catch { } }
             Show-GuiToast ($T.ElevateFail -f $_.Exception.Message) 5
-        } finally {
-            [Environment]::SetEnvironmentVariable('WINTRASH_GUI_CACHE', $null)
         }
         return
     }
@@ -17181,7 +17273,7 @@ function Check-GuiPendingClean {
     $pending = Join-Path $dir 'pending-clean.json'
     if (-not (Test-Path -LiteralPath $pending)) { return }
     $ids = @()
-    try { $ids = @(Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json) } catch { $ids = @() }
+    try { $ids = @(Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json | ForEach-Object { $_ }) } catch { $ids = @() }
     try { Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue } catch { }
     if ($ids.Count -eq 0) { return }
     $idHash = @{}
@@ -17536,6 +17628,7 @@ function Show-GuiWindowOnce {
         'ImpactPanel', 'ImpactCol', 'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
         'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
         'ConfirmOverlay', 'TxtConfirmTitle', 'TxtConfirmSummary', 'TxtConfirmList', 'TxtConfirmBackupLabel', 'TxtConfirmBackupPath', 'TxtConfirmNote', 'ChkRestorePoint', 'BtnCancelClean', 'BtnConfirmClean',
+        'ElevateOverlay', 'TxtElevateTitle', 'TxtElevateBody',
         'Toast', 'TxtToast')
     $refs = @{}
     foreach ($n in $refNames) { $refs[$n] = $window.FindName($n) }
@@ -17924,6 +18017,14 @@ function Show-GuiWindowOnce {
         } catch { }
         if ($script:GuiTimer) { $script:GuiTimer.Stop() }
         if ($script:GuiToastTimer) { $script:GuiToastTimer.Stop() }
+        if ($script:GuiElevateTimer) { $script:GuiElevateTimer.Stop() }
+        if ($null -ne $script:GuiElevatePending) {
+            if ($script:GuiElevatePending.CacheFile) {
+                try { Remove-Item -LiteralPath $script:GuiElevatePending.CacheFile -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            try { Remove-Item -LiteralPath (Join-Path $script:GuiRoot 'WinTrashBackups\pending-clean.json') -Force -ErrorAction SilentlyContinue } catch { }
+            $script:GuiElevatePending = $null
+        }
         if ($script:GuiJob) {
             $j = $script:GuiJob
             $script:GuiJob = $null
