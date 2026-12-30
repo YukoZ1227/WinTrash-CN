@@ -74,7 +74,7 @@
 
 ### 推荐：下载 Releases 整包 zip（无需配置执行策略）
 
-前往 [**Releases**](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 下载整包 **`WinTrash-CN-<版本>.zip`**（如 `WinTrash-CN-1.9.4.1.zip`），解压到一个文件夹后双击 `WinTrash.exe` 即可。zip 内已配齐 3 个必须放在一起使用的文件：
+前往 [**Releases**](https://github.com/YukoZ1227/WinTrash-CN/releases/latest) 下载整包 **`WinTrash-CN-<版本>.zip`**（如 `WinTrash-CN-1.9.4.2.zip`），解压到一个文件夹后双击 `WinTrash.exe` 即可。zip 内已配齐 3 个必须放在一起使用的文件：
 
 | zip 内文件 | 大小 | 说明 |
 |---|---|---|

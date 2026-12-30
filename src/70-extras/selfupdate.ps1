@@ -1,4 +1,4 @@
-# ════════════════════════ OPTIONAL UPDATE CHECK (E4 / v1.9.4.1) ════════════════════════
+# ════════════════════════ OPTIONAL UPDATE CHECK (E4 / v1.9.4.2) ════════════════════════
 # [WinTrash-CN] 底线：永不自动联网、永不后台检查、永不自动覆盖本地文件。
 # 只有用户在 GUI 主动点击「检查更新」并在弹窗确认「同意联网检查」后，才发起 1 次只读 HTTPS 请求。
 # 每个 HttpWebRequest 都设置 KeepAlive = $false（Connection: close）并在 finally 中立即 Close，
@@ -51,7 +51,7 @@ function Get-ChangelogForUpdate {
 }
 
 function Test-UpdatePrompt {
-    # [v1.9.4.1] fork 永不启动时自动检查更新：保留函数签名兼容 main.ps1 调用点，静默返回 $false。
+    # [v1.9.4.2] fork 永不启动时自动检查更新：保留函数签名兼容 main.ps1 调用点，静默返回 $false。
     # 联网检查只由用户在 GUI 手动点击并弹窗确认后触发。
     return $false
 }
@@ -59,7 +59,7 @@ function Test-UpdatePrompt {
 # ---- 纯函数（全部可离线单元测试，不发任何网络请求） ----
 
 function ConvertFrom-WtReleaseTag {
-    # 'v1.9.4.1' / 'V1.9.4.1' / '1.9.4.1' -> [version]'1.9.4.1'；非法或带预发布后缀 -> $null
+    # 'v1.9.4.2' / 'V1.9.4.2' / '1.9.4.2' -> [version]'1.9.4.2'；非法或带预发布后缀 -> $null
     param([string]$Tag)
     if ([string]::IsNullOrWhiteSpace($Tag)) { return $null }
     $s = $Tag.Trim()
@@ -122,7 +122,7 @@ function ConvertFrom-WtGithubRelease {
 }
 
 function Get-WtUpdateComparison {
-    # 返回 'UpdateAvailable' / 'UpToDate' / 'NoRelease'；四段补齐后比较，1.9.4.1 与 1.9.4 不会比错
+    # 返回 'UpdateAvailable' / 'UpToDate' / 'NoRelease'；四段补齐后比较，1.9.4.2 与 1.9.4 不会比错
     param([version]$Current, $Release)
     if ($null -eq $Release) { return 'NoRelease' }
     $rv = $null

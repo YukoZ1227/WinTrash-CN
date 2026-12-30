@@ -119,7 +119,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
-$script:WinTrashVersion = [version]'1.9.4.1'
+$script:WinTrashVersion = [version]'1.9.4.2'
 $script:RestorePoint = [bool]$RestorePoint   # [S4] 清理前创建系统还原点（opt-in，默认关闭）
 $script:QuietMode = $false   # [B6] -Quiet: tắt toàn bộ output console, chỉ xuất JSON
 $script:UpdateRawBase = ''   # [WinTrash-CN fork] 上游更新通道已禁用（见 CHANGELOG-CN.md；恢复：改为 fork raw 地址）
@@ -9761,7 +9761,7 @@ function Invoke-FlowLicenseCheck {
     Write-Host ''
 }
 
-# ════════════════════════ OPTIONAL UPDATE CHECK (E4 / v1.9.4.1) ════════════════════════
+# ════════════════════════ OPTIONAL UPDATE CHECK (E4 / v1.9.4.2) ════════════════════════
 # [WinTrash-CN] 底线：永不自动联网、永不后台检查、永不自动覆盖本地文件。
 # 只有用户在 GUI 主动点击「检查更新」并在弹窗确认「同意联网检查」后，才发起 1 次只读 HTTPS 请求。
 # 每个 HttpWebRequest 都设置 KeepAlive = $false（Connection: close）并在 finally 中立即 Close，
@@ -9814,7 +9814,7 @@ function Get-ChangelogForUpdate {
 }
 
 function Test-UpdatePrompt {
-    # [v1.9.4.1] fork 永不启动时自动检查更新：保留函数签名兼容 main.ps1 调用点，静默返回 $false。
+    # [v1.9.4.2] fork 永不启动时自动检查更新：保留函数签名兼容 main.ps1 调用点，静默返回 $false。
     # 联网检查只由用户在 GUI 手动点击并弹窗确认后触发。
     return $false
 }
@@ -9822,7 +9822,7 @@ function Test-UpdatePrompt {
 # ---- 纯函数（全部可离线单元测试，不发任何网络请求） ----
 
 function ConvertFrom-WtReleaseTag {
-    # 'v1.9.4.1' / 'V1.9.4.1' / '1.9.4.1' -> [version]'1.9.4.1'；非法或带预发布后缀 -> $null
+    # 'v1.9.4.2' / 'V1.9.4.2' / '1.9.4.2' -> [version]'1.9.4.2'；非法或带预发布后缀 -> $null
     param([string]$Tag)
     if ([string]::IsNullOrWhiteSpace($Tag)) { return $null }
     $s = $Tag.Trim()
@@ -9885,7 +9885,7 @@ function ConvertFrom-WtGithubRelease {
 }
 
 function Get-WtUpdateComparison {
-    # 返回 'UpdateAvailable' / 'UpToDate' / 'NoRelease'；四段补齐后比较，1.9.4.1 与 1.9.4 不会比错
+    # 返回 'UpdateAvailable' / 'UpToDate' / 'NoRelease'；四段补齐后比较，1.9.4.2 与 1.9.4 不会比错
     param([version]$Current, $Release)
     if ($null -eq $Release) { return 'NoRelease' }
     $rv = $null
@@ -16767,7 +16767,7 @@ function Invoke-GuiHealthRescan {
 }
 
 function Invoke-GuiHealthClean {
-    # [C2][v1.9.4.1] 清理某一步：勾选本步目标并跳转到扫描结果，让用户复查筛选后自行点清理按钮
+    # [C2][v1.9.4.2] 清理某一步：勾选本步目标并跳转到扫描结果，让用户复查筛选后自行点清理按钮
     param([string]$Step)
     if ($null -ne $script:GuiJob) { return }
     $T = $script:GuiTextCur
@@ -17273,7 +17273,7 @@ $script:GuiElevateTimer = $null
 $script:GuiElevatePending = $null
 
 function Show-GuiElevateNotice {
-    # [v1.9.4.1] 自动切换管理员模式前的纯提示：无确认按钮，短暂展示后自动提权
+    # [v1.9.4.2] 自动切换管理员模式前的纯提示：无确认按钮，短暂展示后自动提权
     param([int]$AdminCount, [hashtable]$LaunchInfo)
     $refs = $script:GuiRefs
     $T = $script:GuiTextCur

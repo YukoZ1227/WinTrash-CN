@@ -6380,7 +6380,7 @@ function Invoke-GuiHealthRescan {
 }
 
 function Invoke-GuiHealthClean {
-    # [C2][v1.9.4.1] 清理某一步：勾选本步目标并跳转到扫描结果，让用户复查筛选后自行点清理按钮
+    # [C2][v1.9.4.2] 清理某一步：勾选本步目标并跳转到扫描结果，让用户复查筛选后自行点清理按钮
     param([string]$Step)
     if ($null -ne $script:GuiJob) { return }
     $T = $script:GuiTextCur
@@ -6886,7 +6886,7 @@ $script:GuiElevateTimer = $null
 $script:GuiElevatePending = $null
 
 function Show-GuiElevateNotice {
-    # [v1.9.4.1] 自动切换管理员模式前的纯提示：无确认按钮，短暂展示后自动提权
+    # [v1.9.4.2] 自动切换管理员模式前的纯提示：无确认按钮，短暂展示后自动提权
     param([int]$AdminCount, [hashtable]$LaunchInfo)
     $refs = $script:GuiRefs
     $T = $script:GuiTextCur
