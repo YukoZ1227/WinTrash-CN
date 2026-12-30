@@ -4,34 +4,35 @@
 
 ## [1.9.4.1] - 2026-12-30
 
-主题「可选更新与社区入口（E4）」：在不改变「扫描清理不联网」底线的前提下，提供**每次先问、单次瞬时联网、用完立即断开**的可选更新检查，以及点 Star / 打开仓库入口与整包 zip 发布形态。
+主题「可选更新与社区入口（E4）」：在不改变「扫描清理不联网」底线的前提下，提供**每次先问、单次瞬时联网、用完立即断开**的可选更新检查，以及侧栏点 Star 入口与整包 zip 发布形态。
 > 版本号说明：本版在 `v1.9.4` 之后使用四段补丁号 `1.9.4.1`（`1.9.4.1 > 1.9.4`）。软件内版本比较统一补齐四段再比较，因此从 `v1.9.4` 检查更新能正确识别 `v1.9.4.1` 为新版，且不会把已安装 `1.9.4.1` 的用户降级到远端 `v1.9.4`。
 
 ### 新增
 
 - **E4 可选更新检查（`src/70-extras/selfupdate.ps1`、`src/70-extras/gui.ps1`）**
   - 入口在 GUI 左侧「设置」→「版本与更新」→「检查更新」；永不后台自动检查、不记住联网授权。
-  - 每次点击弹三选一确认框：① 同意联网查版本（先说明「只查询一次，查完立即断开连接」）② 不联网直接用浏览器打开 Releases 页 ③ 取消。
+  - 每次点击弹三选一确认框：① 同意联网查版本（先说明「只查询一次，查完立即断开连接」）② 手动跳转更新（不联网，用浏览器打开 Releases 页）③ 取消。
   - 单次瞬时联网：`Get-WtLatestReleaseInfo` → `Invoke-WtHttpGetOnce` 用 `HttpWebRequest` 仅请求 `https://api.github.com/repos/YukoZ1227/WinTrash-CN/releases/latest`，带 `WinTrash-CN` User-Agent、8 秒超时、TLS 1.2、`KeepAlive = $false`（`Connection: close`），`finally` 立即 `Close()` 响应与流并恢复 TLS 设置；不留 `WebSession`、不轮询、不重试、不起常驻进程。
-  - 查到新版后再由用户二选一：「联网下载更新包」或「打开 Releases 页」。下载同样单次瞬时联网、用完即断；只精确下载 `WinTrash-CN-<版本>.zip`，SHA256 优先取 GitHub API 资产自带 `digest`，缺失时再读一次 `SHA256SUMS.txt` 兜底，两者都没有则不代下载。
-  - 下载只到独立暂存目录 `WinTrashUpdates\<版本号>\`（位于 `Get-WtDataDir` 下）解压并打开文件夹，**绝不覆盖运行中的文件**；`Expand-WtSafeZip` 逐条校验解压路径前缀防 Zip Slip 路径穿越；资产 URL 与仓库页面 URL 均过白名单（仅允许本仓库 HTTPS 地址）。Release 无匹配 zip 时只给「打开 Releases 页」并提示。
+  - 查到新版后再由用户二选一：「联网下载更新包」或「手动跳转更新」（用浏览器打开 Releases 页自行下载）。下载同样单次瞬时联网、用完即断；只精确下载 `WinTrash-CN-<版本>.zip`，SHA256 优先取 GitHub API 资产自带 `digest`，缺失时再读一次 `SHA256SUMS.txt` 兜底，两者都没有则不代下载。
+  - 下载只到独立暂存目录 `WinTrashUpdates\<版本号>\`（位于 `Get-WtDataDir` 下）解压并打开文件夹，**绝不覆盖运行中的文件**；`Expand-WtSafeZip` 逐条校验解压路径前缀防 Zip Slip 路径穿越；资产 URL 与仓库页面 URL 均过白名单（仅允许本仓库 HTTPS 地址）。Release 无匹配 zip 时只给「手动跳转更新」并提示。
   - GUI 查询与下载均走独立后台 runspace（`Start-GuiBackground`），结果经队列回主线程更新界面，不卡窗口；窗口关闭时清理任务。
-- **去 GitHub 点 Star / 打开本仓库**：侧栏底部新增常驻「⭐ 给作者点 Star」按钮，设置页「版本与更新」卡片提供「打开本仓库」；均先弹轻确认框，确认后用系统默认浏览器打开 `https://github.com/YukoZ1227/WinTrash-CN`（PowerShell 本身不发请求）。
+- **去 GitHub 点 Star**：侧栏底部新增常驻「⭐ 给作者点 Star」按钮；点击后先弹轻确认框，确认后用系统默认浏览器打开 `https://github.com/YukoZ1227/WinTrash-CN`（PowerShell 本身不发请求）。
 - **整包发布打包脚本 `build/package-release.ps1`**：一键执行 `merge.ps1` + 编译两个 exe + 打平铺 zip（内含 `WinTrash.exe`、`WinTrash.Cli.exe`、`WinTrash.ps1`，不多套一层目录）+ 校验 zip 根级条目 + 生成 `SHA256SUMS.txt`，输出到 `dist\`（已加入 `.gitignore`）。
 
 ### 变更
 
 - 版本号升至 `1.9.4.1`（`VERSION`、`src/00-header.ps1`）。
 - CLI 保持零联网：删除旧 `Test-UpdatePrompt` 每次启动打印的「fork 版暂无更新通道」提示，改为静默返回 `$false`；同时移除不再使用的覆盖式 `Invoke-SelfUpdate` / `Get-RemoteVersion` / `Get-RemoteChangelog`（`Get-ChangelogForUpdate` 保留）。
+- 设置页「版本与更新」卡片按用户反馈只保留「检查更新」（移除「打开本仓库」按钮，仓库入口保留侧栏 Star）；更新弹窗各处的「打开 Releases 页」按钮统一更名为「手动跳转更新」，弹窗文案与 7 种语言同步。
 - 文案口径从「不联网」精确化为「默认不联网 / 扫描与清理全程不联网」：README 徽章改为「零安装·默认不联网」（顺手修掉旧徽章「安装不装」怪措辞），30 秒上手、「它不做的事」、运行环境、隐私承诺表（新增「联网先问你」一行）与 FAQ Q4 同步；README 中 6 处误指 `YukoZ1227/WinTrash` 的旧链接全部改为 `YukoZ1227/WinTrash-CN`（上游 `hasoftware/WinTrash` 声明保留不动），README 第 1、3 行一字未动。
-- 7 语言 `GuiText` 键数 `315 → 355`（每语言新增 40 个更新 / Star / 弹窗 / 错误提示键，i18n 不变）。
+- 7 语言 `GuiText` 键数 `315 → 354`（每语言新增 39 个更新 / Star / 弹窗 / 错误提示键，i18n 不变）。
 - 测试新增 13 条 v1.9.4.1 回归（版本解析比较、URL 白名单、Release JSON 解析、zip 选择与 SHA256 提取、暂存路径、无 zip / 无哈希离线拒绝且不建目录、Zip Slip 防护、HTTP 单次断开源码断言、7 语言新键齐全与打包脚本 AST）；更新 3 处版本断言与 `GuiText` 键数断言。
 
 ### 验证
 
 - 单测：minipester `total=275 passed=275 failed=0`；合并产物 `WinTrash.ps1` AST 0 错误；`GuiText` 7 语言均 355 键；XAML XML 合法。
 - 联网与断网实测：本机真实调用 `Get-WtLatestReleaseInfo` 查到远端 `v1.9.4`（3 个散装资产、自带 `digest`），请求结束 500ms 后本进程到 443 端口的 `Established` TCP 连接数为 **0**；非白名单 `http://127.0.0.1:1/...` 在选包阶段即拒绝、零联网；本地 `HttpListener` 验证流式下载 + SHA256 比对 + 安全解压通过。
-- GUI 冒烟：真实 WPF 运行并用 UI Automation `invoke()` 触发设置页三个按钮，三选一弹窗、Star 轻确认、打开仓库轻确认均按预期打开/取消关闭（测试脚本未点「打开浏览器」、未发联网请求）。
+- GUI 冒烟：真实 WPF 运行并用 UI Automation `invoke()` 触发设置页按钮，三选一弹窗、Star 轻确认、打开仓库轻确认均按预期打开/取消关闭（冒烟时点「取消」，未点「打开浏览器」、未发联网请求；「打开本仓库」按钮与其轻确认在冒烟后按用户反馈移除）。
 - 打包验证：`build/package-release.ps1` 全流程跑通，产出 `dist\WinTrash-CN-1.9.4.1.zip`（3 个平铺条目）与 `dist\SHA256SUMS.txt`。
 - 未验证 / 未覆盖：GitHub 线上带 zip 资产的完整「下载 → SHA256 → 解压暂存」端到端链路（需先发布带 zip 的 Release）；本机未安装 PSScriptAnalyzer 与 Pester 5+（由 CI 执行）；git 提交 / 打 tag / 上传 Release 由用户手动完成。
 

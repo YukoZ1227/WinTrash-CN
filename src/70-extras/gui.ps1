@@ -239,25 +239,24 @@ $script:GuiText = @{
         AboutDesc = '当前版本 v{0} · 默认不联网，仅在你确认后临时查询一次，用完立即断开连接'
         Disabled = '已禁用'
         NavStar = '⭐ 给作者点 Star'
-        BtnOpenRepo = '打开本仓库'
         BtnCheckUpdate = '检查更新'
         UpdateChecking = '当前版本 v{0} · 正在联网查询新版本（仅本次查询，完成立即断开连接）…'
         UpdateDownloading = '当前版本 v{0} · 正在下载更新包并校验 SHA256（完成立即断开连接）…'
         UpdateCheckingToast = '正在联网查询最新版本，查询结束立即断开网络…'
         UpdateDownloadingToast = '正在下载更新包到暂存目录，完成后立即断开网络…'
         UpdCheckTitle = '检查更新'
-        UpdCheckBody = '本次查询仅在您同意后联网一次：向 api.github.com 发送 1 次只读请求获取最新版本（不携带任何个人信息），查询结束立即断开连接并恢复离线。您也可以选择不联网查询、直接用浏览器打开 Releases 页面。'
+        UpdCheckBody = '本次查询仅在您同意后联网一次：向 api.github.com 发送 1 次只读请求获取最新版本（不携带任何个人信息），查询结束立即断开连接并恢复离线。您也可以选择不联网查询，点击「手动跳转更新」用浏览器打开 Releases 页面自行下载。'
         UpdBtnConsent = '同意联网检查'
-        UpdBtnOpenRel = '打开 Releases 页'
+        UpdBtnOpenRel = '手动跳转更新'
         UpdBtnCancel = '取消'
         UpdUpToDateTitle = '已是最新版本'
         UpdUpToDateBody = '当前版本 v{0}，GitHub 最新正式版为 v{1}，无需更新。本次查询的连接已经关闭。'
         UpdNoRelTitle = '暂未查到可比较的正式版'
-        UpdNoRelBody = '仓库返回的版本信息无法识别。本次查询的连接已经关闭，可点击按钮到 Releases 页面查看。'
+        UpdNoRelBody = '仓库返回的版本信息无法识别。本次查询的连接已经关闭，可点击「手动跳转更新」到 Releases 页面查看。'
         UpdBtnOk = '知道了'
         UpdFoundTitle = '发现新版本 v{0}'
         UpdFoundBody = '您当前的版本是 v{1}。下面是更新说明。下载只会把整包解压到独立暂存文件夹并校验 SHA256，绝不覆盖正在运行的文件；下载结束后立即断开网络。'
-        UpdNoPkgHint = '提示：该 Release 中未找到匹配的整包 WinTrash-CN-<版本>.zip（可能是早期散装 Release），可点击下方「打开 Releases 页」下载。'
+        UpdNoPkgHint = '提示：该 Release 中未找到匹配的整包 WinTrash-CN-<版本>.zip（可能是早期散装 Release），可点击下方「手动跳转更新」到 Releases 页面下载。'
         UpdBtnDownload = '联网下载更新包'
         UpdBtnLater = '暂不更新'
         UpdFailTitle = '未能完成更新检查'
@@ -602,25 +601,24 @@ Forced backup before deletion"
         AboutDesc = 'Current version v{0} · Offline by default; checks once only when you confirm, then disconnects immediately'
         Disabled = 'Disabled'
         NavStar = '⭐ Star us on GitHub'
-        BtnOpenRepo = 'Open repository'
         BtnCheckUpdate = 'Check for updates'
         UpdateChecking = 'Current v{0} · Checking GitHub Releases once (disconnects immediately after)…'
         UpdateDownloading = 'Current v{0} · Downloading package and verifying SHA256 (disconnects when done)…'
         UpdateCheckingToast = 'Checking latest release once; network closes right after…'
         UpdateDownloadingToast = 'Downloading to staging folder; network closes right after…'
         UpdCheckTitle = 'Check for updates'
-        UpdCheckBody = 'Only with your consent, WinTrash sends exactly 1 read-only HTTPS request to api.github.com to look up the latest version (no personal data is sent). The connection closes immediately afterwards and the app returns to being offline. You can also skip querying and open the Releases page in your browser instead.'
+        UpdCheckBody = 'Only with your consent, WinTrash sends exactly 1 read-only HTTPS request to api.github.com to look up the latest version (no personal data is sent). The connection closes immediately afterwards and the app returns to being offline. You can also skip querying and use "Manual update page" to open Releases in your browser and download by yourself.'
         UpdBtnConsent = 'Allow online check'
-        UpdBtnOpenRel = 'Open Releases page'
+        UpdBtnOpenRel = 'Manual update page'
         UpdBtnCancel = 'Cancel'
         UpdUpToDateTitle = 'You are up to date'
         UpdUpToDateBody = 'Current version v{0}; latest GitHub release is v{1}. No update needed. The connection has been closed.'
         UpdNoRelTitle = 'No comparable release found'
-        UpdNoRelBody = 'The repository returned an unrecognized version tag. The connection is closed; you can view Releases in your browser.'
+        UpdNoRelBody = 'The repository returned an unrecognized version tag. The connection is closed; use "Manual update page" to view Releases in your browser.'
         UpdBtnOk = 'Got it'
         UpdFoundTitle = 'New version v{0} available'
         UpdFoundBody = 'Your current version is v{1}. Notes are below. Downloading only unpacks to a separate staging folder after SHA256 verification and never overwrites running files; the connection closes as soon as downloading finishes.'
-        UpdNoPkgHint = 'Note: no matching full package WinTrash-CN-<version>.zip was found on this Release (older releases shipped loose files). Use Open Releases page to download manually.'
+        UpdNoPkgHint = 'Note: no matching full package WinTrash-CN-<version>.zip was found on this Release (older releases shipped loose files). Use "Manual update page" to download manually.'
         UpdBtnDownload = 'Download package'
         UpdBtnLater = 'Not now'
         UpdFailTitle = 'Update check did not finish'
@@ -968,25 +966,24 @@ $script:GuiText['ja'] = @{
     AboutDesc = '現在のバージョン v{0} · 既定はオフライン。確認時のみ 1 回照会し即切断'
     Disabled = '無効'
     NavStar = '⭐ GitHub でスターを付ける'
-    BtnOpenRepo = 'リポジトリを開く'
     BtnCheckUpdate = '更新を確認'
     UpdateChecking = '現在 v{0} · GitHub Releases を 1 回照会中（完了後すぐ切断）…'
     UpdateDownloading = '現在 v{0} · 更新パッケージをダウンロードして SHA256 を検証中…'
     UpdateCheckingToast = '最新版を 1 回照会中。完了後すぐネットワークを切断します…'
     UpdateDownloadingToast = 'ステージング先へダウンロード中。完了後すぐ切断します…'
     UpdCheckTitle = '更新を確認'
-    UpdCheckBody = '同意いただいた場合のみ、api.github.com へ読み取り専用の HTTPS リクエストを 1 回だけ送信し最新バージョンを調べます（個人情報は送信しません）。完了後すぐ接続を切断してオフラインに戻ります。ネット照会せずブラウザで Releases ページを開くこともできます。'
+    UpdCheckBody = '同意いただいた場合のみ、api.github.com へ読み取り専用の HTTPS リクエストを 1 回だけ送信し最新バージョンを調べます（個人情報は送信しません）。完了後すぐ接続を切断してオフラインに戻ります。ネット照会せず「手動アップデートページ」からブラウザで Releases ページを開き、手動で入手することもできます。'
     UpdBtnConsent = 'オンライン確認を許可'
-    UpdBtnOpenRel = 'Releases ページを開く'
+    UpdBtnOpenRel = '手動アップデートページ'
     UpdBtnCancel = 'キャンセル'
     UpdUpToDateTitle = '最新バージョンです'
     UpdUpToDateBody = '現在のバージョン v{0}、GitHub の最新正式版 v{1}。更新は不要です。接続はすでに切断されています。'
     UpdNoRelTitle = '比較可能な正式版が見つかりません'
-    UpdNoRelBody = 'リポジトリのバージョン情報を認識できませんでした。接続は切断済みです。ブラウザで Releases をご確認ください。'
+    UpdNoRelBody = 'リポジトリのバージョン情報を認識できませんでした。接続は切断済みです。「手動アップデートページ」からブラウザで Releases をご確認ください。'
     UpdBtnOk = 'OK'
     UpdFoundTitle = '新しいバージョン v{0} があります'
     UpdFoundBody = '現在のバージョンは v{1} です。更新内容は以下の通りです。ダウンロードは SHA256 検証後に独立した一時フォルダへ展開するだけで、実行中のファイルを上書きしません。完了後すぐ接続を切断します。'
-    UpdNoPkgHint = '注意：この Release に一致する整包 WinTrash-CN-<バージョン>.zip が見つかりません（旧形式の可能性）。「Releases ページを開く」から入手してください。'
+    UpdNoPkgHint = '注意：この Release に一致する整包 WinTrash-CN-<バージョン>.zip が見つかりません（旧形式の可能性）。「手動アップデートページ」から入手してください。'
     UpdBtnDownload = '更新パッケージをダウンロード'
     UpdBtnLater = '後で'
     UpdFailTitle = '更新確認を完了できませんでした'
@@ -1332,25 +1329,24 @@ $script:GuiText['ko'] = @{
     AboutDesc = '현재 버전 v{0} · 기본 오프라인, 확인 시에만 1회 조회 후 즉시 연결 해제'
     Disabled = '비활성화'
     NavStar = '⭐ GitHub에 스타 남기기'
-    BtnOpenRepo = '저장소 열기'
     BtnCheckUpdate = '업데이트 확인'
     UpdateChecking = '현재 v{0} · GitHub Releases 1회 조회 중(완료 즉시 연결 해제)…'
     UpdateDownloading = '현재 v{0} · 업데이트 패키지 다운로드 및 SHA256 검증 중…'
     UpdateCheckingToast = '최신 버전을 1회 조회 중입니다. 끝나면 즉시 연결을 끊습니다…'
     UpdateDownloadingToast = '임시 폴더로 다운로드 중입니다. 끝나면 즉시 연결을 끊습니다…'
     UpdCheckTitle = '업데이트 확인'
-    UpdCheckBody = '동의하신 경우에만 api.github.com으로 읽기 전용 HTTPS 요청을 정확히 1회 HTTPS 요청으로 최신 버전을 조회합니다(개인정보 전송 없음). 조회가 끝나면 즉시 연결을 끊고 오프라인 상태로 돌아갑니다. 네트워크 조회 없이 브라우저에서 Releases 페이지를 열 수도 있습니다.'
+    UpdCheckBody = '동의하신 경우에만 api.github.com으로 읽기 전용 HTTPS 요청을 정확히 1회 HTTPS 요청으로 최신 버전을 조회합니다(개인정보 전송 없음). 조회가 끝나면 즉시 연결을 끊고 오프라인 상태로 돌아갑니다. 네트워크 조회 없이 “수동 업데이트 페이지”로 브라우저에서 Releases 페이지를 열어 직접 받을 수도 있습니다.'
     UpdBtnConsent = '온라인 확인 허용'
-    UpdBtnOpenRel = 'Releases 페이지 열기'
+    UpdBtnOpenRel = “수동 업데이트 페이지”
     UpdBtnCancel = '취소'
     UpdUpToDateTitle = '최신 버전입니다'
     UpdUpToDateBody = '현재 버전 v{0}, GitHub 최신 정식 버전 v{1}. 업데이트가 필요하지 않습니다. 연결은 이미 해제되었습니다.'
     UpdNoRelTitle = '비교할 정식 버전을 찾지 못했습니다'
-    UpdNoRelBody = '저장소의 버전 정보를 인식할 수 없습니다. 연결은 해제되었으며 브라우저에서 Releases를 확인할 수 있습니다.'
+    UpdNoRelBody = '저장소의 버전 정보를 인식할 수 없습니다. 연결은 해제되었으며 “수동 업데이트 페이지”로 브라우저에서 Releases를 확인할 수 있습니다.'
     UpdBtnOk = '확인'
     UpdFoundTitle = '새 버전 v{0} 사용 가능'
     UpdFoundBody = '현재 버전은 v{1}입니다. 업데이트 내용은 아래와 같습니다. 다운로드는 SHA256 검증 후 별도 임시 폴더에만 풀리며 실행 중인 파일을 덮어쓰지 않습니다. 완료 즉시 연결을 끊습니다.'
-    UpdNoPkgHint = '참고: 이 Release에서 일치하는 통합 패키지 WinTrash-CN-<버전>.zip을 찾지 못했습니다(이전 개별 파일 형식일 수 있음). 아래 Releases 페이지 열기를 이용하세요.'
+    UpdNoPkgHint = '참고: 이 Release에서 일치하는 통합 패키지 WinTrash-CN-<버전>.zip을 찾지 못했습니다(이전 개별 파일 형식일 수 있음). 아래 “수동 업데이트 페이지”를 이용하세요.'
     UpdBtnDownload = '업데이트 패키지 다운로드'
     UpdBtnLater = '나중에'
     UpdFailTitle = '업데이트 확인을 완료하지 못했습니다'
@@ -1696,25 +1692,24 @@ $script:GuiText['zh-TW'] = @{
     AboutDesc = '目前版本 v{0} · 預設不連網，僅在您確認後查詢一次，用完立即中斷連線'
     Disabled = '已停用'
     NavStar = '⭐ 到 GitHub 點 Star'
-    BtnOpenRepo = '開啟本倉庫'
     BtnCheckUpdate = '檢查更新'
     UpdateChecking = '目前版本 v{0} · 正在連網查詢新版本（僅本次查詢，完成立即中斷連線）…'
     UpdateDownloading = '目前版本 v{0} · 正在下載更新包並校驗 SHA256（完成立即中斷連線）…'
     UpdateCheckingToast = '正在連網查詢最新版本，查詢結束立即中斷網路…'
     UpdateDownloadingToast = '正在下載更新包到暫存目錄，完成後立即中斷網路…'
     UpdCheckTitle = '檢查更新'
-    UpdCheckBody = '本次查詢僅在您同意後連網一次：向 api.github.com 發送 1 次唯讀請求取得最新版本（不攜帶任何個人資訊），查詢結束立即中斷連線並恢復離線。您也可以選擇不連網查詢、直接用瀏覽器開啟 Releases 頁面。'
+    UpdCheckBody = '本次查詢僅在您同意後連網一次：向 api.github.com 發送 1 次唯讀請求取得最新版本（不攜帶任何個人資訊），查詢結束立即中斷連線並恢復離線。您也可以選擇不連網查詢，點擊「手動跳轉更新」用瀏覽器開啟 Releases 頁面自行下載。'
     UpdBtnConsent = '同意連網檢查'
-    UpdBtnOpenRel = '開啟 Releases 頁'
+    UpdBtnOpenRel = '手動跳轉更新'
     UpdBtnCancel = '取消'
     UpdUpToDateTitle = '已是最新版本'
     UpdUpToDateBody = '目前版本 v{0}，GitHub 最新正式版為 v{1}，無需更新。本次查詢的連線已經關閉。'
     UpdNoRelTitle = '暫未查到可比較的正式版'
-    UpdNoRelBody = '倉庫回傳的版本資訊無法辨識。本次查詢的連線已經關閉，可點擊按鈕到 Releases 頁面查看。'
+    UpdNoRelBody = '倉庫回傳的版本資訊無法辨識。本次查詢的連線已經關閉，可點擊「手動跳轉更新」到 Releases 頁面查看。'
     UpdBtnOk = '知道了'
     UpdFoundTitle = '發現新版本 v{0}'
     UpdFoundBody = '您目前的版本是 v{1}。下面是更新說明。下載只會把整包解壓到獨立暫存資料夾並校驗 SHA256，絕不覆寫正在執行的檔案；下載結束後立即中斷網路。'
-    UpdNoPkgHint = '提示：該 Release 中未找到符合的整包 WinTrash-CN-<版本>.zip（可能是早期散裝 Release），可點下方「開啟 Releases 頁」下載。'
+    UpdNoPkgHint = '提示：該 Release 中未找到符合的整包 WinTrash-CN-<版本>.zip（可能是早期散裝 Release），可點下方「手動跳轉更新」到 Releases 頁面下載。'
     UpdBtnDownload = '連網下載更新包'
     UpdBtnLater = '暫不更新'
     UpdFailTitle = '未能完成更新檢查'
@@ -2192,25 +2187,24 @@ Sao lưu trước khi xóa"
     AboutDesc = 'Bản hiện tại v{0} · Mặc định không mạng; chỉ truy vấn 1 lần khi bạn đồng ý rồi ngắt ngay'
     Disabled = 'Đã tắt'
     NavStar = '⭐ Tặng sao trên GitHub'
-    BtnOpenRepo = 'Mở kho GitHub'
     BtnCheckUpdate = 'Kiểm tra cập nhật'
     UpdateChecking = 'Bản v{0} · Đang truy vấn GitHub Releases 1 lần (ngắt ngay sau khi xong)…'
     UpdateDownloading = 'Bản v{0} · Đang tải gói và kiểm tra SHA256 (ngắt mạng khi xong)…'
     UpdateCheckingToast = 'Đang truy vấn bản mới nhất một lần; sẽ ngắt mạng ngay khi xong…'
     UpdateDownloadingToast = 'Đang tải vào thư mục tạm; sẽ ngắt mạng ngay sau khi hoàn tất…'
     UpdCheckTitle = 'Kiểm tra cập nhật'
-    UpdCheckBody = 'Chỉ khi bạn đồng ý, WinTrash mới gửi đúng 1 yêu cầu HTTPS chỉ-đọc tới api.github.com để tra phiên bản mới nhất (không gửi thông tin cá nhân). Kết nối được ngắt ngay sau khi tra và ứng dụng trở lại trạng thái ngoại tuyến. Bạn cũng có thể không truy vấn mà mở trang Releases bằng trình duyệt.'
+    UpdCheckBody = 'Chỉ khi bạn đồng ý, WinTrash mới gửi đúng 1 yêu cầu HTTPS chỉ-đọc tới api.github.com để tra phiên bản mới nhất (không gửi thông tin cá nhân). Kết nối được ngắt ngay sau khi tra và ứng dụng trở lại trạng thái ngoại tuyến. Bạn cũng có thể không truy vấn mà dùng "Trang cập nhật thủ công" để mở trang Releases bằng trình duyệt và tự tải.'
     UpdBtnConsent = 'Cho phép kiểm tra online'
-    UpdBtnOpenRel = 'Mở trang Releases'
+    UpdBtnOpenRel = 'Trang cập nhật thủ công'
     UpdBtnCancel = 'Hủy'
     UpdUpToDateTitle = 'Bạn đang dùng bản mới nhất'
     UpdUpToDateBody = 'Bản hiện tại v{0}; bản chính thức mới nhất trên GitHub là v{1}. Không cần cập nhật. Kết nối đã được ngắt.'
     UpdNoRelTitle = 'Không tìm thấy bản chính thức để so sánh'
-    UpdNoRelBody = 'Thẻ phiên bản trả về không nhận dạng được. Kết nối đã đóng; bạn có thể xem trang Releases qua trình duyệt.'
+    UpdNoRelBody = 'Thẻ phiên bản trả về không nhận dạng được. Kết nối đã đóng; dùng "Trang cập nhật thủ công" để xem trang Releases qua trình duyệt.'
     UpdBtnOk = 'Đã hiểu'
     UpdFoundTitle = 'Có phiên bản mới v{0}'
     UpdFoundBody = 'Bản bạn đang dùng là v{1}. Nội dung cập nhật bên dưới. Tải xuống chỉ giải nén vào thư mục tạm riêng sau khi kiểm tra SHA256, tuyệt đối không ghi đè tệp đang chạy; mạng được ngắt ngay khi tải xong.'
-    UpdNoPkgHint = 'Lưu ý: Không tìm thấy gói zip đầy đủ WinTrash-CN-<phiên bản>.zip trong Release này (có thể là bản cũ tải lẻ). Hãy dùng nút Mở trang Releases.'
+    UpdNoPkgHint = 'Lưu ý: Không tìm thấy gói zip đầy đủ WinTrash-CN-<phiên bản>.zip trong Release này (có thể là bản cũ tải lẻ). Hãy dùng nút Trang cập nhật thủ công.'
     UpdBtnDownload = 'Tải gói cập nhật'
     UpdBtnLater = 'Để sau'
     UpdFailTitle = 'Không thể hoàn tất kiểm tra cập nhật'
@@ -2580,25 +2574,24 @@ $script:GuiText['ru'] = @{
     AboutDesc = 'Текущая версия v{0} · По умолчанию без сети; 1 запрос только с согласия, затем отключение'
     Disabled = 'Отключено'
     NavStar = '⭐ Поставить Star на GitHub'
-    BtnOpenRepo = 'Открыть репозиторий'
     BtnCheckUpdate = 'Проверить обновления'
     UpdateChecking = 'Текущая v{0} · Запрос GitHub Releases (1 раз, затем сразу отключение)…'
     UpdateDownloading = 'Текущая v{0} · Загрузка пакета и проверка SHA256 (сеть отключится после)…'
     UpdateCheckingToast = 'Одноразовый запрос последней версии; сеть закроется сразу после…'
     UpdateDownloadingToast = 'Загрузка во временную папку; сеть закроется сразу после…'
     UpdCheckTitle = 'Проверка обновлений'
-    UpdCheckBody = 'Только с вашего согласия WinTrash отправит ровно 1 запрос HTTPS только для чтения на api.github.com для проверки последней версии (без личных данных). Соединение закрывается сразу после запроса, программа снова полностью офлайн. Можно также не запрашивать сеть, а просто открыть страницу Releases в браузере.'
+    UpdCheckBody = 'Только с вашего согласия WinTrash отправит ровно 1 запрос HTTPS только для чтения на api.github.com для проверки последней версии (без личных данных). Соединение закрывается сразу после запроса, программа снова полностью офлайн. Можно также не запрашивать сеть, а через «Перейти к обновлению (вручную)» открыть страницу Releases в браузере и скачать самостоятельно.'
     UpdBtnConsent = 'Разрешить проверку'
-    UpdBtnOpenRel = 'Открыть страницу Releases'
+    UpdBtnOpenRel = 'Перейти к обновлению (вручную)'
     UpdBtnCancel = 'Отмена'
     UpdUpToDateTitle = 'Установлена последняя версия'
     UpdUpToDateBody = 'Текущая версия v{0}; последняя стабильная версия на GitHub — v{1}. Обновление не требуется. Соединение закрыто.'
     UpdNoRelTitle = 'Стабильный релиз не найден'
-    UpdNoRelBody = 'Тег версии репозитория не распознан. Соединение закрыто; можно открыть страницу Releases в браузере.'
+    UpdNoRelBody = 'Тег версии репозитория не распознан. Соединение закрыто; через «Перейти к обновлению (вручную)» можно открыть страницу Releases в браузере.'
     UpdBtnOk = 'Понятно'
     UpdFoundTitle = 'Доступна новая версия v{0}'
     UpdFoundBody = 'Ваша текущая версия — v{1}. Описание ниже. Загрузка лишь проверяет SHA256 и распаковывает пакет в отдельную временную папку и не перезаписывает запущенные файлы; сразу после загрузки сеть отключается.'
-    UpdNoPkgHint = 'Примечание: в этом Release не найден архив WinTrash-CN-<версия>.zip (возможно, старый релиз с отдельными файлами). Скачайте вручную через страницу Releases.'
+    UpdNoPkgHint = 'Примечание: в этом Release не найден архив WinTrash-CN-<версия>.zip (возможно, старый релиз с отдельными файлами). Скачайте вручную через «Перейти к обновлению (вручную)» (страница Releases).'
     UpdBtnDownload = 'Скачать пакет обновления'
     UpdBtnLater = 'Позже'
     UpdFailTitle = 'Не удалось проверить обновления'
@@ -3798,7 +3791,6 @@ $script:GuiXaml = @'
                   <TextBlock x:Name="TxtAboutDesc" Foreground="#69727D" FontSize="12.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                  <Button x:Name="BtnOpenRepo" Style="{StaticResource BtnStyle}" Padding="10,5" Margin="0,0,8,0" Cursor="Hand"/>
                   <Button x:Name="BtnCheckUpdate" Style="{StaticResource BtnPrimaryStyle}" Padding="12,5" Cursor="Hand"/>
                 </StackPanel>
               </Grid>
@@ -6501,7 +6493,6 @@ function Update-GuiSettingsAbout {
         $refs['TxtAboutDesc'].Text = ([string]$T.AboutDesc -f [string]$script:WinTrashVersion)
     }
     $refs['BtnCheckUpdate'].Content = [string]$T.BtnCheckUpdate
-    $refs['BtnOpenRepo'].Content = [string]$T.BtnOpenRepo
     $refs['BtnCheckUpdate'].IsEnabled = ($null -eq $script:GuiUpdateJob)
 }
 
@@ -6538,13 +6529,6 @@ function Close-GuiUpdateDialog {
 function Show-GuiStarConfirm {
     $T = $script:GuiTextCur
     Show-GuiUpdateDialog -Title ([string]$T.StarTitle) -Body ([string]$T.StarBody) `
-        -MainText ([string]$T.StarBtnOpen) -CancelText ([string]$T.UpdBtnCancel) `
-        -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-star'; Cancel = 'close' }
-}
-
-function Show-GuiOpenRepoConfirm {
-    $T = $script:GuiTextCur
-    Show-GuiUpdateDialog -Title ([string]$T.BtnOpenRepo) -Body ([string]$T.StarBody) `
         -MainText ([string]$T.StarBtnOpen) -CancelText ([string]$T.UpdBtnCancel) `
         -ShowMain $true -ShowAlt $false -Actions @{ Main = 'open-star'; Cancel = 'close' }
 }
@@ -7266,7 +7250,7 @@ function Show-GuiWindowOnce {
         'TxtRuleFieldFolders', 'TxtRuleFolders', 'TxtRuleFieldRegKeys', 'TxtRuleRegKeys', 'BtnRuleNewVendor', 'BtnRuleCloneVendor', 'BtnRuleDeleteVendor',
         'BtnRuleToggleVendor', 'BtnRuleRestore', 'BtnRuleAddRow', 'BtnRuleDelRow', 'RuleGrid', 'TxtRuleTestOut',
         'ViewExport', 'TxtExportTitle', 'TxtExportSub', 'TxtExportInfo', 'TxtExportHtmlCard', 'TxtExportHtmlDesc', 'BtnExportHtml2', 'TxtExportCsvCard', 'TxtExportCsvDesc', 'BtnExportCsv', 'TxtExportJsonCard', 'TxtExportJsonDesc', 'BtnExportJson', 'TxtExportDiagCard', 'TxtExportDiagDesc', 'BtnExportDiag',
-        'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'BtnOpenRepo', 'BtnCheckUpdate', 'BtnStarRepo', 'UpdateOverlay', 'TxtUpdDlgTitle', 'TxtUpdDlgBody', 'UpdNotesBox', 'TxtUpdDlgNotes', 'BtnUpdDlgCancel', 'BtnUpdDlgAlt', 'BtnUpdDlgMain',
+        'ViewSettings', 'TxtSettingsTitle', 'TxtSettingsSub', 'TxtLangLabel', 'TxtLangDesc', 'CmbLang', 'BtnApplyLang', 'TxtAboutLabel', 'TxtAboutDesc', 'BtnCheckUpdate', 'BtnStarRepo', 'UpdateOverlay', 'TxtUpdDlgTitle', 'TxtUpdDlgBody', 'UpdNotesBox', 'TxtUpdDlgNotes', 'BtnUpdDlgCancel', 'BtnUpdDlgAlt', 'BtnUpdDlgMain',
         'ImpactPanel', 'ImpactCol', 'TxtImpactTitle', 'ImpactBody', 'BtnImpactClear', 'BtnImpactClean',
         'BusyOverlay', 'TxtBusyTitle', 'BusyProgress', 'TxtBusyLog',
         'ConfirmOverlay', 'TxtConfirmTitle', 'TxtConfirmSummary', 'TxtConfirmList', 'TxtConfirmBackupLabel', 'TxtConfirmBackupPath', 'TxtConfirmNote', 'ChkRestorePoint', 'BtnCancelClean', 'BtnConfirmClean',
@@ -7500,7 +7484,6 @@ function Show-GuiWindowOnce {
         Update-GuiView
     })
     $refs['BtnStarRepo'].Add_Click({ Show-GuiStarConfirm })
-    $refs['BtnOpenRepo'].Add_Click({ Show-GuiOpenRepoConfirm })
     $refs['BtnCheckUpdate'].Add_Click({ Show-GuiUpdateCheckConfirm })
     $refs['BtnUpdDlgCancel'].Add_Click({ Invoke-GuiUpdateDialogButton -Slot 'Cancel' })
     $refs['BtnUpdDlgAlt'].Add_Click({ Invoke-GuiUpdateDialogButton -Slot 'Alt' })

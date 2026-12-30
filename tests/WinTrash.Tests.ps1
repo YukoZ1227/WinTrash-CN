@@ -1827,7 +1827,7 @@ Describe 'v1.9.1: phien ban va GuiText' {
         foreach ($lang in 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru') {
             (@($script:GuiText[$lang].Keys) | Sort-Object) -join ',' | Should -Be $zhKeys -Because "GuiText '$lang' phai du khoa nhu 'zh'"
         }
-        @($script:GuiText['zh'].Keys).Count | Should -Be 355
+        @($script:GuiText['zh'].Keys).Count | Should -Be 354
         $t = $script:GuiText['zh']
         foreach ($k in 'NavRules', 'RuleSave', 'RuleTest', 'RuleConvert', 'RuleReload', 'AuditIdle', 'BackupGovSummary', 'BackupBtnMigrate', 'BackupIncludeBackups', 'VendorAll', 'RuleRestoreVendor', 'RuleRestored', 'RuleRestoreRemoveAsk', 'RuleRestoreRemoved', 'RuleReloadAsk', 'RuleRowNeedSelect', 'RuleCloned', 'RuleBuiltinLocked', 'RuleTestHint', 'RuleTestHitMark', 'RuleTestMissMark', 'RuleTestNoRules') {
             ($t.ContainsKey($k)) | Should -BeTrue
@@ -2924,11 +2924,15 @@ Describe 'v1.9.4.1 E4: safe zip extraction & network guard structure' {
         $gui | Should -Match 'BtnCheckUpdate'
         $gui | Should -Match 'UpdateOverlay'
         $gui | Should -Not -Match "TxtDisabled"
+        $gui | Should -Not -Match 'BtnOpenRepo'
+        $gui | Should -Not -Match 'Show-GuiOpenRepoConfirm'
         foreach ($lang in @('zh', 'en', 'ja', 'ko', 'zh-TW', 'vi', 'ru')) {
             $script:GuiText[$lang].Keys.Count | Should -Be $script:GuiText['zh'].Keys.Count
             $script:GuiText[$lang].NavStar | Should -Not -BeNullOrEmpty
+            $script:GuiText[$lang].UpdBtnOpenRel | Should -Not -BeNullOrEmpty
             $script:GuiText[$lang].UpdCheckBody | Should -Match 'api\.github\.com'
         }
+        $script:GuiText['zh'].UpdBtnOpenRel | Should -Match '手动跳转更新'
     }
     It 'package-release script exists, parses cleanly and produces flat zip naming + SHA256SUMS' {
         $root = Split-Path -Parent $PSScriptRoot
